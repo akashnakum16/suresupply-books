@@ -194,9 +194,13 @@ export default function DocumentForm() {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && editable) {
+      if (!editable || busy || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key.toLowerCase() === 's') {
         e.preventDefault();
         save(false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        save(true);
       }
     };
     window.addEventListener('keydown', h);
@@ -226,8 +230,8 @@ export default function DocumentForm() {
         subtitle={<Link to={`/docs/${type}`} className="text-brand-600">← All {info.label}s</Link>}
         actions={
           <>
-            {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft</Button>}
-            {editable && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
+            {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft <kbd className="ml-1 hidden lg:inline">Ctrl S</kbd></Button>}
+            {editable && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post <kbd className="ml-1 hidden border-brand-500 bg-brand-700 text-brand-100 lg:inline">Ctrl ↵</kbd></Button>}
             {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && (
               <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>

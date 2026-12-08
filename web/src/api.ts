@@ -38,7 +38,7 @@ export const qty = (q: number | null | undefined) => (q ?? 0).toLocaleString('en
 export const fmtDate = (d?: string | null) => {
   if (!d) return '';
   const [y, m, dd] = d.split('-');
-  return `${dd}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y.slice(2)}`;
+  return `${dd}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y}`;
 };
 
 export const today = () => new Date().toISOString().slice(0, 10);

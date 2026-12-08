@@ -88,8 +88,8 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 const PILL: Record<string, string> = {
-  draft: 'bg-amber-50 text-amber-700 ring-amber-200',
-  posted: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  draft: 'bg-slate-100 text-slate-600 ring-slate-200',
+  posted: 'bg-blue-50 text-blue-700 ring-blue-200',
   cancelled: 'bg-slate-100 text-slate-500 ring-slate-200 line-through',
   ok: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   low: 'bg-amber-50 text-amber-700 ring-amber-200',
@@ -107,7 +107,7 @@ export function Pill({ tone, children }: { tone: string; children: ReactNode }) 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cx('overflow-auto rounded-xl border border-slate-200 bg-white', className)}>
-      <table className="w-full text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-slate-50 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100 [&_tbody_tr:hover]:bg-slate-50/60">
+      <table className="w-full text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-slate-500 [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-slate-50 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100 [&_tbody_tr:hover]:bg-slate-50/60">
         {children}
       </table>
     </div>
@@ -153,8 +153,8 @@ export function Alert({ tone = 'error', children }: { tone?: 'error' | 'warn' | 
 export function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'up' | 'down' }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className={cx('mt-1 text-2xl font-semibold tabular-nums', tone === 'down' ? 'text-red-600' : 'text-slate-900')}>{value}</div>
+      <div className="text-xs font-medium text-slate-500">{label}</div>
+      <div className={cx('mt-1.5 text-[26px] font-bold leading-tight tracking-tight tabular-nums', tone === 'down' ? 'text-red-600' : 'text-slate-900')}>{value}</div>
       {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
     </div>
   );

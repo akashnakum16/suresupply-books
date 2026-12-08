@@ -19,6 +19,15 @@ interface Dash {
   checks: { key: string; label: string; count: number; level: string }[];
 }
 
+/** Where each check's records can be seen. */
+const CHECK_LINK: Record<string, string> = {
+  negative_stock: '/stock',
+  drafts: '/docs/ALL?status=draft',
+  uninvoiced_challans: '/stock',
+  unbilled_grn: '/stock',
+  overdue_returnables: '/stock',
+};
+
 const monthLabel = (m: string) => {
   const [y, mm] = m.split('-');
   return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mm) - 1]}-${y.slice(2)}`;
@@ -44,9 +53,28 @@ export default function Dashboard() {
         }
       />
 
-      <div className={`rounded-xl px-4 py-3 text-sm font-medium ${hard.length ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
-        {hard.length ? `${hard.reduce((a, c) => a + c.count, 0)} hard issue(s): fix before issuing or filing` : 'Books are clean. Safe to issue documents and file GST.'}
-      </div>
+      <section
+        aria-label="Checks"
+        className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 ${hard.length ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}
+      >
+        <div className="min-w-60 flex-1">
+          <div className={`text-sm font-semibold ${hard.length ? 'text-red-700' : 'text-emerald-700'}`}>
+            {hard.length ? `${hard.reduce((a, c) => a + c.count, 0)} issue(s) to fix before issuing or filing` : 'Books are clean. Safe to issue documents and file GST.'}
+          </div>
+          <div className="text-xs text-slate-600">The same hard and soft checks as the v16 Control Panel. Click one to see the records.</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {data.checks.filter((c) => c.count > 0).map((c) => (
+            <Link
+              key={c.key}
+              to={CHECK_LINK[c.key] ?? '/'}
+              className={`rounded-full border bg-white px-3 py-1 text-xs font-medium ${c.level === 'hard' ? 'border-red-200 text-red-700' : 'border-amber-200 text-amber-800'}`}
+            >
+              {c.count} · {c.label}
+            </Link>
+          ))}
+        </div>
+      </section>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Kpi label="Sales this month" value={inrShort(data.month.sales)} sub={`${data.month.invoices} invoice(s) · FY ${inrShort(data.fy.sales)}`} />
@@ -69,7 +97,7 @@ export default function Dashboard() {
                 <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => (v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : `${Math.round(v / 1000)}k`)} />
                 <Tooltip formatter={(v) => `₹${Number(v).toLocaleString('en-IN')}`} />
                 <Legend />
-                <Bar dataKey="Sales" fill="#2f6fed" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Sales" fill="#0f766e" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="Purchases" fill="#94a3b8" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
