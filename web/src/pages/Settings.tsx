@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useMeta, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Select, Table } from '../components/ui';
+import { PhoneAccessCard } from '../components/PhoneAccess';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Company',
-    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email']],
+    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email']],
   },
   {
     title: 'Bank details (printed on invoices)',
@@ -41,7 +42,8 @@ export default function SettingsPage() {
   const series = useQuery({ queryKey: ['series'], queryFn: () => api.get<{ doc_type: string; prefix: string; pattern: string; next_seq: number; per_party: number }[]>('/api/number-series') });
 
   const save = async () => {
-    const body = { ...form, state: meta.data?.states[form.state_code] ?? form.state };
+    // Phone access has its own card and endpoint; don't overwrite it with stale values.
+    const body = Object.fromEntries(Object.entries({ ...form, state: meta.data?.states[form.state_code] ?? form.state }).filter(([k]) => !k.startsWith('lan_')));
     await api.put('/api/settings', body);
     await qc.invalidateQueries({ queryKey: ['settings'] });
     setMsg('Settings saved.');
@@ -79,6 +81,7 @@ export default function SettingsPage() {
             </div>
           </Card>
         ))}
+        <PhoneAccessCard />
       </div>
       <Card title="Document numbering">
         <p className="mb-3 text-sm text-slate-500">

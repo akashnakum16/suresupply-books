@@ -21,6 +21,7 @@ import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, 
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
+import { registerPhase4 } from './routes/phase4.js';
 
 export interface AppOptions {
   db: DB;
@@ -92,6 +93,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     app.log.error(err);
     return reply.status(500).send({ error: e.message });
   });
+
+  // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
+  await registerPhase4(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({

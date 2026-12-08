@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
 import { buildApp } from './app.js';
+import { lanEnabled, runtime } from './lan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -34,8 +35,11 @@ export async function start(opts: StartOptions = {}) {
   const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
   const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test' });
   const port = opts.port ?? Number(process.env.PORT ?? 4180);
-  const host = opts.host ?? process.env.HOST ?? '127.0.0.1';
+  // Phone access (Settings) makes the server reachable on the office network; otherwise only this computer can connect.
+  const host = opts.host ?? process.env.HOST ?? (lanEnabled(db) ? '0.0.0.0' : '127.0.0.1');
   await app.listen({ port, host });
+  runtime.host = host;
+  runtime.port = (app.server.address() as { port: number }).port;
   return { app, db, port, dataDir };
 }
 

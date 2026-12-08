@@ -1,9 +1,9 @@
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard, FileText, ShoppingCart, Truck, Receipt, Undo2, PackageOpen, ClipboardList, PackageCheck, FileMinus,
-  Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2, Plus, AlertTriangle, CheckCircle2, Keyboard,
+  Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2, Plus, AlertTriangle, CheckCircle2, Keyboard, FileSearch, ScrollText, RefreshCcw, Menu, X,
 } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
@@ -15,6 +15,9 @@ import Stock from './pages/Stock';
 import Reports from './pages/Reports';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
+import Gstr2bPage from './pages/Gstr2b';
+import EwayBillsPage from './pages/EwayBills';
+import ReorderPage from './pages/Reorder';
 import { useSettings } from './hooks';
 import { cx, Modal } from './components/ui';
 import { api, fmtDate } from './api';
@@ -32,6 +35,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/docs/SALES_INVOICE', label: 'Tax Invoices', icon: Receipt },
       { to: '/docs/CREDIT_NOTE', label: 'Credit Notes', icon: FileMinus },
       { to: '/docs/CUSTOMER_RETURN', label: 'Customer Returns', icon: Undo2 },
+      { to: '/eway', label: 'E-way Bills', icon: ScrollText },
     ],
   },
   {
@@ -41,12 +45,14 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/docs/GRN', label: 'Material Inward (GRN)', icon: PackageCheck },
       { to: '/docs/PURCHASE_BILL', label: 'Purchase Bills', icon: Receipt },
       { to: '/docs/VENDOR_DEBIT_NOTE', label: 'Debit Notes', icon: FileMinus },
+      { to: '/gst/2b', label: 'GSTR-2B Matching', icon: FileSearch },
     ],
   },
   {
     group: 'Stock',
     items: [
       { to: '/stock', label: 'Stock & Lots', icon: Boxes },
+      { to: '/reorder', label: 'Reorder Suggestions', icon: RefreshCcw },
       { to: '/docs/MATERIAL_OUT', label: 'Material Out (Job-work)', icon: ArrowUpFromLine },
       { to: '/docs/MATERIAL_IN', label: 'Material Back', icon: ArrowDownToLine },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments', icon: SlidersHorizontal },
@@ -202,6 +208,11 @@ export default function App() {
   const nav = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Phones and narrow windows: the menu becomes a slide-in drawer.
+  const [drawer, setDrawer] = useState(false);
+  const loc = useLocation();
+  useEffect(() => setDrawer(false), [loc.pathname]);
+  const lanMe = useQuery({ queryKey: ['lan-me'], queryFn: () => api.get<{ remote: boolean; read_only: boolean }>('/api/lan/me'), staleTime: Infinity });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -234,7 +245,8 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-300" aria-label="Main menu">
+      {drawer && <div className="fixed inset-0 z-30 bg-slate-900/40 md:hidden" onClick={() => setDrawer(false)} />}
+      <aside className={cx('w-60 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-300 md:flex', drawer ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden')} aria-label="Main menu">
         <div className="flex items-center gap-2.5 px-4 py-4">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">{initials}</div>
           <div className="min-w-0">
@@ -267,7 +279,10 @@ export default function App() {
         </button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 md:gap-3 md:px-6">
+          <button className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden" onClick={() => setDrawer(!drawer)} aria-label="Menu">
+            {drawer ? <X size={20} /> : <Menu size={20} />}
+          </button>
           <QuickSearch />
           <div className="ml-auto flex items-center gap-2">
             {fyLabel && (
@@ -280,7 +295,10 @@ export default function App() {
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-6">
+        {lanMe.data?.read_only && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">View only on this device. Changes can be allowed in Settings on the office computer.</div>
+        )}
+        <main className="flex-1 overflow-auto p-3 md:p-6">
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/docs/:type" element={<DocumentList />} />
@@ -293,6 +311,9 @@ export default function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/import" element={<ImportPage />} />
+            <Route path="/gst/2b" element={<Gstr2bPage />} />
+            <Route path="/eway" element={<EwayBillsPage />} />
+            <Route path="/reorder" element={<ReorderPage />} />
           </Routes>
         </main>
       </div>
