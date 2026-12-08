@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useMeta, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Select, Table } from '../components/ui';
+import { toast } from '../components/Feedback';
+import { saveStore, useUnsavedChanges } from '../safety/unsaved';
+import DataSafety from './DataSafety';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
@@ -35,22 +38,63 @@ export default function SettingsPage() {
   const s = useSettings();
   const [form, setForm] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const loaded = useRef<Record<string, string> | null>(null);
   useEffect(() => {
-    if (s.data) setForm(s.data);
+    if (!s.data) return;
+    // Take fresh values from the server, but keep anything typed here and not saved yet.
+    const before = loaded.current;
+    setForm((f) => {
+      const next = { ...s.data };
+      if (before) for (const k of Object.keys(f)) if ((f[k] ?? '') !== (before[k] ?? '')) next[k] = f[k];
+      return next;
+    });
+    loaded.current = s.data;
   }, [s.data]);
+  // Only the fields shown on this page count as unsaved changes (Data & backups saves its own).
+  const shown = GROUPS.flatMap((g) => g.fields.map(([k]) => k));
+  const dirty = !!s.data && shown.some((k) => (form[k] ?? '') !== (s.data[k] ?? ''));
+  useUnsavedChanges({ label: 'Settings', dirty, onSave: () => save() });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (dirty && !saving) void save();
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
   const series = useQuery({ queryKey: ['series'], queryFn: () => api.get<{ doc_type: string; prefix: string; pattern: string; next_seq: number; per_party: number }[]>('/api/number-series') });
 
-  const save = async () => {
-    const body = { ...form, state: meta.data?.states[form.state_code] ?? form.state };
-    await api.put('/api/settings', body);
-    await qc.invalidateQueries({ queryKey: ['settings'] });
-    setMsg('Settings saved.');
+  const save = async (): Promise<boolean> => {
+    setErr('');
+    setSaving(true);
+    try {
+      const body: Record<string, string> = { state: meta.data?.states[form.state_code] ?? form.state };
+      for (const k of shown) body[k] = form[k] ?? '';
+      await api.put('/api/settings', body);
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setMsg(`Settings saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`);
+      saveStore.markSaved('Settings');
+      toast('Settings saved.');
+      return true;
+    } catch (e) {
+      setErr((e as Error).message);
+      toast(`Settings not saved: ${(e as Error).message}`, 'error');
+      return false;
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Settings" actions={<Button variant="primary" onClick={save}>Save settings</Button>} />
-      {msg && <Alert tone="ok">{msg}</Alert>}
+      <PageHeader title="Settings" actions={<Button variant="primary" disabled={saving || !dirty} onClick={() => void save()}>{saving ? 'Saving…' : dirty ? 'Save settings' : 'All saved'}</Button>} />
+      {err && <Alert>{err}</Alert>}
+      {msg && !dirty && <Alert tone="ok">{msg}</Alert>}
+      {dirty && <Alert tone="warn">You have unsaved changes on this page. Press Save settings (Ctrl+S) to keep them.</Alert>}
       <div className="grid gap-4 lg:grid-cols-2">
         {GROUPS.map((g) => (
           <Card key={g.title} title={g.title}>
@@ -80,6 +124,7 @@ export default function SettingsPage() {
           </Card>
         ))}
       </div>
+      <DataSafety />
       <Card title="Document numbering">
         <p className="mb-3 text-sm text-slate-500">
           Tokens: {'{P}'} prefix, {'{DD}{MM}{YY}'} date, {'{FY}'} financial year (26-27), {'{PARTY}'} party code, {'{SEQ:3}'} running number. With "per party" on, the running number counts separately for each party, as in Excel.
@@ -105,7 +150,7 @@ function SeriesRow({ row, label, onSaved }: { row: { doc_type: string; prefix: s
       <td><Input className="!w-64 font-mono text-xs" value={r.pattern} onChange={(e) => setR({ ...r, pattern: e.target.value })} /></td>
       <td><Input className="!w-20" type="number" value={r.next_seq} onChange={(e) => setR({ ...r, next_seq: Number(e.target.value) })} /></td>
       <td><input type="checkbox" checked={!!r.per_party} onChange={(e) => setR({ ...r, per_party: e.target.checked ? 1 : 0 })} /></td>
-      <td>{dirty && <Button size="sm" onClick={async () => { await api.put(`/api/number-series/${r.doc_type}`, r); onSaved(); }}>Save</Button>}</td>
+      <td>{dirty && <Button size="sm" onClick={async () => { try { await api.put(`/api/number-series/${r.doc_type}`, r); toast(`Numbering for ${label} saved.`); onSaved(); } catch (e) { toast(`Not saved: ${(e as Error).message}`, 'error'); } }}>Save</Button>}</td>
     </tr>
   );
 }

@@ -1,9 +1,12 @@
 import path from 'node:path';
-import { mkdirSync, existsSync, copyFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
 import { buildApp } from './app.js';
+import { applyPendingRestore, backup, closeDb, integrity } from './system/backup.js';
+import { createLog, type BooksLog } from './system/logs.js';
+import type { SystemContext } from './system/routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,37 +15,96 @@ export interface StartOptions {
   port?: number;
   host?: string;
   webDir?: string;
+  /** Log folder. Defaults to <dataDir>/logs. */
+  logDir?: string;
 }
 
-/** Copies the database file into dataDir/backups once a day and keeps the newest 30. */
-export function dailyBackup(dbFile: string, backupDir: string) {
-  if (!existsSync(dbFile)) return;
-  mkdirSync(backupDir, { recursive: true });
-  const stamp = new Date().toISOString().slice(0, 10);
-  const target = path.join(backupDir, `books-${stamp}.db`);
-  if (!existsSync(target)) copyFileSync(dbFile, target);
-  const files = readdirSync(backupDir).filter((f) => /^books-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
-  for (const f of files.slice(0, Math.max(0, files.length - 30))) unlinkSync(path.join(backupDir, f));
+function appVersion(): string {
+  for (const p of [path.join(here, '../../package.json'), path.join(here, '../package.json')]) {
+    try {
+      return JSON.parse(readFileSync(p, 'utf8')).version ?? '';
+    } catch {
+      /* try next */
+    }
+  }
+  return '';
+}
+
+export interface StopOptions {
+  /** Take the "close" backup before closing. Default true. */
+  backup?: boolean;
 }
 
 export async function start(opts: StartOptions = {}) {
   const dataDir = opts.dataDir ?? process.env.BOOKS_DATA_DIR ?? path.join(os.homedir(), 'SureSupplyBooks');
   mkdirSync(dataDir, { recursive: true });
   const dbFile = path.join(dataDir, 'books.db');
-  dailyBackup(dbFile, path.join(dataDir, 'backups'));
+  const backupDir = path.join(dataDir, 'backups');
+  const log: BooksLog = createLog(opts.logDir ?? path.join(dataDir, 'logs'));
+
+  // A restore chosen in Settings is applied here, before the database is opened.
+  const restore = applyPendingRestore(dataDir);
+  if (restore.restored) log.write('info', 'restore', `Restored books.db. Previous file kept as ${restore.safetyBackup ?? '(none)'}`);
+  if (restore.error) log.write('error', 'restore', `Staged restore rejected: ${restore.error}`);
+
   const db = openDb(dbFile);
+  const startup: SystemContext['startup'] = { integrity: integrity(db), restored: restore.restored ? restore.safetyBackup ?? 'yes' : undefined, restoreError: restore.error };
+  if (!startup.integrity.ok) log.write('error', 'db', `Integrity check failed: ${startup.integrity.message}`);
+  try {
+    const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+    const r = backup(db, backupDir, 'daily', { copyDir });
+    if (r) log.write('info', 'backup', `Daily backup ${r.file.name}${r.copyError ? ` (extra copy failed: ${r.copyError})` : ''}`);
+  } catch (e) {
+    startup.dailyBackupError = (e as Error).message;
+    log.write('error', 'backup', 'Daily backup failed', e);
+  }
+
+  const system: SystemContext = { dataDir, dbFile, backupDir, log, version: appVersion(), startup };
   const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
-  const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test' });
+  const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system });
   const port = opts.port ?? Number(process.env.PORT ?? 4180);
   const host = opts.host ?? process.env.HOST ?? '127.0.0.1';
-  await app.listen({ port, host });
-  return { app, db, port, dataDir };
+  try {
+    await app.listen({ port, host });
+  } catch (e) {
+    closeDb(db);
+    throw e;
+  }
+  log.write('info', 'app', `Started v${system.version} on ${host}:${(app.server.address() as { port: number }).port}, data in ${dataDir}`);
+
+  let stopped: Promise<void> | null = null;
+  /** Stops taking requests, backs up, flushes the WAL and closes the database. Safe to call twice. */
+  const stop = (o: StopOptions = {}) =>
+    (stopped ??= (async () => {
+      try {
+        await app.close();
+      } catch (e) {
+        log.write('warn', 'app', 'HTTP server did not close cleanly', e);
+      }
+      if (o.backup !== false) {
+        try {
+          const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+          backup(db, backupDir, 'close', { copyDir });
+        } catch (e) {
+          log.write('error', 'backup', 'Backup on close failed', e);
+        }
+      }
+      closeDb(db);
+      log.write('info', 'app', 'Closed cleanly');
+    })());
+
+  return { app, db, port, dataDir, backupDir, log, stop };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  start().catch((e) => {
-    console.error(e);
-    process.exit(1);
-  });
+  start()
+    .then(({ stop }) => {
+      // Ctrl+C in a terminal: close the database properly instead of just dying.
+      for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => void stop().finally(() => process.exit(0)));
+    })
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    });
 }

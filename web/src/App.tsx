@@ -16,6 +16,7 @@ import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
 import { useSettings } from './hooks';
 import { cx } from './components/ui';
+import { SaveStatus } from './components/SaveStatus';
 
 type NavItem = { to: string; label: string; icon: typeof FileText };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -131,6 +132,7 @@ export default function App() {
             </div>
           ))}
         </nav>
+        <SaveStatus />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6">
