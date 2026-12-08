@@ -73,6 +73,8 @@ export interface StockSummaryRow {
   out_qty: number;
   in_hand: number;
   at_vendor: number;
+  /** With customers / others on a returnable outward challan (on approval, demo, returnable sample). */
+  with_others: number;
   on_order: number;
   avg_cost: number;
   value: number;
@@ -82,6 +84,7 @@ export interface StockSummaryRow {
 export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
   const main = locationId(db, 'MAIN');
   const vendor = locationId(db, 'VENDOR');
+  const away = locationId(db, 'OUT');
   const dateCond = upto ? 'AND s.entry_date <= @upto' : '';
   const rows = db
     .prepare(
@@ -89,12 +92,13 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
               COALESCE(SUM(CASE WHEN s.location_id = @main AND s.qty > 0 THEN s.qty END),0) AS in_qty,
               COALESCE(-SUM(CASE WHEN s.location_id = @main AND s.qty < 0 THEN s.qty END),0) AS out_qty,
               COALESCE(SUM(CASE WHEN s.location_id = @main THEN s.qty END),0) AS in_hand,
-              COALESCE(SUM(CASE WHEN s.location_id = @vendor THEN s.qty END),0) AS at_vendor
+              COALESCE(SUM(CASE WHEN s.location_id = @vendor THEN s.qty END),0) AS at_vendor,
+              COALESCE(SUM(CASE WHEN s.location_id = @away THEN s.qty END),0) AS with_others
          FROM items i LEFT JOIN stock_entries s ON s.item_id = i.id ${dateCond}
         WHERE i.type = 'stock' AND i.active = 1
         GROUP BY i.id ORDER BY i.code`,
     )
-    .all({ main, vendor, ...(upto ? { upto } : {}) }) as Omit<StockSummaryRow, 'on_order' | 'avg_cost' | 'value' | 'status'>[];
+    .all({ main, vendor, away, ...(upto ? { upto } : {}) }) as Omit<StockSummaryRow, 'on_order' | 'avg_cost' | 'value' | 'status'>[];
   const costs = avgCosts(db, upto);
   const onOrder = openOrderQty(db, 'PURCHASE_ORDER', ['GRN', 'PURCHASE_BILL']);
   return rows.map((r) => {
@@ -106,10 +110,11 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
       ...r,
       in_hand: inHand,
       at_vendor: Math.round(r.at_vendor * 1000) / 1000,
+      with_others: Math.round(r.with_others * 1000) / 1000,
       on_order: onOrder.get(r.item_id) ?? 0,
       avg_cost: avg,
-      // Returnable goods lying with a vendor are still our stock.
-      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0)) * avg),
+      // Returnable goods lying with a vendor, or out on approval / demo, are still our stock.
+      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0) + Math.max(r.with_others, 0)) * avg),
       status,
     };
   });
@@ -158,7 +163,7 @@ export function stockLedger(db: DB, itemId: number, from?: string, to?: string) 
           WHERE s.item_id = ? AND s.entry_date < ? GROUP BY loc.code`,
       )
       .all(itemId, from) as { code: string; q: number }[];
-    for (const r of o) r.code === 'MAIN' ? (main = r.q) : (vendor = r.q);
+    for (const r of o) r.code === 'MAIN' ? (main = r.q) : (vendor += r.q);
   }
   const opening = { main, vendor };
   const out = rows.map((r) => {
@@ -178,7 +183,7 @@ export function lots(db: DB, itemId?: number) {
               (SELECT p.name FROM stock_entries s2 JOIN parties p ON p.id = s2.party_id JOIN documents d2 ON d2.id = s2.document_id
                 WHERE s2.lot_no = s.lot_no AND d2.doc_type IN ('GRN','PURCHASE_BILL') LIMIT 1) AS source_vendor,
               SUM(CASE WHEN s.qty > 0 AND d.doc_type IN ('GRN','PURCHASE_BILL','STOCK_ADJUSTMENT') THEN s.qty ELSE 0 END) AS received,
-              -SUM(CASE WHEN s.qty < 0 AND d.doc_type IN ('DELIVERY_CHALLAN','SALES_INVOICE') THEN s.qty ELSE 0 END) AS dispatched,
+              -SUM(CASE WHEN s.qty < 0 AND loc.code = 'MAIN' AND d.doc_type IN ('DELIVERY_CHALLAN','SALES_INVOICE','OUTWARD_CHALLAN') THEN s.qty ELSE 0 END) AS dispatched,
               SUM(CASE WHEN d.doc_type = 'CUSTOMER_RETURN' THEN s.qty ELSE 0 END) AS returned,
               SUM(CASE WHEN loc.code = 'MAIN' THEN s.qty ELSE 0 END) AS in_hand
          FROM stock_entries s JOIN items i ON i.id = s.item_id JOIN documents d ON d.id = s.document_id
@@ -189,23 +194,51 @@ export function lots(db: DB, itemId?: number) {
     .all(itemId ? { itemId } : {});
 }
 
-/** Material sent to vendors that is expected back and not fully returned. */
-export function pendingReturnables(db: DB) {
+/**
+ * Returnable material not yet closed: job-work challans to vendors (MATERIAL_OUT) and returnable
+ * outward challans (on approval, returnable samples, demo, repair). A line is closed by goods coming
+ * back, or for an outward challan also by a tax invoice (goods approved).
+ */
+export function pendingReturnables(db: DB, asOf = new Date().toISOString().slice(0, 10)) {
   return db
     .prepare(
-      `SELECT d.id AS document_id, d.doc_no, d.doc_date, d.reason, d.return_due, p.name AS party_name,
+      `SELECT d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, d.reason, d.return_due, p.name AS party_name,
               l.id AS line_id, i.code AS item_code, l.description, l.qty AS sent,
               COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
-                         WHERE c.against_line_id = l.id AND cd.status = 'posted'), 0) AS returned
+                         WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type != 'SALES_INVOICE'), 0) AS returned,
+              COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                         WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = 'SALES_INVOICE'), 0) AS invoiced
          FROM documents d JOIN document_lines l ON l.document_id = d.id
          LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN items i ON i.id = l.item_id
-        WHERE d.doc_type = 'MATERIAL_OUT' AND d.status = 'posted' AND d.return_expected = 1
+        WHERE d.doc_type IN ('MATERIAL_OUT','OUTWARD_CHALLAN') AND d.status = 'posted' AND d.return_expected = 1
         ORDER BY d.doc_date`,
     )
     .all()
     .map((r) => {
-      const row = r as { sent: number; returned: number; return_due: string | null; doc_no: string; party_name: string };
-      return { ...row, pending: Math.round((row.sent - row.returned) * 1000) / 1000 };
+      const row = r as { doc_type: string; sent: number; returned: number; invoiced: number; return_due: string | null; doc_no: string; party_name: string };
+      const pending = Math.round((row.sent - row.returned - row.invoiced) * 1000) / 1000;
+      return { ...row, pending, overdue: !!row.return_due && row.return_due < asOf };
+    })
+    .filter((r) => r.pending > 0);
+}
+
+/** Non-stock inward notes (QC equipment, consumables ...) whose vendor bill is not entered yet. */
+export function unbilledInwardNotes(db: DB) {
+  return db
+    .prepare(
+      `SELECT d.id AS document_id, d.doc_no, d.doc_date, d.reason, d.party_ref, p.name AS party_name, l.id AS line_id,
+              l.description, l.qty AS received, l.total,
+              COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                         WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = 'PURCHASE_BILL'), 0) AS billed
+         FROM documents d JOIN document_lines l ON l.document_id = d.id LEFT JOIN parties p ON p.id = d.party_id
+        WHERE d.doc_type = 'MISC_INWARD' AND d.status = 'posted'
+          AND COALESCE(d.reason,'') NOT IN ('Free Sample Received','Received on Returnable Basis')
+        ORDER BY d.doc_date`,
+    )
+    .all()
+    .map((r) => {
+      const row = r as { received: number; billed: number };
+      return { ...row, pending: Math.round((row.received - row.billed) * 1000) / 1000 };
     })
     .filter((r) => r.pending > 0);
 }

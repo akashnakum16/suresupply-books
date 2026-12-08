@@ -59,6 +59,8 @@ export interface Meta {
   movementTypes: { name: string; returnExpected: boolean; meaning: string }[];
   dnReasons: string[];
   adjReasons: string[];
+  inwardCategories: { name: string; meaning: string }[];
+  challanPurposes: { name: string; returnExpected: boolean; days: number; invoiceLater: boolean; meaning: string }[];
   states: Record<string, string>;
 }
 

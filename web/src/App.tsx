@@ -37,6 +37,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { to: '/docs/PURCHASE_ORDER', label: 'Purchase Orders', icon: ShoppingCart },
       { to: '/docs/GRN', label: 'Material Inward (GRN)', icon: PackageCheck },
+      { to: '/docs/MISC_INWARD', label: 'Inward Notes (Non-stock)', icon: PackageOpen },
       { to: '/docs/PURCHASE_BILL', label: 'Purchase Bills', icon: Receipt },
       { to: '/docs/VENDOR_DEBIT_NOTE', label: 'Debit Notes', icon: FileMinus },
     ],
@@ -45,8 +46,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Stock',
     items: [
       { to: '/stock', label: 'Stock & Lots', icon: Boxes },
+      { to: '/docs/OUTWARD_CHALLAN', label: 'Outward Challans', icon: Truck },
       { to: '/docs/MATERIAL_OUT', label: 'Material Out (Job-work)', icon: ArrowUpFromLine },
-      { to: '/docs/MATERIAL_IN', label: 'Material Back', icon: ArrowDownToLine },
+      { to: '/docs/MATERIAL_IN', label: 'Material Back (Returns)', icon: ArrowDownToLine },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments', icon: SlidersHorizontal },
     ],
   },

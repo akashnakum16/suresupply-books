@@ -33,6 +33,8 @@ const PRINT_TITLES: Record<string, string> = {
   MATERIAL_OUT: 'DELIVERY CHALLAN (MATERIAL OUT)',
   MATERIAL_IN: 'MATERIAL RECEIPT',
   STOCK_ADJUSTMENT: 'STOCK ADJUSTMENT',
+  MISC_INWARD: 'INWARD NOTE (NON-STOCK MATERIAL)',
+  OUTWARD_CHALLAN: 'DELIVERY CHALLAN',
 };
 
 const ARCHIVE_FOLDERS: Record<string, string> = {
@@ -40,6 +42,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
   DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders',
   GRN: 'Material Inward', PURCHASE_BILL: 'Purchase Bills', VENDOR_DEBIT_NOTE: 'Debit Notes', MATERIAL_OUT: 'Material Out Challans',
   MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments',
+  MISC_INWARD: 'Inward Notes (Non-stock)', OUTWARD_CHALLAN: 'Outward Challans',
 };
 
 export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): string {
@@ -54,7 +57,19 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): s
   const showTax = priced && (d.gst_mode === 'gst' || d.gst_mode === 'rcm');
   const inter = d.is_interstate === 1;
   const title = PRINT_TITLES[d.doc_type] ?? info.label.toUpperCase();
-  const partyLabel = info.side === 'purchase' || d.doc_type.startsWith('MATERIAL') ? 'Supplier' : 'Bill To';
+  const partyLabel =
+    d.doc_type === 'OUTWARD_CHALLAN' ? 'Consignee' : info.side === 'purchase' || d.doc_type.startsWith('MATERIAL') ? 'Supplier' : 'Bill To';
+  // CGST Rule 55: a challan for goods moved other than by way of supply must say why; issued in triplicate.
+  const challanNote =
+    d.doc_type === 'OUTWARD_CHALLAN'
+      ? `<div style="padding:8px 12px;border-top:1px solid #333">
+          <div><b>Purpose: ${esc(d.reason || 'Not a supply')}</b>${d.return_expected ? ` · <b>Returnable</b>${d.return_due ? ' by ' + esc(fmtDate(d.return_due)) : ''}` : ' · Non-returnable'}</div>
+          <div class="muted" style="font-size:9.5px;margin-top:3px">Goods are moved under a delivery challan as per Rule 55 of the CGST Rules, 2017. This is not a tax invoice and not a sale.
+          ${d.reason === 'Sent on Approval' ? ' Goods sent on approval: a tax invoice will be issued on approval, or within six months of removal (Section 31(7) of the CGST Act).' : ''}
+          Values are shown for transport and insurance purposes. Original for consignee, duplicate for transporter, triplicate for consignor.</div>
+          <div style="display:flex;justify-content:space-between;margin-top:10px"><div><div class="lbl">Received by (name, sign, date)</div><div class="sign"></div></div></div>
+        </div>`
+      : '';
 
   const lines = d.lines
     .map(
@@ -98,7 +113,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): s
     [info.partyRefLabel ?? 'Reference', d.party_ref],
     ['Against', d.against_no],
     ['Place of Supply', d.place_of_supply ? `${posName} (${d.place_of_supply})` : ''],
-    ['Reason', d.reason],
+    [d.doc_type === 'MISC_INWARD' ? 'Category' : d.doc_type === 'OUTWARD_CHALLAN' ? 'Purpose' : 'Reason', d.reason],
     ['Return Due', fmtDate(d.return_due)],
     ['Transporter', d.transporter],
     ['Vehicle No', d.vehicle_no],
@@ -174,6 +189,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): s
       ${priced ? '<th>Rate</th><th>Taxable</th>' : ''}${showTax ? '<th>GST</th><th>Tax</th>' : ''}${priced ? '<th>Amount</th>' : ''}</tr></thead>
     <tbody>${lines}</tbody>
   </table>
+  ${challanNote}
   ${
     priced
       ? `<div class="foot"><div>

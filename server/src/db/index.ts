@@ -31,10 +31,22 @@ export function openDb(file: string): DB {
 export function migrate(db: DB) {
   db.exec(schemaSql());
   const version = db.pragma('user_version', { simple: true }) as number;
+  // Each step runs once, in order. Keep steps small so branches merge cleanly.
   if (version < 1) {
     seed(db);
     db.pragma('user_version = 1');
   }
+  if (version < 2) {
+    seedV2(db);
+    db.pragma('user_version = 2');
+  }
+}
+
+/** v2: non-stock inward notes, outward challans, and a location for goods out on returnable challans. */
+function seedV2(db: DB) {
+  db.prepare('INSERT OR IGNORE INTO locations(code,name,kind) VALUES (?,?,?)').run('OUT', 'Out on returnable challan (with customer / others)', 'at_customer');
+  const insN = db.prepare('INSERT OR IGNORE INTO number_series(doc_type,prefix,pattern,per_party) VALUES (?,?,?,?)');
+  for (const s of SERIES_V2) insN.run(...s);
 }
 
 /** System accounts the posting engine relies on. tag -> [name, kind, l1, l2] */
@@ -105,6 +117,12 @@ const SERIES: [string, string, string, number][] = [
   ['MATERIAL_OUT', 'CH', '{P}{FY}/{SEQ:4}', 0],
   ['MATERIAL_IN', 'MRI', '{P}{FY}/{SEQ:4}', 0],
   ['STOCK_ADJUSTMENT', 'ADJ', '{P}{FY}/{SEQ:4}', 0],
+];
+
+// GST Rule 55: challan numbers must be consecutive, unique per FY and at most 16 characters (ODC26-27/0001 = 13).
+const SERIES_V2: [string, string, string, number][] = [
+  ['MISC_INWARD', 'INW', '{P}{FY}/{SEQ:4}', 0],
+  ['OUTWARD_CHALLAN', 'ODC', '{P}{FY}/{SEQ:4}', 0],
 ];
 
 function seed(db: DB) {

@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart';
 import { existsSync } from 'node:fs';
 import type { DB } from './db/index.js';
 import { audit, getSettings } from './db/index.js';
-import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, isDocType } from './engine/doctypes.js';
+import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, INWARD_CATEGORIES, CHALLAN_PURPOSES, isDocType } from './engine/doctypes.js';
 import {
   UserError,
   amendDocument,
@@ -16,7 +16,7 @@ import {
   postDocument,
   saveDocument,
 } from './engine/documents.js';
-import { lots, openOrders, pendingReturnables, stockLedger, stockSummary } from './engine/stock.js';
+import { lots, openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
 import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
@@ -99,6 +99,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     movementTypes: MOVEMENT_TYPES,
     dnReasons: DN_REASONS,
     adjReasons: ADJ_REASONS,
+    inwardCategories: INWARD_CATEGORIES,
+    challanPurposes: CHALLAN_PURPOSES,
     states: STATES,
   }));
 
@@ -191,6 +193,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/api/stock/returnables', async () => pendingReturnables(db));
   app.get('/api/stock/uninvoiced-challans', async () => pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE'));
+  app.get('/api/stock/unbilled-inward', async () => unbilledInwardNotes(db));
   app.get('/api/stock/unbilled-grn', async () => pendingCoverage(db, 'GRN', 'PURCHASE_BILL'));
   app.get('/api/orders/open', async (req) => openOrders(db, ((req.query as { type?: string }).type as 'SALES_ORDER') ?? 'SALES_ORDER'));
 

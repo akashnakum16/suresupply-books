@@ -1,6 +1,6 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
-import { DOC_TYPES, type DocType, isDocType } from './doctypes.js';
+import { CHALLAN_PURPOSES, DOC_TYPES, type DocType, isDocType } from './doctypes.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
 
@@ -208,6 +208,13 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       totals.round_off = ro;
     }
 
+    // Outward challan: fill the expected-back date from the purpose (on approval = 6 months, Sec 31(7)).
+    let returnDue = input.return_due || null;
+    if (input.doc_type === 'OUTWARD_CHALLAN' && input.return_expected && !returnDue) {
+      const p = CHALLAN_PURPOSES.find((x) => x.name === input.reason);
+      returnDue = addDays(input.doc_date, p?.days || 30);
+    }
+
     const fields = {
       doc_type: input.doc_type,
       doc_date: input.doc_date,
@@ -221,7 +228,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       itc_eligible: input.itc_eligible === undefined ? 1 : b(input.itc_eligible),
       reason: input.reason ?? null,
       return_expected: b(input.return_expected),
-      return_due: input.return_due ?? null,
+      return_due: returnDue,
       affects_stock: input.affects_stock === null || input.affects_stock === undefined ? null : b(input.affects_stock),
       ship_to: input.ship_to ?? null,
       terms: input.terms ?? null,
@@ -405,8 +412,14 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
   const tInfo = DOC_TYPES[target];
   if (!tInfo.from.includes(src.doc_type)) throw new UserError(`${tInfo.label} cannot be created from ${DOC_TYPES[src.doc_type].label}`);
 
+  // An outward challan line is closed by an invoice (approved) or a return, so both use up its qty.
+  const closing: string[] = src.doc_type === 'OUTWARD_CHALLAN' ? ['SALES_INVOICE', 'MATERIAL_IN'] : [target];
+  if (target === 'SALES_INVOICE' && src.party_id) {
+    const p = partyRow(db, src.party_id);
+    if (p && !p.is_customer) throw new UserError(`${p.name} is not marked as a customer. Tick "Customer" on the party first.`);
+  }
   const used = new Map<number, number>();
-  for (const f of src.fulfilment) if (f.doc_type === target) used.set(f.line_id, (used.get(f.line_id) ?? 0) + f.qty);
+  for (const f of src.fulfilment) if (closing.includes(f.doc_type)) used.set(f.line_id, (used.get(f.line_id) ?? 0) + f.qty);
 
   const lines: LineIn[] = [];
   for (const l of src.lines) {
@@ -423,14 +436,20 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
       discount_pct: l.discount_pct,
       gst_rate: l.gst_rate || undefined,
       lot_no: l.lot_no,
-      skip_stock: (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') || (src.doc_type === 'DELIVERY_CHALLAN' && target === 'SALES_INVOICE') ? 1 : 0,
+      skip_stock:
+        (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') ||
+        ((src.doc_type === 'DELIVERY_CHALLAN' || src.doc_type === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE')
+          ? 1
+          : 0,
       against_line_id: l.id,
     });
   }
   if (!lines.length) throw new UserError(`Nothing pending on ${src.doc_no} for a new ${tInfo.label}`);
 
   const partyRef =
-    src.doc_type === 'SALES_ORDER' || src.doc_type === 'DELIVERY_CHALLAN' ? src.party_ref : src.doc_no;
+    src.doc_type === 'SALES_ORDER' || src.doc_type === 'DELIVERY_CHALLAN' ? src.party_ref : src.doc_type === 'OUTWARD_CHALLAN' ? null : src.doc_no;
+  // A challan is often made without GST; the invoice for approved goods must carry GST.
+  const gstMode = src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' && src.gst_mode === 'non_gst' ? 'gst' : src.gst_mode;
   return saveDocument(db, {
     doc_type: target,
     doc_date: date ?? new Date().toISOString().slice(0, 10),
@@ -438,12 +457,13 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
     party_ref: target === 'GRN' || target === 'PURCHASE_BILL' ? null : partyRef,
     against_id: src.id,
     place_of_supply: src.place_of_supply,
-    gst_mode: src.gst_mode,
+    gst_mode: gstMode,
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
     terms: src.terms,
-    return_expected: target === 'MATERIAL_IN' ? 0 : src.return_expected,
-    reason: target === 'MATERIAL_IN' ? `Return against ${src.doc_no}` : src.reason,
+    return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' ? 0 : src.return_expected,
+    reason: target === 'MATERIAL_IN' ? `Return against ${src.doc_no}` : target === 'SALES_INVOICE' ? null : src.reason,
+    notes: src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' ? `Goods sent on challan ${src.doc_no} dated ${src.doc_date}` : undefined,
     lines,
   });
 }
@@ -489,8 +509,18 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     }
     if (info.party !== 'none' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
+    // Inward notes, outward challans and returns may carry free-text lines (e.g. a gauge sent for calibration).
+    const freeText = doc.doc_type === 'MISC_INWARD' || doc.doc_type === 'OUTWARD_CHALLAN' || doc.doc_type === 'MATERIAL_IN';
     for (const l of doc.lines) {
-      if (!l.item_id && !l.account_id) throw new UserError(`Line ${l.line_no}: pick an item${info.side === 'purchase' ? ' or ledger head' : ''}`);
+      if (!l.item_id && !l.account_id && !(freeText && l.description?.trim())) {
+        throw new UserError(`Line ${l.line_no}: pick an item${info.side === 'purchase' ? ' or ledger head' : ''}${freeText ? ' or type a description' : ''}`);
+      }
+      if (doc.doc_type === 'MISC_INWARD' && l.item_type === 'stock') {
+        throw new UserError(`Line ${l.line_no}: ${l.description} is a stock item. Record stock items on a Material Inward (GRN); the Inward Note is for non-stock material.`);
+      }
+      if (doc.doc_type === 'GRN' && l.item_type !== 'stock') {
+        warnings.push(`Line ${l.line_no} (${l.description}) is not a stock item. Use an Inward Note (Non-stock) for QC equipment, consumables and other non-stock material.`);
+      }
       if (doc.doc_type === 'STOCK_ADJUSTMENT' && !l.direction) throw new UserError(`Line ${l.line_no}: choose In or Out`);
     }
     if (doc.doc_type === 'PURCHASE_BILL') {
@@ -511,9 +541,10 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       const done = db
         .prepare(
           `SELECT COALESCE(SUM(l.qty),0) AS q FROM document_lines l JOIN documents d ON d.id = l.document_id
-            WHERE l.against_line_id = ? AND d.doc_type = ? AND d.status = 'posted'`,
+            WHERE l.against_line_id = ? AND d.status = 'posted'
+              AND (d.doc_type = ? OR (? = 'OUTWARD_CHALLAN' AND d.doc_type IN ('SALES_INVOICE','MATERIAL_IN')))`,
         )
-        .get(l.against_line_id, doc.doc_type) as { q: number };
+        .get(l.against_line_id, doc.doc_type, l.against_doc_type) as { q: number };
       if (done.q + l.qty > src.qty + 0.0005) {
         warnings.push(`Line ${l.line_no} (${l.description}): ${done.q + l.qty} exceeds ${src.qty} on ${l.against_doc_no}`);
       }
@@ -570,7 +601,8 @@ function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boo
       bal += r.q;
       if (r.entry_date >= date && bal < -0.0005) {
         const it = db.prepare('SELECT code, name FROM items WHERE id = ?').get(s.item_id) as { code: string; name: string };
-        const loc = s.location_id === mainId ? 'in stock' : 'at vendor';
+        const code = (db.prepare('SELECT code FROM locations WHERE id = ?').get(s.location_id) as { code: string }).code;
+        const loc = code === 'MAIN' ? 'in stock' : code === 'OUT' ? 'out on that challan' : 'at vendor';
         throw new UserError(
           `Not enough ${it.name} (${it.code}) ${loc} on ${r.entry_date}: short by ${Math.abs(Math.round(bal * 1000) / 1000)}. ` +
             'Record the purchase or material inward first.',
@@ -599,6 +631,11 @@ function nextLot(db: DB, partyCode: string, itemCode: string): string {
 function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): StockLine[] {
   const main = locationId(db, 'MAIN');
   const vendor = locationId(db, 'VENDOR');
+  const away = locationId(db, 'OUT');
+  const srcReturnable = (lineId: number | null) =>
+    (db.prepare('SELECT d.return_expected FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?').get(lineId) as
+      | { return_expected: number }
+      | undefined)?.return_expected === 1;
   const out: StockLine[] = [];
   const partyCode = doc.party_code ?? '000';
   for (const l of doc.lines) {
@@ -623,6 +660,11 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, -l.qty);
         break;
       case 'SALES_INVOICE':
+        // Goods on a returnable challan (e.g. on approval) leave our books when invoiced.
+        if (srcType === 'OUTWARD_CHALLAN') {
+          if (srcReturnable(l.against_line_id)) push(away, -l.qty);
+          break;
+        }
         if (l.skip_stock || srcType === 'DELIVERY_CHALLAN' || doc.affects_stock === 0) break;
         push(main, -l.qty);
         break;
@@ -640,13 +682,14 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         if (doc.return_expected) push(vendor, l.qty);
         break;
       case 'MATERIAL_IN':
-        if (srcType === 'MATERIAL_OUT') {
-          const src = db
-            .prepare('SELECT d.return_expected FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?')
-            .get(l.against_line_id) as { return_expected: number };
-          if (src.return_expected) push(vendor, -l.qty);
+        if ((srcType === 'MATERIAL_OUT' || srcType === 'OUTWARD_CHALLAN') && srcReturnable(l.against_line_id)) {
+          push(srcType === 'MATERIAL_OUT' ? vendor : away, -l.qty);
         }
         push(main, l.qty);
+        break;
+      case 'OUTWARD_CHALLAN':
+        push(main, -l.qty);
+        if (doc.return_expected) push(away, l.qty);
         break;
       case 'STOCK_ADJUSTMENT':
         push(main, l.direction >= 0 ? l.qty : -l.qty, l.direction >= 0 ? l.rate : 0);
@@ -825,4 +868,10 @@ export function deleteDraft(db: DB, id: number) {
   if (doc.status !== 'draft') throw new UserError('Only drafts can be deleted. Cancel a posted document instead.');
   db.prepare('DELETE FROM documents WHERE id = ?').run(id);
   audit(db, 'delete', 'document', id);
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
