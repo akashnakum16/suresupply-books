@@ -117,6 +117,27 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'phone-access',
+    title: 'Open the books on your phone',
+    category: 'Getting started',
+    summary: 'View (or edit) the books from a phone on the same Wi-Fi, protected by a PIN.',
+    routes: ['/settings'],
+    body: [
+      { steps: [
+        'In [Settings](/settings), find the **Phone access** card. Set a PIN of 4 to 12 digits.',
+        'Tick **Turn on phone access**, then close and reopen the app.',
+        'Windows asks once whether to allow the app on the network. Tick **Private networks**.',
+        'On a phone on the same Wi-Fi, scan the QR code or type the address shown, then enter the PIN.',
+      ] },
+      { list: [
+        'Phones can only view, unless you tick **Allow changes from phones**.',
+        'Changing the PIN signs out every phone.',
+        'Five wrong PINs lock that phone out for 5 minutes.',
+      ] },
+      { warn: 'Only turn this on at the office or home Wi-Fi, never on public Wi-Fi.' },
+    ],
+  },
+  {
     id: 'windows-warning',
     title: 'Why Windows says the installer is not safe',
     category: 'Getting started',
@@ -259,6 +280,24 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'eway-bill',
+    title: 'Make e-way bills',
+    category: 'Sales',
+    summary: 'Build the bulk JSON from posted invoices or challans and upload it to the portal.',
+    routes: ['/eway'],
+    body: [
+      { steps: [
+        'Once only: set **City** and **PIN code** in [Settings › Company](/settings).',
+        'Open Sales › [E-way bills](/eway). Tick the posted invoices or challans. By default only those of ₹50,000 or more are listed.',
+        "Enter the vehicle number and mode. Leave distance blank to work it out automatically, and enter the party's PIN if their address has none.",
+        'Click **Check**, then **Download JSON**.',
+        'On ewaybillgst.gov.in go to **e-Waybill › Generate Bulk** and upload the file.',
+        'Paste each 12-digit EWB number into its row and **Save**. It prints on the invoice.',
+      ] },
+      { tip: 'PIN and distance are remembered for each party, so next time is quicker.' },
+    ],
+  },
+  {
     id: 'returns-credit-notes',
     title: 'Customer returns and credit notes',
     category: 'Sales',
@@ -340,6 +379,28 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'gstr-2b',
+    title: 'Match GSTR-2B with your purchase bills',
+    category: 'Purchases',
+    summary: 'Upload the month\'s 2B JSON and see which ITC is safe to claim.',
+    routes: ['/gst/2b'],
+    body: [
+      { steps: [
+        'On gst.gov.in open **Returns Dashboard**, pick the month, open **GSTR-2B** and click **Download JSON**. Unzip it if needed.',
+        'In the app open Purchases › [GSTR-2B matching](/gst/2b) and click **Upload 2B JSON**.',
+        'Read the tiles (ITC in 2B against ITC in your books), then work through the **To look at** list.',
+      ] },
+      { h: 'What to do with each row' },
+      { list: [
+        '**Amounts differ:** ask the vendor to amend their GSTR-1, or fix your bill.',
+        '**Probable match:** check the bill, then click **Confirm**.',
+        '**In 2B, not in books:** enter the bill, **Link** it to an existing one, or **Ignore** it.',
+        '**In books, not in 2B:** do not claim the ITC yet. Chase the vendor to file.',
+      ] },
+      { tip: 'Uploading the same month again keeps your Links and Ignores.' },
+    ],
+  },
+  {
     id: 'vendor-debit-note',
     title: 'Debit note to a vendor',
     category: 'Purchases',
@@ -397,6 +458,26 @@ export const ARTICLES: Article[] = [
       { p: 'Returnable goods stay in your stock value as "with others" until they come back or are invoiced.' },
       { tip: 'Stock › **Returnables pending** lists every open challan with due dates. Overdue ones appear in the checks.' },
       { warn: 'Goods sold against a customer PO go on a [Delivery Challan](help:delivery-challan). Job-work at a vendor goes on [Material Out](help:returnables).' },
+    ],
+  },
+  {
+    id: 'reorder',
+    title: 'Reorder suggestions and draft POs',
+    category: 'Goods and stock',
+    summary: 'See what to buy based on recent usage, and make draft POs in one click.',
+    routes: ['/reorder'],
+    body: [
+      { p: '[Reorder suggestions](/reorder) uses the last 90 days of sales and non-returnable material out, a 15-day lead time and 30 days of cover. You can change all three at the top.' },
+      { steps: [
+        'Open Stock › **Reorder suggestions** and check the settings at the top.',
+        'Adjust the suggested quantities and vendors.',
+        'Click **Draft POs**. You get one draft purchase order per vendor.',
+        'Open each draft, check the rates, then post.',
+      ] },
+      { list: [
+        'Stock at vendors and open POs count as available.',
+        "An item's own reorder level (in Items) overrides the usage-based point.",
+      ] },
     ],
   },
   {
@@ -542,7 +623,7 @@ export const ARTICLES: Article[] = [
       { list: [
         '**Banking:** import Kotak statements, auto-match receipts and payments to invoices and bills, reconciliation.',
         '**Receipts, payments and expenses:** part payments, TDS, petty cash (Bharatbhai), expense vouchers with bill photos.',
-        '**GST:** GSTR-1 and GSTR-3B data, ITC register, GSTR-2B match, e-way bill JSON.',
+        '**GST:** GSTR-1 and GSTR-3B data, ITC register.',
         '**More reports:** item margin.',
       ] },
     ],
