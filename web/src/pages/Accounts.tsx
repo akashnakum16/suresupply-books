@@ -5,12 +5,15 @@ import { api, type Account } from '../api';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
+import { useNavigate } from 'react-router-dom';
+import { RowActions, deleteMaster } from '../components/RowActions';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 
 const KINDS = ['asset', 'liability', 'equity', 'income', 'expense'];
 
 export default function Accounts() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data = [] } = useAccounts();
   const [edit, setEdit] = useState<Partial<Account> | null>(null);
   const [err, setErr] = useState('');
@@ -46,7 +49,7 @@ export default function Accounts() {
       />
       <Input className="mb-3 !w-72" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
       <Table>
-        <thead><tr><th>Ledger head (L3)</th><th>Cost head (L2)</th><th>Group (L1)</th><th>Kind</th><th>Nature</th><th className="!text-right">Def. GST %</th></tr></thead>
+        <thead><tr><th>Ledger head (L3)</th><th>Cost head (L2)</th><th>Group (L1)</th><th>Kind</th><th>Nature</th><th className="!text-right">Def. GST %</th><th></th></tr></thead>
         <tbody>
           {rows.map((a) => (
             <tr key={a.id}>
@@ -61,6 +64,13 @@ export default function Accounts() {
               <td className="capitalize">{a.kind}</td>
               <td>{a.nature}</td>
               <td className="num">{a.default_gst ?? ''}</td>
+              <td>
+                <RowActions
+                  onView={() => navigate(`/books?account=${a.id}`)}
+                  onEdit={() => setEdit(a)}
+                  onDelete={a.system_tag ? undefined : () => void deleteMaster('accounts', a, () => qc.invalidateQueries({ queryKey: ['accounts'] }))}
+                />
+              </td>
             </tr>
           ))}
         </tbody>

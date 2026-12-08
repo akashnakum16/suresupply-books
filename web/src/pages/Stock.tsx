@@ -99,7 +99,7 @@ function SummaryTab() {
   );
 }
 
-function ItemLedger({ itemId }: { itemId: number }) {
+export function ItemLedger({ itemId }: { itemId: number }) {
   const { data } = useQuery({
     queryKey: ['stock-ledger', itemId],
     queryFn: () => api.get<{ rows: { id: number; entry_date: string; doc_type: string; doc_no: string; document_id: number; party_name: string; location: string; lot_no: string; qty: number; balance_main: number; balance_vendor: number; is_reversal: number }[] }>(`/api/stock/ledger/${itemId}`),

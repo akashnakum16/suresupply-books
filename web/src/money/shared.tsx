@@ -1,7 +1,7 @@
 // Shared bits for the money screens (vouchers, banking, books, files).
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { api, type Account, type Party } from '../api';
+import { api, partyCodes, type Account, type Party } from '../api';
 import { useAccounts, useParties } from '../hooks';
 import type { ComboOption } from '../components/Combo';
 
@@ -43,7 +43,7 @@ export function usePartyOptions(kind?: 'customer' | 'vendor'): ComboOption[] {
       data
         .filter((p: Party) => p.active)
         .sort((a, b) => Number(kind === 'vendor' ? b.is_vendor - a.is_vendor : kind === 'customer' ? b.is_customer - a.is_customer : 0) || a.name.localeCompare(b.name))
-        .map((p) => ({ value: p.id, label: p.name, sub: [p.code, p.gstin].filter(Boolean).join(' · '), search: `${p.name} ${p.code} ${p.gstin ?? ''}` })),
+        .map((p) => ({ value: p.id, label: p.name, sub: [partyCodes(p), p.gstin].filter(Boolean).join(' · '), search: `${p.name} ${partyCodes(p)} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} ${p.gstin ?? ''}` })),
     [data, kind],
   );
 }

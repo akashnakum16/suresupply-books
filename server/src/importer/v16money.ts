@@ -79,7 +79,11 @@ export function importMoney(db: DB, wb: ExcelJS.Workbook, report: ImportReport, 
     let n = parties.length + 1;
     while (parties.some((p) => p.code === `X${String(n).padStart(2, '0')}`)) n++;
     const code = `X${String(n).padStart(2, '0')}`;
-    const id = Number(db.prepare(`INSERT INTO parties(code,name,is_customer,is_vendor,notes) VALUES (?,?,?,?,?)`).run(code, name, kind === 'customer' ? 1 : 0, kind === 'vendor' ? 1 : 0, 'Created from the bank statement during import').lastInsertRowid);
+    const id = Number(
+      db
+        .prepare(`INSERT INTO parties(code,customer_code,vendor_code,name,is_customer,is_vendor,notes) VALUES (?,?,?,?,?,?,?)`)
+        .run(code, kind === 'customer' ? code : null, kind === 'vendor' ? code : null, name, kind === 'customer' ? 1 : 0, kind === 'vendor' ? 1 : 0, 'Created from the bank statement during import').lastInsertRowid,
+    );
     const p = { id, code, name, is_customer: kind === 'customer' ? 1 : 0, is_vendor: kind === 'vendor' ? 1 : 0 };
     parties.push(p);
     issue(`${label}: "${name}" is not on the Customers / Vendors sheet. It was added as a ${kind} (code ${code}); please complete its GSTIN and address.`);

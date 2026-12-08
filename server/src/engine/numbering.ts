@@ -1,4 +1,6 @@
 import type { DB } from '../db/index.js';
+import { partyCodeFor } from './masters.js';
+import { DOC_TYPES, isDocType } from './doctypes.js';
 
 interface Series {
   doc_type: string;
@@ -31,10 +33,7 @@ function render(pattern: string, prefix: string, date: string, partyCode: string
 export function nextDocNo(db: DB, docType: string, date: string, partyId: number | null): string {
   const s = db.prepare('SELECT * FROM number_series WHERE doc_type = ?').get(docType) as Series | undefined;
   if (!s) throw new Error(`No number series for ${docType}`);
-  const party = partyId
-    ? (db.prepare('SELECT code FROM parties WHERE id = ?').get(partyId) as { code: string } | undefined)
-    : undefined;
-  const partyCode = party?.code ?? '000';
+  const partyCode = partyCodeFor(db, partyId, isDocType(docType) ? DOC_TYPES[docType].side : 'sales');
   const exists = db.prepare('SELECT 1 FROM documents WHERE doc_type = ? AND doc_no = ?');
 
   if (s.per_party && partyId) {
