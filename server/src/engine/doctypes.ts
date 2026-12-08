@@ -12,12 +12,17 @@ export type DocType =
   | 'VENDOR_DEBIT_NOTE'
   | 'MATERIAL_OUT'
   | 'MATERIAL_IN'
-  | 'STOCK_ADJUSTMENT';
+  | 'STOCK_ADJUSTMENT'
+  | 'RECEIPT'
+  | 'PAYMENT'
+  | 'EXPENSE'
+  | 'CONTRA'
+  | 'JOURNAL';
 
 export interface DocTypeInfo {
   label: string;
-  side: 'sales' | 'purchase' | 'stock';
-  party: 'customer' | 'vendor' | 'any' | 'none';
+  side: 'sales' | 'purchase' | 'stock' | 'money';
+  party: 'customer' | 'vendor' | 'any' | 'none' | 'optional';
   /** Whether the document carries prices and GST. */
   priced: boolean;
   /** Posts to the general ledger. */
@@ -44,7 +49,16 @@ export const DOC_TYPES: Record<DocType, DocTypeInfo> = {
   MATERIAL_OUT: { label: 'Material Out to Vendor', side: 'stock', party: 'vendor', priced: false, gl: false, stock: -1, from: [], partyRefLabel: 'Against Vendor PO' },
   MATERIAL_IN: { label: 'Material Back from Vendor', side: 'stock', party: 'vendor', priced: false, gl: false, stock: 1, from: ['MATERIAL_OUT'], partyRefLabel: 'Vendor Challan No' },
   STOCK_ADJUSTMENT: { label: 'Stock Adjustment', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: [], partyRefLabel: 'Source Ref' },
+  RECEIPT: { label: 'Receipt', side: 'money', party: 'optional', priced: false, gl: true, stock: 0, from: [], partyRefLabel: 'UTR / Cheque No' },
+  PAYMENT: { label: 'Payment', side: 'money', party: 'optional', priced: false, gl: true, stock: 0, from: [], partyRefLabel: 'UTR / Cheque No' },
+  EXPENSE: { label: 'Expense Voucher', side: 'money', party: 'optional', priced: true, gl: true, stock: 0, from: [], partyRefLabel: 'Bill / Ref No' },
+  CONTRA: { label: 'Contra (Bank / Cash Transfer)', side: 'money', party: 'none', priced: false, gl: true, stock: 0, from: [], partyRefLabel: 'Ref No' },
+  JOURNAL: { label: 'Journal Voucher', side: 'money', party: 'none', priced: false, gl: true, stock: 0, from: [], partyRefLabel: 'Ref No' },
 };
+
+/** Money voucher types: amounts live in lines (qty 1, rate = amount). */
+export const MONEY_TYPES: DocType[] = ['RECEIPT', 'PAYMENT', 'EXPENSE', 'CONTRA', 'JOURNAL'];
+export const PAY_MODES = ['NEFT', 'RTGS', 'IMPS', 'UPI', 'Cheque', 'Cash', 'Card', 'Bank Transfer', 'Auto-debit'];
 
 export const DOC_TYPE_LIST = Object.keys(DOC_TYPES) as DocType[];
 

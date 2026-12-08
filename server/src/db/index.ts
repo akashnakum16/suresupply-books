@@ -35,7 +35,102 @@ export function migrate(db: DB) {
     seed(db);
     db.pragma('user_version = 1');
   }
+  if (version < 3) {
+    migrateMoney(db);
+    db.pragma('user_version = 3');
+  }
 }
+
+/** v3: receipts, payments, expenses, contra and journal vouchers; bank statements; bill-wise settlement. */
+function migrateMoney(db: DB) {
+  const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  const dc = cols('documents');
+  if (!dc.includes('bank_account_id')) db.exec('ALTER TABLE documents ADD COLUMN bank_account_id INTEGER REFERENCES accounts(id)');
+  if (!dc.includes('tds_amount')) db.exec('ALTER TABLE documents ADD COLUMN tds_amount INTEGER NOT NULL DEFAULT 0');
+  if (!dc.includes('cleared_date')) db.exec('ALTER TABLE documents ADD COLUMN cleared_date TEXT');
+  if (!cols('document_lines').includes('party_id')) db.exec('ALTER TABLE document_lines ADD COLUMN party_id INTEGER REFERENCES parties(id)');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bill_allocations (
+      id          INTEGER PRIMARY KEY,
+      from_doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      to_doc_id   INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      amount      INTEGER NOT NULL,
+      auto        INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_alloc_from ON bill_allocations(from_doc_id);
+    CREATE INDEX IF NOT EXISTS ix_alloc_to ON bill_allocations(to_doc_id);
+
+    CREATE TABLE IF NOT EXISTS bank_txns (
+      id              INTEGER PRIMARY KEY,
+      bank_account_id INTEGER NOT NULL REFERENCES accounts(id),
+      txn_date        TEXT NOT NULL,
+      narration       TEXT NOT NULL DEFAULT '',
+      ref_no          TEXT,
+      withdrawal      INTEGER NOT NULL DEFAULT 0,
+      deposit         INTEGER NOT NULL DEFAULT 0,
+      balance         INTEGER,
+      hash            TEXT NOT NULL UNIQUE,
+      batch           TEXT,
+      status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','matched','posted','ignored')),
+      document_id     INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+      note            TEXT,
+      created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_banktx_acct_date ON bank_txns(bank_account_id, txn_date);
+    CREATE INDEX IF NOT EXISTS ix_banktx_doc ON bank_txns(document_id);
+
+    CREATE TABLE IF NOT EXISTS doc_files (
+      id          INTEGER PRIMARY KEY,
+      document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+      path        TEXT NOT NULL UNIQUE,
+      kind        TEXT NOT NULL DEFAULT 'pdf',
+      size        INTEGER,
+      source      TEXT NOT NULL DEFAULT 'print',
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_doc_files_doc ON doc_files(document_id);
+
+    CREATE TABLE IF NOT EXISTS bank_rules (
+      id         INTEGER PRIMARY KEY,
+      pattern    TEXT NOT NULL,
+      direction  TEXT NOT NULL DEFAULT 'any' CHECK (direction IN ('in','out','any')),
+      action     TEXT NOT NULL CHECK (action IN ('RECEIPT','PAYMENT','EXPENSE','CONTRA','IGNORE')),
+      party_id   INTEGER REFERENCES parties(id),
+      account_id INTEGER REFERENCES accounts(id),
+      gst_rate   REAL NOT NULL DEFAULT 0,
+      itc        INTEGER NOT NULL DEFAULT 0,
+      priority   INTEGER NOT NULL DEFAULT 100,
+      active     INTEGER NOT NULL DEFAULT 1,
+      hits       INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  const insA = db.prepare('INSERT OR IGNORE INTO accounts(name,kind,l1,l2,system_tag,in_pnl) VALUES (?,?,?,?,?,?)');
+  for (const [tag, [name, kind, l1, l2]] of Object.entries(MONEY_ACCOUNTS)) {
+    insA.run(name, kind, l1, l2, tag, kind === 'income' || kind === 'expense' ? 1 : 0);
+  }
+  const insN = db.prepare('INSERT OR IGNORE INTO number_series(doc_type,prefix,pattern,per_party) VALUES (?,?,?,?)');
+  for (const s of MONEY_SERIES) insN.run(...s);
+}
+
+/** System accounts added with vouchers (v3). */
+export const MONEY_ACCOUNTS: Record<string, [string, string, string, string]> = {
+  TDS_RECEIVABLE: ['TDS Receivable', 'asset', 'Duties & Taxes', 'TDS'],
+  TDS_PAYABLE: ['TDS Payable', 'liability', 'Duties & Taxes', 'TDS'],
+  LOANS: ['Unsecured Loans', 'liability', 'Loans', 'Unsecured Loans'],
+  ADVANCES: ['Loans & Advances (Staff / Director)', 'asset', 'Current Assets', 'Advances'],
+  BANK_SUSPENSE: ['Bank Suspense', 'asset', 'Current Assets', 'Suspense'],
+  OTHER_INCOME: ['Other Income', 'income', 'Other Income', 'Other Income'],
+};
+
+const MONEY_SERIES: [string, string, string, number][] = [
+  ['RECEIPT', 'RV', '{P}{FY}/{SEQ:4}', 0],
+  ['PAYMENT', 'PV', '{P}{FY}/{SEQ:4}', 0],
+  ['EXPENSE', 'EV', '{P}{FY}/{SEQ:4}', 0],
+  ['CONTRA', 'CV', '{P}{FY}/{SEQ:4}', 0],
+  ['JOURNAL', 'JV', '{P}{FY}/{SEQ:4}', 0],
+];
 
 /** System accounts the posting engine relies on. tag -> [name, kind, l1, l2] */
 export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> = {
@@ -84,6 +179,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   allow_negative_stock: 'N',
   round_off_invoices: 'Y',
   archive_root: '',
+  auto_archive_pdf: 'Y',
   print_mode: 'A4 Plain',
   letterhead_top_cm: '3.5',
   letterhead_bottom_cm: '2.6',

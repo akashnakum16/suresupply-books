@@ -21,6 +21,7 @@ import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, 
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
+import { registerMoneyRoutes } from './routes/money.js';
 
 export interface AppOptions {
   db: DB;
@@ -223,6 +224,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const q = req.query as { post?: string };
     return importV16(db, buf, { post: q.post !== '0' });
   });
+
+  registerMoneyRoutes(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

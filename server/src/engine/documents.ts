@@ -1,6 +1,7 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
-import { DOC_TYPES, type DocType, isDocType } from './doctypes.js';
+import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+import { autoAllocate, validateAllocations } from './allocations.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
 
@@ -26,9 +27,17 @@ export interface LineIn {
   direction?: number;
   skip_stock?: boolean | number;
   against_line_id?: number | null;
+  /** Journal lines: the party for a Debtors / Creditors line. */
+  party_id?: number | null;
 }
 
 export interface DocIn {
+  /** Bank or cash account on receipts, payments, contra and paid expenses. */
+  bank_account_id?: number | null;
+  /** Paise. TDS deducted on a receipt (by the customer) or a payment (by us). */
+  tds_amount?: number;
+  /** Bill-wise settlement: invoices / bills this receipt, payment or note settles. */
+  allocations?: { to_doc_id: number; amount: number }[] | null;
   /** Paise. Purchase bills and vendor debit notes only: the vendor's round-off. */
   round_off?: number;
   doc_type: DocType;
@@ -94,6 +103,10 @@ export interface DocRow {
   eway_no: string | null;
   notes: string | null;
   attachment: string | null;
+  bank_account_id: number | null;
+  tds_amount: number;
+  cleared_date: string | null;
+  bank_account_name?: string | null;
   party_name?: string | null;
   party_code?: string | null;
   party_gstin?: string | null;
@@ -125,6 +138,7 @@ export interface LineRow {
   direction: number;
   skip_stock: number;
   against_line_id: number | null;
+  party_id: number | null;
 }
 
 interface ItemRow {
@@ -178,7 +192,12 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const mode: GstMode = info.priced ? (input.gst_mode ?? 'gst') : 'non_gst';
     const inter = mode === 'export' ? true : isInterstate(settings.state_code, pos);
 
-    const lines = (input.lines ?? []).filter((l) => (l.item_id || l.account_id || l.description) && Number(l.qty) !== 0);
+    const isMoney = MONEY_TYPES.includes(input.doc_type);
+    const lines = (input.lines ?? [])
+      .map((l) => (isMoney && input.doc_type !== 'EXPENSE' ? { ...l, qty: 1, discount_pct: 0 } : l))
+      .filter((l) =>
+        isMoney ? Number(l.rate) !== 0 && (input.doc_type === 'EXPENSE' ? Number(l.qty) !== 0 : true) : (l.item_id || l.account_id || l.description) && Number(l.qty) !== 0,
+      );
     const computed = lines.map((l) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
@@ -200,8 +219,19 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const totals = info.priced
       ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', mode, inter)
       : { taxable: computed.reduce((a, l) => a + l.taxable, 0), cgst: 0, sgst: 0, igst: 0, total: computed.reduce((a, l) => a + l.total, 0), round_off: 0 };
-    // Vendor bills and debit notes: enter the vendor's own round-off so the payable matches their document.
-    if ((input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'VENDOR_DEBIT_NOTE') && input.round_off) {
+    const tds = Math.round(Number(input.tds_amount) || 0);
+    if (input.doc_type === 'RECEIPT' || input.doc_type === 'PAYMENT') {
+      // Lines are what gets settled; the bank moves that less TDS.
+      totals.total -= tds;
+      if (totals.total < 0) throw new UserError('TDS is more than the amount');
+    }
+    if (input.doc_type === 'JOURNAL') {
+      const dr = computed.filter((l) => (l.direction ?? 1) >= 0).reduce((a, l) => a + l.taxable, 0);
+      totals.taxable = dr;
+      totals.total = dr;
+    }
+    // Vendor bills, debit notes and expenses: enter the vendor's own round-off so the payable matches their document.
+    if ((input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'VENDOR_DEBIT_NOTE' || input.doc_type === 'EXPENSE') && input.round_off) {
       const ro = Math.round(Number(input.round_off));
       if (Math.abs(ro) > 500) throw new UserError('Round-off on a vendor document must be within ±₹5');
       totals.total += ro;
@@ -240,6 +270,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       notes: input.notes ?? null,
       attachment: input.attachment ?? null,
       extra: input.extra ? JSON.stringify(input.extra) : null,
+      bank_account_id: input.bank_account_id ?? null,
+      tds_amount: tds,
     };
 
     let docId = id;
@@ -262,8 +294,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id)`);
     computed.forEach((l, i) =>
       insL.run({
         document_id: docId,
@@ -286,8 +318,14 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         direction: l.direction ?? 0,
         skip_stock: l.skip_stock ? 1 : 0,
         against_line_id: l.against_line_id ?? null,
+        party_id: l.party_id ?? null,
       }),
     );
+    if (input.allocations) {
+      db.prepare('DELETE FROM bill_allocations WHERE from_doc_id = ?').run(docId);
+      const insA = db.prepare('INSERT INTO bill_allocations(from_doc_id,to_doc_id,amount,auto) VALUES (?,?,?,0)');
+      for (const a of input.allocations) if (a.to_doc_id && Math.round(a.amount) > 0) insA.run(docId, a.to_doc_id, Math.round(a.amount));
+    }
     audit(db, id ? 'update' : 'create', 'document', docId!, { doc_type: input.doc_type });
     return docId!;
   });
@@ -302,8 +340,9 @@ export function getDocument(db: DB, id: number) {
   const doc = db
     .prepare(
       `SELECT d.*, p.name AS party_name, p.code AS party_code, p.gstin AS party_gstin, p.state AS party_state,
-              p.address AS party_address, a.doc_no AS against_no, a.doc_type AS against_type
+              p.address AS party_address, a.doc_no AS against_no, a.doc_type AS against_type, ba.name AS bank_account_name
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN documents a ON a.id = d.against_id
+         LEFT JOIN accounts ba ON ba.id = d.bank_account_id
         WHERE d.id = ?`,
     )
     .get(id) as DocRow | undefined;
@@ -326,7 +365,19 @@ export function getDocument(db: DB, id: number) {
     )
     .all(id, id);
   const fulfilment = lineFulfilment(db, id);
-  return { ...doc, extra: doc.extra ? JSON.parse(doc.extra) : null, lines, linked, fulfilment };
+  const allocations = db
+    .prepare(
+      `SELECT ba.id, ba.to_doc_id, ba.amount, ba.auto, t.doc_type, t.doc_no, t.doc_date, t.party_ref, t.total
+         FROM bill_allocations ba JOIN documents t ON t.id = ba.to_doc_id WHERE ba.from_doc_id = ? ORDER BY t.doc_date`,
+    )
+    .all(id) as { id: number; to_doc_id: number; amount: number; auto: number; doc_type: string; doc_no: string; doc_date: string; party_ref: string | null; total: number }[];
+  const settledBy = db
+    .prepare(
+      `SELECT ba.from_doc_id, ba.amount, f.doc_type, f.doc_no, f.doc_date, f.status
+         FROM bill_allocations ba JOIN documents f ON f.id = ba.from_doc_id WHERE ba.to_doc_id = ? AND f.status = 'posted' ORDER BY f.doc_date`,
+    )
+    .all(id);
+  return { ...doc, extra: doc.extra ? JSON.parse(doc.extra) : null, lines, linked, fulfilment, allocations, settledBy };
 }
 
 export interface ListFilter {
@@ -487,9 +538,10 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}. Change the date or unlock in Settings.`);
     }
-    if (info.party !== 'none' && !doc.party_id) throw new UserError('Pick a party first');
+    if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
-    for (const l of doc.lines) {
+    if (info.side === 'money') validateMoney(db, doc);
+    for (const l of info.side === 'money' ? [] : doc.lines) {
       if (!l.item_id && !l.account_id) throw new UserError(`Line ${l.line_no}: pick an item${info.side === 'purchase' ? ' or ledger head' : ''}`);
       if (doc.doc_type === 'STOCK_ADJUSTMENT' && !l.direction) throw new UserError(`Line ${l.line_no}: choose In or Out`);
     }
@@ -544,6 +596,12 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     for (const s of stock) if (s.lot_no) setLot.run(s.lot_no, s.line_id);
 
     if (!opts.allowNegative) checkStock(db, stock, doc.doc_date, settings.allow_negative_stock === 'Y');
+
+    // Bill-wise settlement: check what the user chose, else settle oldest bills first.
+    if (['RECEIPT', 'PAYMENT', 'CREDIT_NOTE', 'VENDOR_DEBIT_NOTE', 'JOURNAL'].includes(doc.doc_type)) {
+      validateAllocations(db, id);
+      autoAllocate(db, id);
+    }
 
     db.prepare("UPDATE documents SET status = 'posted', posted_at = datetime('now') WHERE id = ?").run(id);
     audit(db, 'post', 'document', id, { doc_no: doc.doc_no, warnings });
@@ -748,10 +806,126 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       if (doc.round_off) out.push({ account_id: acc('ROUND_OFF'), debit: doc.round_off < 0 ? -doc.round_off : 0, credit: doc.round_off > 0 ? doc.round_off : 0 });
       break;
     }
+    case 'RECEIPT':
+    case 'PAYMENT': {
+      const inflow = doc.doc_type === 'RECEIPT';
+      const bank = doc.bank_account_id!;
+      // Bank moves the net amount; TDS deducted sits in TDS receivable (by customer) or payable (by us).
+      if (inflow) {
+        out.push({ account_id: bank, debit: doc.total, credit: 0, narration: nar });
+        if (doc.tds_amount) out.push({ account_id: acc('TDS_RECEIVABLE'), debit: doc.tds_amount, credit: 0, narration: nar });
+      } else {
+        out.push({ account_id: bank, debit: 0, credit: doc.total, narration: nar });
+        if (doc.tds_amount) out.push({ account_id: acc('TDS_PAYABLE'), debit: 0, credit: doc.tds_amount, narration: nar });
+      }
+      for (const l of doc.lines) {
+        const pid = l.party_id ?? (l.account_id ? null : doc.party_id);
+        const account = l.account_id ?? partyAccount(db, pid, inflow ? 'DEBTORS' : 'CREDITORS');
+        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS');
+        const n = l.description ? `${nar} - ${l.description}` : nar;
+        out.push(
+          inflow
+            ? { account_id: account, party_id: isParty ? pid : null, debit: 0, credit: l.taxable, narration: n }
+            : { account_id: account, party_id: isParty ? pid : null, debit: l.taxable, credit: 0, narration: n },
+        );
+      }
+      break;
+    }
+    case 'EXPENSE': {
+      const itc = doc.itc_eligible === 1 && (doc.gst_mode === 'gst' || doc.gst_mode === 'rcm');
+      // Paid now: straight from bank / cash. Unpaid: owed to the payee.
+      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, debit: 0, credit: doc.total, narration: nar });
+      else out.push({ account_id: acc('CREDITORS'), party_id: pid, debit: 0, credit: doc.total, narration: nar });
+      for (const l of doc.lines) {
+        const extra = !itc && doc.gst_mode === 'gst' ? l.cgst + l.sgst + l.igst : 0;
+        out.push({ account_id: l.account_id ?? purchAcc(l), debit: l.taxable + extra, credit: 0, narration: l.description ? `${nar} - ${l.description}` : nar });
+      }
+      if (doc.gst_mode === 'gst' && itc) {
+        const t = tax('INPUT');
+        out.push({ account_id: t.cgst, debit: doc.cgst, credit: 0 }, { account_id: t.sgst, debit: doc.sgst, credit: 0 }, { account_id: t.igst, debit: doc.igst, credit: 0 });
+      }
+      if (doc.gst_mode === 'rcm') {
+        const inp = tax('INPUT');
+        const rcm = tax('RCM');
+        const first = doc.lines[0].account_id ?? purchAcc(doc.lines[0]);
+        for (const k of ['cgst', 'sgst', 'igst'] as const) {
+          out.push({ account_id: itc ? inp[k] : first, debit: doc[k], credit: 0 }, { account_id: rcm[k], debit: 0, credit: doc[k] });
+        }
+      }
+      if (doc.freight) {
+        const freightTax = !itc && doc.gst_mode === 'gst' ? doc.cgst + doc.sgst + doc.igst - doc.lines.reduce((a, l) => a + l.cgst + l.sgst + l.igst, 0) : 0;
+        out.push({ account_id: doc.lines[0].account_id ?? purchAcc(doc.lines[0]), debit: doc.freight + freightTax, credit: 0, narration: 'Freight' });
+      }
+      if (doc.round_off) out.push({ account_id: acc('ROUND_OFF'), debit: doc.round_off > 0 ? doc.round_off : 0, credit: doc.round_off < 0 ? -doc.round_off : 0 });
+      break;
+    }
+    case 'CONTRA': {
+      out.push({ account_id: doc.bank_account_id!, debit: 0, credit: doc.total, narration: nar });
+      for (const l of doc.lines) out.push({ account_id: l.account_id!, debit: l.taxable, credit: 0, narration: nar });
+      break;
+    }
+    case 'JOURNAL': {
+      for (const l of doc.lines) {
+        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS');
+        const n = l.description ? `${nar} - ${l.description}` : nar;
+        out.push(
+          (l.direction ?? 1) >= 0
+            ? { account_id: l.account_id!, party_id: isParty ? l.party_id : null, debit: l.taxable, credit: 0, narration: n }
+            : { account_id: l.account_id!, party_id: isParty ? l.party_id : null, debit: 0, credit: l.taxable, narration: n },
+        );
+      }
+      break;
+    }
     default:
       break;
   }
   return out;
+}
+
+/** Debtors for a customer, Creditors for a vendor; a firm that is both follows the voucher's natural side. */
+function partyAccount(db: DB, partyId: number | null | undefined, prefer: 'DEBTORS' | 'CREDITORS'): number {
+  const p = partyRow(db, partyId);
+  if (p && prefer === 'DEBTORS' && !p.is_customer && p.is_vendor) return systemAccount(db, 'CREDITORS');
+  if (p && prefer === 'CREDITORS' && !p.is_vendor && p.is_customer) return systemAccount(db, 'DEBTORS');
+  return systemAccount(db, prefer);
+}
+
+function isCashOrBank(db: DB, id: number | null | undefined) {
+  if (!id) return false;
+  const a = db.prepare('SELECT kind, l2, system_tag FROM accounts WHERE id = ?').get(id) as { kind: string; l2: string | null; system_tag: string | null } | undefined;
+  return !!a && a.kind === 'asset' && (a.l2 === 'Bank' || a.l2 === 'Cash' || a.system_tag === 'BANK' || a.system_tag === 'CASH');
+}
+
+function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>) {
+  const t = doc.doc_type;
+  if (t === 'RECEIPT' || t === 'PAYMENT' || t === 'CONTRA') {
+    if (!isCashOrBank(db, doc.bank_account_id)) throw new UserError('Pick the bank or cash account');
+  }
+  if (t === 'EXPENSE') {
+    if (doc.bank_account_id && !isCashOrBank(db, doc.bank_account_id)) throw new UserError('"Paid from" must be a bank or cash account');
+    if (!doc.bank_account_id && !doc.party_id) throw new UserError('Pick who it was paid to, or the bank / cash it was paid from');
+  }
+  for (const l of doc.lines) {
+    if (l.taxable <= 0 && t !== 'JOURNAL') throw new UserError(`Line ${l.line_no}: amount must be more than zero`);
+    if (t === 'RECEIPT' || t === 'PAYMENT') {
+      if (!l.account_id && !(l.party_id ?? doc.party_id)) throw new UserError(`Line ${l.line_no}: pick a party or a ledger`);
+    } else if (!l.account_id && !(t === 'EXPENSE' && l.item_id)) {
+      throw new UserError(`Line ${l.line_no}: pick a ledger`);
+    }
+    if (t === 'CONTRA' && !isCashOrBank(db, l.account_id)) throw new UserError('Contra moves money between bank and cash accounts only');
+    if (t === 'CONTRA' && l.account_id === doc.bank_account_id) throw new UserError('From and To accounts are the same');
+  }
+  if (t === 'JOURNAL') {
+    const dr = doc.lines.filter((l) => l.direction >= 0).reduce((a, l) => a + l.taxable, 0);
+    const cr = doc.lines.filter((l) => l.direction < 0).reduce((a, l) => a + l.taxable, 0);
+    if (doc.lines.length < 2) throw new UserError('A journal needs at least one debit and one credit line');
+    if (dr !== cr) throw new UserError(`Debits (${(dr / 100).toFixed(2)}) and credits (${(cr / 100).toFixed(2)}) must be equal`);
+    const deb = systemAccount(db, 'DEBTORS');
+    const cred = systemAccount(db, 'CREDITORS');
+    for (const l of doc.lines) {
+      if ((l.account_id === deb || l.account_id === cred) && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the party for Debtors / Creditors`);
+    }
+  }
 }
 
 export function cancelDocument(db: DB, id: number, reason?: string) {
@@ -765,6 +939,19 @@ export function cancelDocument(db: DB, id: number, reason?: string) {
         throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
       }
       assertNoActiveChildren(db, id);
+      const settled = db
+        .prepare(
+          `SELECT f.doc_no, f.doc_type FROM bill_allocations ba JOIN documents f ON f.id = ba.from_doc_id
+            WHERE ba.to_doc_id = ? AND f.status = 'posted' AND f.id != ?`,
+        )
+        .all(id, id) as { doc_no: string; doc_type: DocType }[];
+      if (settled.length) {
+        throw new UserError(
+          `This is settled by ${settled.map((k) => `${DOC_TYPES[k.doc_type].label} ${k.doc_no}`).join(', ')}. Amend or cancel that first.`,
+        );
+      }
+      // A bank statement line posted to this voucher goes back to the to-do list.
+      db.prepare("UPDATE bank_txns SET status = 'new', document_id = NULL WHERE document_id = ?").run(id);
       // Reversing entries keep the audit trail.
       db.prepare(
         `INSERT INTO gl_entries(document_id,entry_date,account_id,party_id,debit,credit,narration,is_reversal)
@@ -799,6 +986,7 @@ export function amendDocument(db: DB, id: number) {
     const snapshot = getDocument(db, id);
     db.prepare('DELETE FROM gl_entries WHERE document_id = ?').run(id);
     db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
+    db.prepare('DELETE FROM bill_allocations WHERE from_doc_id = ? AND auto = 1').run(id);
     db.prepare("UPDATE documents SET status = 'draft', posted_at = NULL WHERE id = ?").run(id);
     audit(db, 'amend', 'document', id, snapshot);
   })();
