@@ -81,15 +81,15 @@ export default function Returnables() {
         title="Material at vendors and others"
         subtitle="Returnable goods that are out: job-work, repair, samples and goods on approval."
         actions={
-          <>
+          <div data-tour="returnables-actions" className="flex flex-wrap gap-2">
             <Link to="/docs/GRN/new"><Button>Material Inward (GRN)</Button></Link>
             <Link to="/docs/DELIVERY_CHALLAN/new"><Button>Delivery Challan</Button></Link>
             <Link to="/docs/MATERIAL_OUT/new"><Button variant="primary"><Plus size={16} /> Returnable challan</Button></Link>
-          </>
+          </div>
         }
       />
       {err && <Alert>{err}</Alert>}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
+      <div data-tour="returnables-stats" className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
         <Stat label="Open challans" value={all.length} />
         <Stat label="Overdue" value={overdue.length} tone={overdue.length ? 'bad' : undefined} />
         <Stat label="Due in 15 days" value={soon.length} />
@@ -100,7 +100,7 @@ export default function Returnables() {
       ) : !all.length ? (
         <Empty>Nothing is out. Returnable challans you post show up here until the goods come back.</Empty>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] items-start gap-3.5">
+        <div data-tour="returnables-board" className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] items-start gap-3.5">
           {cols.map((col) => (
             <section key={col.title} className="flex flex-col gap-2.5 rounded-xl bg-[#EEF1F5] p-3">
               <h2 className={cx('flex justify-between text-[13px] font-semibold', col.color)}>

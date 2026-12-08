@@ -132,13 +132,14 @@ export default function SettingsPage() {
         ))}
         <PhoneAccessCard />
       </div>
-      <Card title="Branding on printed documents">
+      <Card title="Branding on printed documents" tour="branding">
         <p className="mb-3 text-[13px] text-slate-600">Shown on every invoice, challan, PO and note. PNG or JPG; large images are shrunk automatically. Stamp and signature print only on posted documents.</p>
         <div className="grid gap-4 md:grid-cols-3">
           <ImagePick label="Company logo" value={form.logo_data} onChange={(v) => setForm({ ...form, logo_data: v })} />
           <ImagePick label="Company stamp / seal" value={form.stamp_data} onChange={(v) => setForm({ ...form, stamp_data: v })} />
           <ImagePick label="Signature" value={form.signature_data} onChange={(v) => setForm({ ...form, signature_data: v })} />
         </div>
+        <BrandingFromWorkbook onDone={() => qc.invalidateQueries({ queryKey: ['settings'] })} />
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <Field label="Default terms on quotations, proformas and invoices (used when a document has none)">
             <textarea rows={3} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" value={form.default_terms ?? ''} onChange={(e) => setForm({ ...form, default_terms: e.target.value })} placeholder="Payment within 30 days. Goods once sold will not be taken back. Subject to Jamnagar jurisdiction." />
@@ -200,6 +201,35 @@ function readImage(file: File): Promise<string> {
     };
     r.readAsDataURL(file);
   });
+}
+
+/** Pull the logo, stamp and signature out of the v16 workbook's print templates. */
+function BrandingFromWorkbook({ onDone }: { onDone: () => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (f?: File) => {
+    if (!f) return;
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', f);
+      const r = await api.upload<{ saved: string[] }>('/api/import/v16-branding', fd);
+      onDone();
+      toast(`Took the ${r.saved.join(', ')} from ${f.name}. Open any invoice and click Print / PDF to see them.`);
+    } catch (e) {
+      toast(`Couldn't read the pictures: ${(e as Error).message}`, 'error');
+    } finally {
+      setBusy(false);
+      if (ref.current) ref.current.value = '';
+    }
+  };
+  return (
+    <div data-tour="branding-excel" className="mt-3 flex flex-wrap items-center gap-3 rounded-[10px] border border-dashed border-line bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-600">
+      <span className="flex-1">Already have them in your Excel invoice? Take the logo, stamp and signature straight from the v16 workbook. They are saved at once.</span>
+      <input ref={ref} type="file" accept=".xlsm,.xlsx" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => ref.current?.click()}>{busy ? 'Reading…' : 'Take from my Excel workbook'}</Button>
+    </div>
+  );
 }
 
 function ImagePick({ label, value, onChange }: { label: string; value?: string; onChange: (v: string) => void }) {
