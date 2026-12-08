@@ -116,7 +116,7 @@ function ItemLedger({ itemId }: { itemId: number }) {
             <td className="whitespace-nowrap">{fmtDate(r.entry_date)}</td>
             <td><Link className="text-brand-600" to={`/docs/${r.doc_type}/${r.document_id}`}>{r.doc_no}</Link></td>
             <td>{r.party_name}</td>
-            <td>{r.location === 'MAIN' ? 'Store' : 'Vendor'}</td>
+            <td>{r.location === 'MAIN' ? 'Store' : r.location === 'OUT' ? 'With others' : 'Vendor'}</td>
             <td className="text-xs">{r.lot_no}</td>
             <td className={cx('num', r.qty < 0 ? 'text-red-600' : 'text-emerald-700')}>{r.qty > 0 ? '+' : ''}{qty(r.qty)}</td>
             <td className="num">{qty(r.balance_main)}</td>

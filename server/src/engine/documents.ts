@@ -672,7 +672,8 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, l.qty);
         break;
       case 'CREDIT_NOTE':
-        if (doc.affects_stock === 1) push(main, l.qty);
+        // Goods already came back on a Customer Return: the credit note is money only.
+        if (doc.affects_stock === 1 && srcType !== 'CUSTOMER_RETURN') push(main, l.qty);
         break;
       case 'VENDOR_DEBIT_NOTE':
         if (doc.affects_stock === 1) push(main, -l.qty);
