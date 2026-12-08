@@ -1,0 +1,10 @@
+node_modules/
+server/dist/
+web/dist/
+release/
+*.db
+*.db-wal
+*.db-shm
+*.xlsm
+*.xlsx
+.env
