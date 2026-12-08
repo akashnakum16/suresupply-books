@@ -159,3 +159,31 @@ export async function confirmAmend(label: string) {
   });
   return k === 'yes';
 }
+
+/**
+ * Asks for one line of text. Electron does not support window.prompt, so every
+ * "type a reason / date" question goes through this instead. Resolves null on cancel.
+ */
+export async function askText(o: { title: string; body?: string; label: string; initial?: string; type?: 'text' | 'date'; ok?: string }) {
+  let value = o.initial ?? '';
+  const k = await ask({
+    title: o.title,
+    body: (
+      <div className="space-y-2">
+        {o.body && <p>{o.body}</p>}
+        <label className="block text-xs font-medium text-slate-500">{o.label}</label>
+        <input
+          type={o.type ?? 'text'}
+          defaultValue={value}
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500"
+          onChange={(e) => (value = e.target.value)}
+        />
+      </div>
+    ),
+    buttons: [
+      { key: 'cancel', label: 'Cancel' },
+      { key: 'ok', label: o.ok ?? 'OK', variant: 'primary' },
+    ],
+  });
+  return k === 'ok' ? value : null;
+}

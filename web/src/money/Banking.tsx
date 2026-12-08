@@ -6,6 +6,8 @@ import { CheckCheck, Link2, Plus, Upload, Wand2 } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
 import { Alert, Button, Card, Empty, Field, Input, Kpi, Modal, PageHeader, Pill, Select, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { ask, toast } from '../components/Feedback';
+import { RowActions, askText } from '../components/RowActions';
 import { toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
 
 interface Suggestion {
@@ -157,7 +159,7 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
   };
   const simple = async (t: Txn, path: 'ignore' | 'reopen') => {
     if (path === 'ignore') {
-      const note = window.prompt('Why ignore this line? (e.g. reversal, duplicate)', 'Reversal');
+      const note = await askText({ title: 'Ignore this statement line?', body: 'It stays in the statement but is not posted to the books.', label: 'Why ignore it (e.g. reversal, duplicate)', initial: 'Reversal', ok: 'Ignore line' });
       if (note === null) return;
       await api.post(`/api/bank/txns/${t.id}/ignore`, { note });
     } else await api.post(`/api/bank/txns/${t.id}/reopen`);
@@ -491,11 +493,15 @@ function Rules() {
   const ledgers = useAccountOptions();
   const blank = { pattern: '', direction: 'any', action: 'EXPENSE', party_id: null as number | null, account_id: null as number | null, gst_rate: 0, itc: true };
   const [n, setN] = useState(blank);
+  const [editId, setEditId] = useState<number | null>(null);
   const [err, setErr] = useState('');
   const add = async () => {
     try {
-      await api.post('/api/bank/rules', n);
+      if (editId) await api.put(`/api/bank/rules/${editId}`, n);
+      else await api.post('/api/bank/rules', n);
+      toast(editId ? 'Rule updated.' : 'Rule added.');
       setN(blank);
+      setEditId(null);
       setErr('');
       await qc.invalidateQueries({ queryKey: ['bank-rules'] });
       await qc.invalidateQueries({ queryKey: ['bank-txns'] });
@@ -503,14 +509,27 @@ function Rules() {
       setErr((e as Error).message);
     }
   };
-  const del = async (id: number) => {
-    await api.del(`/api/bank/rules/${id}`);
+  const startEdit = (r: RuleRow) => {
+    setEditId(r.id);
+    setErr('');
+    setN({ pattern: r.pattern, direction: r.direction, action: r.action, party_id: r.party_id, account_id: r.account_id, gst_rate: r.gst_rate, itc: !!r.itc });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const del = async (r: RuleRow) => {
+    const k = await ask({
+      title: `Delete the rule "${r.pattern}"?`,
+      body: 'Lines already posted stay as they are. New statement lines will no longer be suggested by this rule.',
+      buttons: [{ key: 'no', label: 'Keep' }, { key: 'del', label: 'Delete rule', variant: 'danger' }],
+    });
+    if (k !== 'del') return;
+    await api.del(`/api/bank/rules/${r.id}`);
+    if (editId === r.id) { setEditId(null); setN(blank); }
     await qc.invalidateQueries({ queryKey: ['bank-rules'] });
   };
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-600">A rule says what a statement line is when its narration contains some text, e.g. "GUJARAT GAS" → Expense, Power & Fuel, 18%. Use /text/ for a regular expression. Rules are also saved from the Post window with "Remember".</p>
-      <Card title="New rule">
+      <Card title={editId ? 'Edit rule' : 'New rule'}>
         {err && <div className="mb-2"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
           <Field label="Narration contains" className="col-span-2"><Input value={n.pattern} onChange={(e) => setN({ ...n, pattern: e.target.value })} /></Field>
@@ -526,7 +545,10 @@ function Rules() {
             <Select value={n.gst_rate} onChange={(e) => setN({ ...n, gst_rate: Number(e.target.value) })}>{[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}</Select>
           </Field>
         </div>
-        <div className="mt-3 flex justify-end"><Button variant="primary" onClick={add}><Wand2 size={15} /> Add rule</Button></div>
+        <div className="mt-3 flex justify-end gap-2">
+          {editId && <Button onClick={() => { setEditId(null); setN(blank); setErr(''); }}>Cancel edit</Button>}
+          <Button variant="primary" onClick={add}><Wand2 size={15} /> {editId ? 'Save rule' : 'Add rule'}</Button>
+        </div>
       </Card>
       {data.length > 0 && (
         <Table>
@@ -540,7 +562,7 @@ function Rules() {
                 <td>{r.party_name}</td>
                 <td>{r.account_name}</td>
                 <td>{r.action === 'EXPENSE' ? `${r.gst_rate}%${r.gst_rate && !r.itc ? ' (no ITC)' : ''}` : ''}</td>
-                <td><Button size="sm" variant="ghost" onClick={() => del(r.id)}>Delete</Button></td>
+                <td><RowActions onEdit={() => startEdit(r)} onDelete={() => void del(r)} /></td>
               </tr>
             ))}
           </tbody>
@@ -578,7 +600,7 @@ function Reconciliation({ bank }: { bank: number }) {
       }>(`/api/bank/reconciliation?bank=${bank}&as_of=${asOf}`),
   });
   const clear = async (id: number) => {
-    const d = window.prompt('Date it cleared in the bank (YYYY-MM-DD)', asOf);
+    const d = await askText({ title: 'Mark as cleared', label: 'Date it cleared in the bank', initial: asOf, type: 'date', ok: 'Mark cleared' });
     if (!d) return;
     await api.post(`/api/documents/${id}/cleared`, { date: d });
     await qc.invalidateQueries({ queryKey: ['brs'] });

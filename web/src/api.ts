@@ -195,6 +195,6 @@ export interface Doc {
 }
 
 /** Shows a party's codes as C-001 / V-001 so the two series never look alike. */
-export function partyCodes(p: Pick<Party, 'customer_code' | 'vendor_code' | 'is_customer' | 'is_vendor'>) {
-  return [p.is_customer && p.customer_code ? `C-${p.customer_code}` : '', p.is_vendor && p.vendor_code ? `V-${p.vendor_code}` : ''].filter(Boolean).join(' · ');
+export function partyCodes(p: Pick<Party, 'code' | 'customer_code' | 'vendor_code' | 'is_customer' | 'is_vendor'>) {
+  return [p.is_customer && p.customer_code ? `C-${p.customer_code}` : '', p.is_vendor && p.vendor_code ? `V-${p.vendor_code}` : ''].filter(Boolean).join(' · ') || p.code;
 }

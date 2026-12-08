@@ -110,7 +110,7 @@ export function usage(db: DB, table: string, id: number) {
     } catch {
       /* table from a later phase not present */
     }
-    if (n) out.push(`${n} ${label}`);
+    if (n) out.push(`${n} ${n === 1 ? label.replace(/ies$/, 'y').replace(/s$/, '') : label}`);
   }
   return out;
 }
