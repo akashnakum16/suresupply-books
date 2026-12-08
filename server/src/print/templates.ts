@@ -35,6 +35,13 @@ const PRINT_TITLES: Record<string, string> = {
   STOCK_ADJUSTMENT: 'STOCK ADJUSTMENT',
 };
 
+const ARCHIVE_FOLDERS: Record<string, string> = {
+  SALES_INVOICE: 'Tax Invoices', PROFORMA: 'Proforma Invoices', QUOTATION: 'Quotations', SALES_ORDER: 'Customer POs',
+  DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders',
+  GRN: 'Material Inward', PURCHASE_BILL: 'Purchase Bills', VENDOR_DEBIT_NOTE: 'Debit Notes', MATERIAL_OUT: 'Material Out Challans',
+  MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments',
+};
+
 export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): string {
   const d = getDocument(db, id);
   if (!d) throw new UserError('Document not found');
@@ -125,8 +132,23 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): s
   .foot > div + div { border-left: 1px solid #333; }
   .sign { height: 60px; }
   .lh-space { display: ${letterhead ? 'none' : 'block'}; }
+  .toolbar { position: sticky; top: 0; display: flex; gap: 8px; justify-content: center; padding: 10px; background: #1e293b; margin: -20px -20px 20px; }
+  .toolbar button { font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 6px; border: 0; cursor: pointer; background: #fff; }
+  .toolbar button.primary { background: #2f6fed; color: #fff; }
+  .toolbar span { color: #cbd5e1; font-size: 12px; align-self: center; }
+  @media print { .toolbar { display: none; } }
   @media screen { body { background: #e5e7eb; padding: 20px; } .page { background: #fff; width: 21cm; margin: auto; padding: ${top}cm 1cm ${bottom}cm 1cm; box-shadow: 0 2px 12px rgba(0,0,0,.15);} }
-</style></head><body><div class="page"><div class="sheet">
+</style></head><body>
+<div class="toolbar"><button class="primary" onclick="window.print()">Print</button><button id="savepdf" style="display:none">Save PDF to archive</button><span id="saved"></span></div>
+<script>
+  const meta = ${JSON.stringify({ docNo: d.doc_no, party: d.party_name ?? 'Internal', date: d.doc_date, folder: ARCHIVE_FOLDERS[d.doc_type] ?? info.label }).replace(/</g, '\\u003c')};
+  if (window.books) {
+    const b = document.getElementById('savepdf');
+    b.style.display = '';
+    b.onclick = async () => { const r = await window.books.savePdf(meta); if (r.ok) document.getElementById('saved').textContent = 'Saved: ' + r.path; };
+  }
+</script>
+<div class="page"><div class="sheet">
   <div class="head lh-space">
     <div><div class="co">${esc(s.company_name)}</div><div>${esc(s.address1)}</div><div>${esc(s.address2)}</div>
       <div>GSTIN: <b>${esc(s.gstin)}</b> · State: ${esc(s.state)} (${esc(s.state_code)})</div>

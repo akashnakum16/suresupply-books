@@ -7,7 +7,7 @@
   "scripts": {
     "dev:server": "tsx watch server/src/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "build:server": "tsc -p server/tsconfig.json",
+    "build:server": "tsc -p server/tsconfig.json && node scripts/copy-assets.mjs",
     "build:web": "vite build --config web/vite.config.ts",
     "build": "npm run build:server && npm run build:web",
     "start": "node server/dist/index.js",
@@ -47,5 +47,40 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
-  "type": "module"
+  "type": "module",
+  "build": {
+    "appId": "in.suresupply.books",
+    "productName": "SureSupply Books",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "server/dist/**",
+      "web/dist/**",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "npmRebuild": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "SureSupply Books"
+    }
+  }
 }
