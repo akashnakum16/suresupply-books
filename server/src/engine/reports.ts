@@ -1,6 +1,6 @@
 import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
-import { pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
+import { openingStockValue, pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
 
 export function trialBalance(db: DB, from?: string, to?: string) {
   const args: Record<string, string> = {};
@@ -176,7 +176,10 @@ export function profitAndLoss(db: DB, from: string, to: string) {
     )
     .all(from, to) as { kind: string; amount: number; l1: string; name: string }[];
   const dayBefore = new Date(Date.parse(from) - 864e5).toISOString().slice(0, 10);
-  const opening = stockSummary(db, dayBefore).reduce((a, r) => a + r.value, 0);
+  const broughtForward = stockSummary(db, dayBefore).reduce((a, r) => a + r.value, 0);
+  // Go-live opening stock entered during the period counts as opening stock, not as profit.
+  const enteredOpening = openingStockValue(db, to, from);
+  const opening = broughtForward + enteredOpening;
   const closing = stockSummary(db, to).reduce((a, r) => a + r.value, 0);
   const income = rows.filter((r) => r.kind === 'income');
   const expense = rows.filter((r) => r.kind === 'expense');
@@ -191,6 +194,7 @@ export function profitAndLoss(db: DB, from: string, to: string) {
     income,
     expense,
     openingStock: opening,
+    openingStockEntered: enteredOpening,
     closingStock: closing,
     totalIncome,
     directExpenses: directExp,

@@ -3,10 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, inr, fmtDate } from '../api';
 import { useParties, useSettings } from '../hooks';
+import { Ageing, BalanceSheet, CashFlow } from './Statements';
 import { Card, Input, PageHeader, Select, Table, Tabs, cx } from '../components/ui';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
+  ['bs', 'Balance Sheet'],
+  ['cf', 'Cash Flow'],
+  ['recv', 'Receivable ageing'],
+  ['pay', 'Payable ageing'],
   ['tb', 'Trial Balance'],
   ['parties', 'Party balances'],
   ['ledger', 'Party ledger'],
@@ -34,6 +39,10 @@ export default function Reports() {
       />
       <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === 'pnl' && f && <Pnl from={f} to={t} />}
+      {tab === 'bs' && <BalanceSheet asOf={t} />}
+      {tab === 'cf' && f && <CashFlow from={f} to={t} />}
+      {tab === 'recv' && <Ageing side="receivable" asOf={t} />}
+      {tab === 'pay' && <Ageing side="payable" asOf={t} />}
       {tab === 'tb' && <TrialBalance from={f} to={t} />}
       {tab === 'parties' && <PartyBalances />}
       {tab === 'ledger' && <LedgerPicker />}
@@ -45,6 +54,7 @@ interface PnlData {
   income: { name: string; amount: number; l1: string }[];
   expense: { name: string; amount: number; l1: string }[];
   openingStock: number;
+  openingStockEntered: number;
   closingStock: number;
   totalIncome: number;
   directExpenses: number;
@@ -70,6 +80,7 @@ function Pnl({ from, to }: { from: string; to: string }) {
           {data.income.map((i) => <L key={i.name} label={i.name} v={i.amount} indent />)}
           <L label="Net revenue" v={data.totalIncome} bold />
           <L label="Opening stock" v={data.openingStock} indent />
+          {data.openingStockEntered !== 0 && <div className="pl-8 text-xs text-slate-500">includes ₹{inr(data.openingStockEntered)} entered as go-live opening stock</div>}
           <L label="Add: purchases and direct costs" v={data.directExpenses} indent />
           <L label="Less: closing stock" v={-data.closingStock} indent />
           <L label="Cost of goods sold" v={data.cogs} bold />

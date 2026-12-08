@@ -267,3 +267,23 @@ export function openOrders(db: DB, orderType: 'SALES_ORDER' | 'PURCHASE_ORDER') 
       return { ...row, pending: Math.round((row.ordered - done) * 1000) / 1000 };
     });
 }
+
+/**
+ * Value of go-live opening stock: stock adjustments with reason "Opening stock", dated from `from`
+ * (inclusive, optional) to `to`, valued at weighted average cost as at `valueAt`. This stock was not
+ * bought through the books, so the P&L adds it to opening stock and the balance sheet balances it
+ * against opening balances (capital) instead of letting it show up as profit.
+ */
+export function openingStockValue(db: DB, to: string, from?: string, valueAt = to): number {
+  const rows = db
+    .prepare(
+      `SELECT s.item_id, SUM(s.qty) AS q FROM stock_entries s JOIN documents d ON d.id = s.document_id
+        WHERE d.doc_type = 'STOCK_ADJUSTMENT' AND lower(trim(COALESCE(d.reason,''))) LIKE 'opening stock%'
+          AND s.entry_date <= @to ${from ? 'AND s.entry_date >= @from' : ''}
+        GROUP BY s.item_id`,
+    )
+    .all({ to, ...(from ? { from } : {}) }) as { item_id: number; q: number }[];
+  if (rows.length === 0) return 0;
+  const costs = avgCosts(db, valueAt);
+  return rows.reduce((a, r) => a + Math.round(r.q * (costs.get(r.item_id) ?? 0)), 0);
+}
