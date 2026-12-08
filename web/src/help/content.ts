@@ -8,6 +8,8 @@
  * or [label](help:article-id) to other articles.
  */
 
+import { COSTING_ARTICLES } from './costing';
+
 export type Block =
   | { p: string }
   | { h: string }
@@ -37,6 +39,7 @@ export const CATEGORIES = [
   'Money and banking',
   'Everyday work',
   'Reports and printing',
+  'Costing and profit',
   'Coming soon',
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -802,13 +805,12 @@ export const ARTICLES: Article[] = [
     category: 'Coming soon',
     summary: 'What is still being built.',
     body: [
-      { p: 'These are being built now. This manual gets a full article for each as it arrives.' },
-      { list: [
-        '**More reports:** item margin.',
-      ] },
+      { p: 'Item margin is now on [Product Profit](/costing). New screens get a full article here as they arrive.' },
     ],
   },
 ];
+
+ARTICLES.push(...COSTING_ARTICLES);
 
 export const articleById = (id: string) => ARTICLES.find((a) => a.id === id);
 

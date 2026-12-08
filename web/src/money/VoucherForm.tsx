@@ -10,6 +10,7 @@ import { Combo } from '../components/Combo';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import DocumentForm from '../pages/DocumentForm';
 import { DocFiles } from './Files';
+import { CostPanel } from '../costing/CostPanel';
 import { MONEY_TYPES, toPaise, toRupees, useAccountOptions, useBankAccounts, usePartyOptions, usePayModes } from './shared';
 
 /** /docs/:type/... opens the voucher form for money types and the item form for everything else. */
@@ -518,6 +519,7 @@ export default function VoucherForm() {
         </Card>
       )}
 
+      {id && doc?.status === 'posted' && (type === 'EXPENSE' || type === 'JOURNAL') && <CostPanel docId={id} docType={type} />}
       {id && doc?.status !== 'draft' && <DocFiles documentId={id} />}
     </div>
   );

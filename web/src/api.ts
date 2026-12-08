@@ -150,6 +150,8 @@ export interface DocLine {
   skip_stock?: number;
   against_line_id?: number | null;
   against_doc_no?: string | null;
+  /** Purchase bills: line number of the finished item this line adds cost to. */
+  component_of?: number | null;
 }
 
 export interface Doc {

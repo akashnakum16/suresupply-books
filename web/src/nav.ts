@@ -104,7 +104,16 @@ export const MODULES: NavModule[] = [
     ],
   },
   { key: 'gst', blurb: 'GSTR-1 and GSTR-3B figures ready to file.', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
-  { key: 'reports', blurb: 'P&L, balance sheet, ledgers, ageing and registers.', label: 'Reports', icon: BarChart3, pages: [{ to: '/reports', label: 'Reports' }] },
+  {
+    key: 'reports',
+    blurb: 'P&L, balance sheet, ledgers, ageing, registers and product profit.',
+    label: 'Reports',
+    icon: BarChart3,
+    pages: [
+      { to: '/reports', label: 'Reports' },
+      { to: '/costing', label: 'Product Profit' },
+    ],
+  },
   { key: 'documents', blurb: 'Every PDF the app has saved, by type and month.', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
   {
     key: 'masters', blurb: 'Customers, vendors, items, services and accounts.', action: { to: '/parties', label: 'Customers & vendors' },

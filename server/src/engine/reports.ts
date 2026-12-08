@@ -1,6 +1,7 @@
 import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
 import { openingStockValue, pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
+import { costingCheckCounts } from './costing.js';
 
 export function trialBalance(db: DB, from?: string, to?: string) {
   const args: Record<string, string> = {};
@@ -154,6 +155,7 @@ export function controlChecks(db: DB) {
   const overdueReturnables = returnables.filter((r) => r.doc_type === 'MATERIAL_OUT' && r.overdue).length;
   const overdueChallans = returnables.filter((r) => r.doc_type === 'OUTWARD_CHALLAN' && r.overdue).length;
   const unbilledInward = unbilledInwardNotes(db).length;
+  const costing = costingCheckCounts(db);
   return [
     { key: 'negative_stock', label: 'Items at negative stock', count: negative, level: 'hard' },
     { key: 'drafts', label: 'Draft documents not posted', count: drafts, level: 'soft' },
@@ -162,6 +164,9 @@ export function controlChecks(db: DB) {
     { key: 'overdue_returnables', label: 'Returnable material overdue from vendors', count: overdueReturnables, level: 'soft' },
     { key: 'overdue_outward_challans', label: 'Outward challans past due (approval / returnable samples)', count: overdueChallans, level: 'soft' },
     { key: 'unbilled_inward_notes', label: 'Non-stock inward notes not yet billed', count: unbilledInward, level: 'soft' },
+    { key: 'costs_not_linked', label: 'Direct costs (labour, QC, freight) not linked to a sale', count: costing.unlinked, level: 'soft' },
+    { key: 'expected_costs', label: 'Expected costs on sales not billed yet', count: costing.pending, level: 'soft' },
+    { key: 'sales_at_loss', label: 'Sales at a loss after linked costs', count: costing.loss, level: 'soft' },
   ];
 }
 
