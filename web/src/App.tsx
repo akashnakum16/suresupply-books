@@ -1,7 +1,7 @@
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, Upload, ChevronRight, Menu, X } from 'lucide-react';
+import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, PlayCircle, Upload, ChevronRight, Menu, X } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
 import { DocFormRoute } from './money/VoucherForm';
@@ -18,7 +18,7 @@ import Registers from './pages/Registers';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
 import Returnables from './pages/Returnables';
-import { useMeta, useSettings } from './hooks';
+import { useCanOpen, useMeta, useSettings } from './hooks';
 import { cx, Modal, Empty, PageHeader } from './components/ui';
 import Gstr2bPage from './pages/Gstr2b';
 import EwayBillsPage from './pages/EwayBills';
@@ -26,7 +26,9 @@ import ReorderPage from './pages/Reorder';
 import { api, fmtDate } from './api';
 import { HelpProvider, useHelp } from './help/HelpProvider';
 import HelpCenter from './help/HelpCenter';
-import { MODULES, locate, pageMatches } from './nav';
+import ToursPage from './help/ToursPage';
+import { tourForPage } from './help/tours';
+import { MODULES, ROUTED_PATHS, locate, pageMatches } from './nav';
 import { SaveStatus } from './components/SaveStatus';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
@@ -41,6 +43,7 @@ const PAGES: [string, ReactNode][] = [
   ['/registers', <Registers />],
   ['/settings', <SettingsPage />],
   ['/import', <ImportPage />],
+  ['/tours', <ToursPage />],
   ['/help', <HelpCenter />],
   ['/help/:id', <HelpCenter />],
   ['/gst/2b', <Gstr2bPage />],
@@ -51,16 +54,7 @@ const PAGES: [string, ReactNode][] = [
   ['/gst-returns', <GstReturns />],
   ['/files', <FilesPage />],
 ];
-const ROUTED = new Set(PAGES.map(([p]) => p));
-
-/** Can this build open the screen at `to`? */
-function useCanOpen() {
-  const meta = useMeta();
-  return (to: string) => {
-    const m = /^\/docs\/([A-Z_]+)$/.exec(to);
-    return m ? !!meta.data?.docTypes[m[1]] : ROUTED.has(to);
-  };
-}
+for (const [p] of PAGES) ROUTED_PATHS.add(p);
 
 /** Documents offered by the "+ New" menu, grouped like the sidebar. Types this build lacks are hidden. */
 const NEW_MENU: { group: string; items: { type: string; label: string; key?: string }[] }[] = [
@@ -218,6 +212,23 @@ export default function App() {
   );
 }
 
+/** Starts the guided tour for the screen you are on, when it has one. */
+function TourButton() {
+  const { startTour } = useHelp();
+  const { pathname } = useLocation();
+  const t = tourForPage(pathname);
+  if (!t) return null;
+  return (
+    <button
+      onClick={() => startTour(t.id)}
+      title={`Guided tour: ${t.title}`}
+      className="hidden h-10 items-center gap-1.5 rounded-[10px] border border-brand-200 bg-brand-50 px-3 text-[13px] font-semibold text-brand-700 hover:bg-brand-100 sm:inline-flex"
+    >
+      <PlayCircle size={16} /> Tour
+    </button>
+  );
+}
+
 function HelpButton() {
   const { openHelp } = useHelp();
   return (
@@ -365,6 +376,7 @@ function Shell() {
               </span>
             )}
             <ChecksButton />
+            <TourButton />
             <HelpButton />
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>

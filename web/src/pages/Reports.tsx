@@ -30,14 +30,14 @@ export default function Reports() {
       <PageHeader
         title="Reports"
         actions={
-          <div className="flex items-center gap-2 text-sm">
+          <div data-tour="report-dates" className="flex items-center gap-2 text-sm">
             <Input type="date" className="!w-40" value={f} onChange={(e) => setFrom(e.target.value)} />
             <span>to</span>
             <Input type="date" className="!w-40" value={t} onChange={(e) => setTo(e.target.value)} />
           </div>
         }
       />
-      <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
+      <div data-tour="report-tabs" className="mb-4"><Tabs tabs={TABS} value={tab} onChange={setTab} /></div>
       {tab === 'pnl' && f && <Pnl from={f} to={t} />}
       {tab === 'bs' && <BalanceSheet asOf={t} />}
       {tab === 'cf' && f && <CashFlow from={f} to={t} />}

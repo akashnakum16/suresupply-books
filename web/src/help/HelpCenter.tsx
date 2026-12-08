@@ -64,9 +64,9 @@ export default function HelpCenter() {
           <div className="space-y-6">
             <div>
               <h2 className="text-lg font-semibold">Show me on screen</h2>
-              <p className="text-sm text-slate-500">Guided walkthroughs point at each part of the real screen.</p>
+              <p className="text-sm text-slate-500">Guided walkthroughs point at each part of the real screen. <Link to="/tours" className="font-medium text-brand-700 hover:underline">See all {TOURS.length} tours</Link></p>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                {TOURS.map((t) => (
+                {TOURS.slice(0, 3).map((t) => (
                   <button key={t.id} onClick={() => startTour(t.id)} className="rounded-xl border border-slate-200 p-4 text-left hover:border-brand-200 hover:bg-brand-50">
                     <PlayCircle className="text-brand-600" size={22} />
                     <div className="mt-2 text-sm font-semibold">{t.title}</div>

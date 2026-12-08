@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { FileSpreadsheet, Settings as Cog, X } from 'lucide-react';
-import { useParties, useSettings } from '../hooks';
+import { ArrowRight, ImageOff, FileSpreadsheet, Plus, Settings as Cog, X } from 'lucide-react';
+import { useCanOpen, useParties, useSettings } from '../hooks';
+import { MODULES } from '../nav';
 import { Link } from 'react-router-dom';
 import { api, inr, inrShort, qty, fmtDate } from '../api';
 import { Card, Kpi, Button, cx } from '../components/ui';
@@ -119,6 +120,42 @@ function ListRow({ to, left, sub, right, tone }: { to?: string; left: React.Reac
   return to ? <Link to={to} className={cx(cls, 'text-ink hover:text-brand-700')}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
+/** One tile per area of the app, so the Home page doubles as the way in. */
+function ModuleTiles() {
+  const canOpen = useCanOpen();
+  const mods = MODULES.filter((m) => m.key !== 'home')
+    .map((m) => ({ ...m, pages: m.pages.filter((p) => canOpen(p.to)) }))
+    .filter((m) => m.pages.length);
+  return (
+    <section aria-label="Go to" data-tour="tiles" className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
+      {mods.map((m) => {
+        const Icon = m.icon;
+        const home = m.home && canOpen(m.home) ? m.home : m.pages[0].to;
+        const act = m.action && canOpen(m.action.canOpen ?? m.action.to) ? m.action : undefined;
+        return (
+          <div key={m.key} className="group relative flex flex-col rounded-xl border border-line bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,.04)] transition hover:-translate-y-px hover:border-brand-300 hover:shadow-md">
+            <Link to={home} className="flex items-start gap-3 after:absolute after:inset-0 after:rounded-xl after:content-['']">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-brand-50 text-brand-700 group-hover:bg-brand-600 group-hover:text-white"><Icon size={20} /></span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1 text-[15px] font-semibold text-ink">{m.label}<ArrowRight size={14} className="text-slate-400 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" /></span>
+                <span className="mt-0.5 block text-[12.5px] leading-snug text-slate-500">{m.blurb}</span>
+              </span>
+            </Link>
+            <div className="relative mt-3 flex flex-wrap gap-1.5">
+              {act && (
+                <Link to={act.to} className="inline-flex h-7 items-center gap-1 rounded-full bg-brand-600 px-2.5 text-xs font-semibold text-white hover:bg-brand-700"><Plus size={12} />{act.label}</Link>
+              )}
+              {m.pages.filter((p) => p.to !== act?.to).slice(0, act ? 2 : 3).map((p) => (
+                <Link key={p.to} to={p.to} className="inline-flex h-7 items-center rounded-full border border-line bg-white px-2.5 text-xs text-slate-700 hover:border-brand-300 hover:text-brand-700">{p.label}</Link>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 const monthLabel = (m: string) => {
   const [y, mm] = m.split('-');
   return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mm) - 1]}-${y.slice(2)}`;
@@ -176,6 +213,16 @@ export default function Dashboard() {
         <h1 className="text-[22px] font-bold">{greeting()}{firstName ? `, ${firstName}` : ''}</h1>
         <span className="text-[13px] text-slate-500">{weekday}, {fmtDate(data.today)} · figures FY to date</span>
       </div>
+
+      <ModuleTiles />
+
+      {settings.data && !settings.data.logo_data && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
+          <ImageOff size={16} />
+          <span className="flex-1">Your invoices print without a logo. Add it once in Settings, or take the logo, stamp and signature from your Excel workbook.</span>
+          <Link to="/settings" className="font-semibold text-amber-900 underline-offset-2 hover:underline">Add logo</Link>
+        </div>
+      )}
 
       {empty && !bannerDismissed && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
