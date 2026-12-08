@@ -53,6 +53,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Create the release in the releases repo first, on that repo's own default branch.
+      # Left to electron-builder, it asks GitHub to tag a commit from this repo, which the
+      # releases repo doesn't have, and GitHub answers "Published releases must have a valid tag".
+      - name: Create release in suresupply-books-releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION. Bump the version and tag v$VERSION."
+            exit 1
+          fi
+          if gh release view "v$VERSION" --repo akashnakum16/suresupply-books-releases >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, uploading to it"
+          else
+            gh release create "v$VERSION" --repo akashnakum16/suresupply-books-releases --title "SureSupply Books $VERSION" --notes "Installer and update files for SureSupply Books $VERSION."
+          fi
       - run: npm run release:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
