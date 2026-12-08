@@ -1,0 +1,51 @@
+{
+  "name": "suresupply-books",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local GST accounting and inventory app for SureSupply",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev:server": "tsx watch server/src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:server": "tsc -p server/tsconfig.json",
+    "build:web": "vite build --config web/vite.config.ts",
+    "build": "npm run build:server && npm run build:web",
+    "start": "node server/dist/index.js",
+    "test": "vitest run --config server/vitest.config.ts",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "electron": "electron .",
+    "dist:win": "npm run build && electron-builder --win nsis"
+  },
+  "author": "Akash Nakum",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "^13.2.0",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.6",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "lucide-react": "^1.89.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "type": "module"
+}

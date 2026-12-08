@@ -1,0 +1,180 @@
+export class ApiError extends Error {}
+
+async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText);
+  return data as T;
+}
+
+export const api = {
+  get: <T,>(url: string) => req<T>('GET', url),
+  post: <T,>(url: string, body?: unknown) => req<T>('POST', url, body ?? {}),
+  put: <T,>(url: string, body: unknown) => req<T>('PUT', url, body),
+  del: <T,>(url: string) => req<T>('DELETE', url),
+  upload: <T,>(url: string, form: FormData) => req<T>('POST', url, form),
+};
+
+/** Paise -> "1,23,456.78" */
+export const inr = (paise: number | null | undefined, digits = 2) =>
+  ((paise ?? 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** Paise -> "₹1.2 L" style compact figure for tiles. */
+export const inrShort = (paise: number) => {
+  const r = paise / 100;
+  const abs = Math.abs(r);
+  if (abs >= 1e7) return `₹${(r / 1e7).toFixed(2)} Cr`;
+  if (abs >= 1e5) return `₹${(r / 1e5).toFixed(2)} L`;
+  return `₹${r.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+};
+
+export const qty = (q: number | null | undefined) => (q ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+
+export const fmtDate = (d?: string | null) => {
+  if (!d) return '';
+  const [y, m, dd] = d.split('-');
+  return `${dd}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y.slice(2)}`;
+};
+
+export const today = () => new Date().toISOString().slice(0, 10);
+
+export interface DocTypeInfo {
+  label: string;
+  side: 'sales' | 'purchase' | 'stock';
+  party: 'customer' | 'vendor' | 'any' | 'none';
+  priced: boolean;
+  gl: boolean;
+  stock: number;
+  from: string[];
+  partyRefLabel?: string;
+}
+
+export interface Meta {
+  docTypes: Record<string, DocTypeInfo>;
+  movementTypes: { name: string; returnExpected: boolean; meaning: string }[];
+  dnReasons: string[];
+  adjReasons: string[];
+  states: Record<string, string>;
+}
+
+export interface Party {
+  id: number;
+  code: string;
+  name: string;
+  is_customer: number;
+  is_vendor: number;
+  gstin: string | null;
+  state: string | null;
+  state_code: string | null;
+  address: string | null;
+  ship_to: string | null;
+  contact_person: string | null;
+  mobile: string | null;
+  email: string | null;
+  payment_terms: string | null;
+  opening_balance: number;
+  notes: string | null;
+  active: number;
+}
+
+export interface Item {
+  id: number;
+  code: string;
+  name: string;
+  category: string | null;
+  hsn: string | null;
+  uom: string;
+  gst_rate: number;
+  type: 'stock' | 'service';
+  reorder_level: number;
+  purchase_account_id: number | null;
+  sales_account_id: number | null;
+  notes: string | null;
+  active: number;
+}
+
+export interface Account {
+  id: number;
+  code: string | null;
+  name: string;
+  kind: string;
+  l1: string | null;
+  l2: string | null;
+  nature: string | null;
+  in_pnl: number;
+  default_gst: number | null;
+  default_itc: number;
+  system_tag: string | null;
+  notes: string | null;
+  active: number;
+}
+
+export interface DocLine {
+  id?: number;
+  item_id: number | null;
+  account_id?: number | null;
+  item_code?: string | null;
+  description: string | null;
+  hsn: string | null;
+  uom: string | null;
+  qty: number;
+  rate: number; // paise
+  discount_pct: number;
+  gst_rate: number;
+  taxable?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  total?: number;
+  lot_no?: string | null;
+  direction?: number;
+  skip_stock?: number;
+  against_line_id?: number | null;
+  against_doc_no?: string | null;
+}
+
+export interface Doc {
+  id?: number;
+  doc_type: string;
+  doc_no?: string;
+  doc_date: string;
+  status?: 'draft' | 'posted' | 'cancelled';
+  party_id: number | null;
+  party_name?: string;
+  party_ref: string | null;
+  party_ref_date?: string | null;
+  against_id?: number | null;
+  against_no?: string | null;
+  against_type?: string | null;
+  place_of_supply: string | null;
+  is_interstate?: number;
+  gst_mode: string;
+  itc_eligible: number;
+  reason: string | null;
+  return_expected: number;
+  return_due: string | null;
+  affects_stock: number | null;
+  ship_to: string | null;
+  terms: string | null;
+  validity: string | null;
+  transporter: string | null;
+  vehicle_no: string | null;
+  lr_no: string | null;
+  eway_no: string | null;
+  freight: number;
+  round_off?: number;
+  taxable?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  total?: number;
+  notes: string | null;
+  lines: DocLine[];
+  linked?: { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; total: number }[];
+  fulfilment?: { line_id: number; doc_type: string; qty: number }[];
+}

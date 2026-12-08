@@ -1,0 +1,236 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import multipart from '@fastify/multipart';
+import { existsSync } from 'node:fs';
+import type { DB } from './db/index.js';
+import { audit, getSettings } from './db/index.js';
+import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, isDocType } from './engine/doctypes.js';
+import {
+  UserError,
+  amendDocument,
+  cancelDocument,
+  convertDocument,
+  deleteDraft,
+  getDocument,
+  listDocuments,
+  postDocument,
+  saveDocument,
+} from './engine/documents.js';
+import { lots, openOrders, pendingReturnables, stockLedger, stockSummary } from './engine/stock.js';
+import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
+import { STATES, validGstin } from './engine/tax.js';
+import { renderDocumentHtml } from './print/templates.js';
+import { importV16 } from './importer/v16.js';
+
+export interface AppOptions {
+  db: DB;
+  webDir?: string;
+  logger?: boolean;
+}
+
+const PARTY_FIELDS = ['code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active'];
+const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
+
+function pick(body: Record<string, unknown>, fields: string[]) {
+  const o: Record<string, unknown> = {};
+  for (const f of fields) if (f in body) o[f] = typeof body[f] === 'boolean' ? (body[f] ? 1 : 0) : body[f] === '' ? null : body[f];
+  return o;
+}
+
+function crud(app: FastifyInstance, db: DB, table: string, fields: string[], validate?: (o: Record<string, unknown>) => void) {
+  app.get(`/api/${table}`, async (req) => {
+    const q = (req.query as { q?: string; all?: string }).q;
+    const all = (req.query as { all?: string }).all;
+    const where: string[] = [];
+    if (!all) where.push('active = 1');
+    if (q) where.push(`(name LIKE @q OR code LIKE @q)`);
+    return db.prepare(`SELECT * FROM ${table} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY name`).all(q ? { q: `%${q}%` } : {});
+  });
+  app.get(`/api/${table}/:id`, async (req) => {
+    const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(Number((req.params as { id: string }).id));
+    if (!row) throw new UserError('Not found');
+    return row;
+  });
+  app.post(`/api/${table}`, async (req) => {
+    const o = pick(req.body as Record<string, unknown>, fields);
+    validate?.(o);
+    const cols = Object.keys(o);
+    try {
+      const r = db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(o);
+      audit(db, 'create', table, Number(r.lastInsertRowid), o);
+      return { id: Number(r.lastInsertRowid) };
+    } catch (e) {
+      throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
+    }
+  });
+  app.put(`/api/${table}/:id`, async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const o = pick(req.body as Record<string, unknown>, fields);
+    validate?.(o);
+    const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
+    if (!sets) return { id };
+    try {
+      db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
+    } catch (e) {
+      throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
+    }
+    audit(db, 'update', table, id, o);
+    return { id };
+  });
+}
+
+export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
+  const { db } = opts;
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 50 * 1024 * 1024 });
+  await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof UserError) return reply.status(400).send({ error: err.message, details: err.details });
+    const e = err as { statusCode?: number; message: string };
+    if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ error: e.message });
+    app.log.error(err);
+    return reply.status(500).send({ error: e.message });
+  });
+
+  // ---- meta ----
+  app.get('/api/meta', async () => ({
+    docTypes: DOC_TYPES,
+    movementTypes: MOVEMENT_TYPES,
+    dnReasons: DN_REASONS,
+    adjReasons: ADJ_REASONS,
+    states: STATES,
+  }));
+
+  // ---- settings ----
+  app.get('/api/settings', async () => getSettings(db));
+  app.put('/api/settings', async (req) => {
+    const body = req.body as Record<string, string>;
+    const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    db.transaction(() => {
+      for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
+    })();
+    audit(db, 'update', 'settings', null, body);
+    return getSettings(db);
+  });
+  app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
+  app.put('/api/number-series/:type', async (req) => {
+    const t = (req.params as { type: string }).type;
+    const b = req.body as { prefix: string; pattern: string; next_seq: number; per_party: number };
+    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, t);
+    return { ok: true };
+  });
+
+  // ---- masters ----
+  crud(app, db, 'parties', PARTY_FIELDS, (o) => {
+    if (o.gstin) {
+      o.gstin = String(o.gstin).toUpperCase().trim();
+      if (!validGstin(o.gstin as string)) throw new UserError(`GSTIN ${o.gstin} looks wrong. Check the 15 characters.`);
+      o.state_code ??= (o.gstin as string).slice(0, 2);
+      o.pan ??= (o.gstin as string).slice(2, 12);
+    }
+    if (o.state_code && !o.state) o.state = STATES[String(o.state_code).padStart(2, '0')] ?? null;
+  });
+  crud(app, db, 'items', ITEM_FIELDS);
+  crud(app, db, 'accounts', ACCOUNT_FIELDS);
+  app.get('/api/locations', async () => db.prepare('SELECT * FROM locations').all());
+
+  // ---- documents ----
+  app.get('/api/documents', async (req) => {
+    const q = req.query as Record<string, string>;
+    return listDocuments(db, {
+      type: q.type,
+      party_id: q.party_id ? Number(q.party_id) : undefined,
+      status: q.status,
+      from: q.from,
+      to: q.to,
+      q: q.q,
+      limit: q.limit ? Number(q.limit) : undefined,
+    });
+  });
+  app.get('/api/documents/:id', async (req) => {
+    const d = getDocument(db, Number((req.params as { id: string }).id));
+    if (!d) throw new UserError('Not found');
+    return d;
+  });
+  app.post('/api/documents', async (req) => ({ id: saveDocument(db, req.body as never) }));
+  app.put('/api/documents/:id', async (req) => ({ id: saveDocument(db, req.body as never, Number((req.params as { id: string }).id)) }));
+  app.delete('/api/documents/:id', async (req) => {
+    deleteDraft(db, Number((req.params as { id: string }).id));
+    return { ok: true };
+  });
+  app.post('/api/documents/:id/post', async (req) => postDocument(db, Number((req.params as { id: string }).id)));
+  app.post('/api/documents/:id/cancel', async (req) => {
+    cancelDocument(db, Number((req.params as { id: string }).id), (req.body as { reason?: string } | undefined)?.reason);
+    return { ok: true };
+  });
+  app.post('/api/documents/:id/amend', async (req) => {
+    amendDocument(db, Number((req.params as { id: string }).id));
+    return { ok: true };
+  });
+  app.post('/api/documents/:id/convert', async (req) => {
+    const b = req.body as { to: string; date?: string };
+    if (!isDocType(b.to)) throw new UserError('Unknown target type');
+    return { id: convertDocument(db, Number((req.params as { id: string }).id), b.to, b.date) };
+  });
+  app.get('/api/documents/:id/print', async (req, reply) => {
+    const q = req.query as { mode?: string };
+    const html = renderDocumentHtml(db, Number((req.params as { id: string }).id), q.mode);
+    return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  // ---- stock ----
+  app.get('/api/stock/summary', async (req) => stockSummary(db, (req.query as { upto?: string }).upto));
+  app.get('/api/stock/ledger/:itemId', async (req) => {
+    const q = req.query as { from?: string; to?: string };
+    return stockLedger(db, Number((req.params as { itemId: string }).itemId), q.from, q.to);
+  });
+  app.get('/api/stock/lots', async (req) => {
+    const q = req.query as { item_id?: string };
+    return lots(db, q.item_id ? Number(q.item_id) : undefined);
+  });
+  app.get('/api/stock/returnables', async () => pendingReturnables(db));
+  app.get('/api/stock/uninvoiced-challans', async () => pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE'));
+  app.get('/api/stock/unbilled-grn', async () => pendingCoverage(db, 'GRN', 'PURCHASE_BILL'));
+  app.get('/api/orders/open', async (req) => openOrders(db, ((req.query as { type?: string }).type as 'SALES_ORDER') ?? 'SALES_ORDER'));
+
+  // ---- reports ----
+  app.get('/api/dashboard', async () => dashboard(db));
+  app.get('/api/checks', async () => controlChecks(db));
+  app.get('/api/reports/trial-balance', async (req) => {
+    const q = req.query as { from?: string; to?: string };
+    return trialBalance(db, q.from, q.to);
+  });
+  app.get('/api/reports/party-balances', async () => partyBalances(db));
+  app.get('/api/reports/party-ledger/:id', async (req) => {
+    const q = req.query as { from?: string; to?: string };
+    const r = partyLedger(db, Number((req.params as { id: string }).id), q.from, q.to);
+    if (!r) throw new UserError('Party not found');
+    return r;
+  });
+  app.get('/api/reports/pnl', async (req) => {
+    const q = req.query as { from?: string; to?: string };
+    const s = getSettings(db);
+    return profitAndLoss(db, q.from ?? s.fy_start, q.to ?? new Date().toISOString().slice(0, 10));
+  });
+  app.get('/api/audit', async () => db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all());
+
+  // ---- import ----
+  app.post('/api/import/v16', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the v16 .xlsm file');
+    const buf = await file.toBuffer();
+    const q = req.query as { post?: string };
+    return importV16(db, buf, { post: q.post !== '0' });
+  });
+
+  // ---- web ui ----
+  if (opts.webDir && existsSync(opts.webDir)) {
+    await app.register(fastifyStatic, { root: opts.webDir, prefix: '/' });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/')) return reply.status(404).send({ error: 'Not found' });
+      return reply.sendFile('index.html');
+    });
+  }
+  return app;
+}
