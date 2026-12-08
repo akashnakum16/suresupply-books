@@ -104,10 +104,24 @@ export default function DocumentForm() {
   const inter = doc?.gst_mode === 'export' || (!!doc?.place_of_supply && doc.place_of_supply.padStart(2, '0') !== companyState.padStart(2, '0'));
   const computed = lines.map((l) => (priced ? calcLine(l, inter, doc?.gst_mode ?? 'gst') : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }));
   const totals = computed.reduce((a, c) => ({ taxable: a.taxable + c.taxable, cgst: a.cgst + c.cgst, sgst: a.sgst + c.sgst, igst: a.igst + c.igst, total: a.total + c.total }), { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 });
+  // Mirrors computeTotals in server/src/engine/tax.ts: freight is taxed at the GST rate of the
+  // principal line (largest taxable value) and is part of the taxable value.
   const freight = Math.round((doc?.freight ?? 0));
-  const preRound = totals.total + freight;
+  if (priced && freight) {
+    const principal = lines[computed.reduce((best, c, i) => (c.taxable > computed[best].taxable ? i : best), 0)];
+    const f = calcLine({ ...principal, qty: 1, rate: freight / 100, discount_pct: 0, gst_rate: principal?.gst_rate ?? 0 } as UiLine, inter, doc?.gst_mode ?? 'gst');
+    totals.taxable += f.taxable;
+    totals.cgst += f.cgst;
+    totals.sgst += f.sgst;
+    totals.igst += f.igst;
+    totals.total += f.total;
+  }
+  const preRound = totals.total;
+  const vendorRoundOff = type === 'PURCHASE_BILL' || type === 'VENDOR_DEBIT_NOTE';
   const roundTo = info?.side === 'sales' && settings.data?.round_off_invoices === 'Y';
-  const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound) : (doc?.total ?? 0);
+  const enteredRoundOff = vendorRoundOff ? Math.round(doc?.round_off ?? 0) : 0;
+  const roundOffBad = Math.abs(enteredRoundOff) > 500;
+  const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound + enteredRoundOff) : (doc?.total ?? 0);
 
   const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
   const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -467,18 +481,34 @@ export default function DocumentForm() {
         {priced ? (
           <Card title="Totals">
             <dl className="space-y-1.5 text-sm">
-              <Row label="Taxable value" v={editable ? totals.taxable : doc.taxable!} />
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-500" title="Freight is taxed at the GST rate of the line with the largest value">Freight ₹ <span className="text-xs text-slate-400">(taxed)</span></dt>
+                <dd><Input type="number" step="any" className="!w-28 text-right" value={(doc.freight ?? 0) / 100} disabled={!editable} onChange={(e) => set('freight', Math.round(Number(e.target.value) * 100))} /></dd>
+              </div>
+              <Row label={freight ? 'Taxable value (incl. freight)' : 'Taxable value'} v={editable ? totals.taxable : doc.taxable!} />
               {inter ? <Row label="IGST" v={editable ? totals.igst : doc.igst!} /> : (
                 <>
                   <Row label="CGST" v={editable ? totals.cgst : doc.cgst!} />
                   <Row label="SGST" v={editable ? totals.sgst : doc.sgst!} />
                 </>
               )}
-              <div className="flex items-center justify-between">
-                <dt className="text-slate-500">Freight ₹</dt>
-                <dd><Input type="number" step="any" className="!w-28 text-right" value={(doc.freight ?? 0) / 100} disabled={!editable} onChange={(e) => set('freight', Math.round(Number(e.target.value) * 100))} /></dd>
-              </div>
-              {(editable ? grand - preRound : doc.round_off) ? <Row label="Round off" v={editable ? grand - preRound : doc.round_off!} /> : null}
+              {vendorRoundOff ? (
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">Round-off ₹ <span className="text-xs text-slate-400">(max ±5)</span></dt>
+                  <dd>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      aria-invalid={roundOffBad}
+                      className={`!w-28 text-right ${roundOffBad ? '!border-red-500' : ''}`}
+                      value={(doc.round_off ?? 0) / 100}
+                      disabled={!editable}
+                      onChange={(e) => set('round_off', Math.round(Number(e.target.value) * 100))}
+                    />
+                  </dd>
+                </div>
+              ) : (editable ? grand - preRound : doc.round_off) ? <Row label="Round off" v={editable ? grand - preRound : doc.round_off!} /> : null}
+              {roundOffBad && editable && <p className="text-xs text-red-600">Round-off must be within ±₹5.</p>}
               <div className="flex justify-between border-t pt-2 text-base font-semibold"><dt>Total</dt><dd className="tabular-nums">₹ {inr(grand)}</dd></div>
               {doc.gst_mode === 'rcm' && <p className="text-xs text-amber-700">Reverse charge: you pay the GST to the government; it is not added to the bill.</p>}
             </dl>
