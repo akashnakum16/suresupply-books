@@ -63,9 +63,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Books',
     items: [
+      { to: '/import', label: 'Import from Excel', icon: Upload },
       { to: '/reports', label: 'Reports', icon: BarChart3 },
       { to: '/settings', label: 'Settings', icon: Cog },
-      { to: '/import', label: 'Import from Excel', icon: Upload },
     ],
   },
 ];
@@ -176,6 +176,14 @@ function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => vo
               ))}
             </div>
           ))}
+          <Link
+            role="menuitem"
+            to="/import"
+            onClick={() => setOpen(false)}
+            className="col-span-3 flex items-center gap-2 rounded-md border-t border-slate-100 px-2 pt-3 text-sm text-slate-700 hover:text-brand-700"
+          >
+            <Upload size={15} /> Import from Excel workbook (v16)
+          </Link>
         </div>
       )}
     </div>

@@ -1,4 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { FileSpreadsheet, Settings as Cog, X } from 'lucide-react';
+import { useParties } from '../hooks';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, inr, inrShort, qty, fmtDate } from '../api';
@@ -33,8 +36,39 @@ const monthLabel = (m: string) => {
   return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mm) - 1]}-${y.slice(2)}`;
 };
 
+const WELCOME_KEY = 'ssb.welcomeDismissed';
+const BANNER_KEY = 'ssb.emptyBannerDismissed';
+
+/** First run: the books are empty, so the main job is getting the v16 data in. */
+function Welcome({ onSkip }: { onSkip: () => void }) {
+  return (
+    <div className="flex min-h-[70vh] items-center justify-center">
+      <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><FileSpreadsheet size={26} /></div>
+        <h1 className="mt-4 text-2xl font-bold">Welcome to SureSupply Books</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Your books are empty. Bring in everything from your Excel workbook in one go: customers, vendors, items, POs, GRNs, bills, challans, invoices and notes.
+        </p>
+        <Link to="/import" className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
+          <FileSpreadsheet size={18} /> Import your Excel workbook (v16)
+        </Link>
+        <p className="mt-2 text-xs text-slate-500">Takes about a minute. You get a tie-out report against Excel's own totals.</p>
+        <Link to="/settings" onClick={onSkip} className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline">
+          <Cog size={14} /> Start fresh: fill company settings
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { data } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dash>('/api/dashboard') });
+  const parties = useParties();
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(WELCOME_KEY) === '1');
+  const [bannerDismissed, setBannerDismissed] = useState(() => localStorage.getItem(BANNER_KEY) === '1');
+  const empty = parties.data !== undefined && parties.data.length === 0;
+  if (empty && !welcomeDismissed)
+    return <Welcome onSkip={() => { localStorage.setItem(WELCOME_KEY, '1'); setWelcomeDismissed(true); }} />;
   if (!data) return <div className="text-slate-500">Loading…</div>;
   const hard = data.checks.filter((c) => c.level === 'hard' && c.count > 0);
   const chart = data.monthly.map((m) => ({ month: monthLabel(m.month), Sales: m.sales / 100, Purchases: m.purchases / 100 }));
@@ -52,6 +86,15 @@ export default function Dashboard() {
           </>
         }
       />
+
+      {empty && !bannerDismissed && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
+          <FileSpreadsheet size={18} />
+          <span className="flex-1">Your books are empty. Import your Excel workbook to bring in all your v16 data.</span>
+          <Link to="/import"><Button variant="primary" size="sm">Import from Excel</Button></Link>
+          <button aria-label="Dismiss" onClick={() => { localStorage.setItem(BANNER_KEY, '1'); setBannerDismissed(true); }} className="rounded p-1 text-brand-700 hover:bg-brand-100"><X size={16} /></button>
+        </div>
+      )}
 
       <section
         aria-label="Checks"
