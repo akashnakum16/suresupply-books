@@ -14,4 +14,13 @@ contextBridge.exposeInMainWorld('books', {
   chooseFolder: (current) => ipcRenderer.invoke('books:choose-folder', current),
   chooseBackupFile: () => ipcRenderer.invoke('books:choose-backup-file'),
   relaunch: () => ipcRenderer.invoke('books:relaunch'),
+  // Updates (electron/updater.cjs)
+  updateState: () => ipcRenderer.invoke('books:update-state'),
+  checkForUpdate: () => ipcRenderer.invoke('books:update-check'),
+  installUpdate: () => ipcRenderer.invoke('books:update-install'),
+  onUpdate: (fn) => {
+    const h = (_e, s) => fn(s);
+    ipcRenderer.on('books:update', h);
+    return () => ipcRenderer.removeListener('books:update', h);
+  },
 });

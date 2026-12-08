@@ -2,12 +2,24 @@
 export interface DesktopBridge {
   savePdf(meta: unknown): Promise<{ ok: boolean; path?: string }>;
   setDirty(labels: string[]): void;
-  onClosing(fn: (info: { relaunch: boolean }) => void): () => void;
+  onClosing(fn: (info: { relaunch: boolean; update?: boolean }) => void): () => void;
   appInfo(): Promise<{ desktop: true; version: string; dataDir: string; logDir: string }>;
   openFolder(which: 'data' | 'backups' | 'logs'): Promise<{ ok: boolean; error?: string }>;
   chooseFolder(current?: string): Promise<string | null>;
   chooseBackupFile(): Promise<string | null>;
   relaunch(): Promise<void>;
+  updateState?(): Promise<UpdateState>;
+  checkForUpdate?(): Promise<UpdateState>;
+  installUpdate?(): Promise<boolean>;
+  onUpdate?(fn: (s: UpdateState) => void): () => void;
+}
+
+export interface UpdateState {
+  status: 'idle' | 'dev' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error';
+  version: string | null;
+  current: string;
+  progress: number;
+  error: string | null;
 }
 
 declare global {

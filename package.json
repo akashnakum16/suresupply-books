@@ -14,7 +14,8 @@
     "test": "vitest run --config server/vitest.config.ts",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "electron": "electron .",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "release:win": "npm run build && electron-builder --win nsis --publish always"
   },
   "author": "Akash Nakum",
   "license": "UNLICENSED",
@@ -22,6 +23,7 @@
     "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^11.0.0",
     "better-sqlite3": "^13.2.0",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"
@@ -81,6 +83,14 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "shortcutName": "SureSupply Books"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "akashnakum16",
+        "repo": "suresupply-books-releases",
+        "releaseType": "release"
+      }
+    ]
   }
 }

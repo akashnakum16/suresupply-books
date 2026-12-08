@@ -7,6 +7,7 @@ import { Alert, Button, Card, Field, Input, Pill, Table } from '../components/ui
 import { ask, toast } from '../components/Feedback';
 import { desktop } from '../desktop';
 import { whenText } from '../components/SaveStatus';
+import { useUpdateState } from '../components/UpdateBanner';
 
 export interface BackupFile { name: string; kind: 'daily' | 'close' | 'manual' | 'safety'; size: number; createdAt: string }
 export interface SystemInfo {
@@ -36,6 +37,7 @@ export default function DataSafety() {
   const [busy, setBusy] = useState('');
   const [copyDir, setCopyDir] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [upd, setUpd] = useUpdateState();
   const i = info.data;
   const refresh = () => qc.invalidateQueries({ queryKey: ['system-info'] });
 
@@ -152,6 +154,16 @@ export default function DataSafety() {
               <div className="mb-1 text-xs font-medium text-slate-500">Last backup</div>
               <div>{i.lastBackup ? whenText(i.lastBackup.createdAt) : 'None yet'}</div>
               <div className="text-xs text-slate-400">Version {i.version}</div>
+              {d?.checkForUpdate && (
+                <button
+                  className="text-xs text-brand-600 hover:underline disabled:text-slate-400"
+                  disabled={upd?.status === 'checking' || upd?.status === 'downloading'}
+                  onClick={async () => setUpd(await d.checkForUpdate!())}
+                  title={upd?.error ?? undefined}
+                >
+                  {({ checking: 'Checking for updates…', downloading: `Downloading ${upd?.version ?? ''} (${upd?.progress ?? 0}%)…`, ready: `Version ${upd?.version} ready: see the corner`, latest: 'Up to date. Check again', error: 'Could not check. Try again', dev: 'Updates: installed app only' } as Record<string, string>)[upd?.status ?? ''] ?? 'Check for updates'}
+                </button>
+              )}
             </div>
           </div>
         </div>

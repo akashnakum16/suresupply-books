@@ -33,6 +33,8 @@ function appVersion(): string {
 export interface StopOptions {
   /** Take the "close" backup before closing. Default true. */
   backup?: boolean;
+  /** Also take a safety backup with this reason, e.g. 'before-update'. */
+  safety?: string;
 }
 
 export async function start(opts: StartOptions = {}) {
@@ -85,6 +87,7 @@ export async function start(opts: StartOptions = {}) {
         try {
           const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
           backup(db, backupDir, 'close', { copyDir });
+          if (o.safety) backup(db, backupDir, 'safety', { why: o.safety, copyDir });
         } catch (e) {
           log.write('error', 'backup', 'Backup on close failed', e);
         }

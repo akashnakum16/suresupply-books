@@ -29,6 +29,7 @@ The data lives in `Documents\SureSupplyBooks\books.db`. Settings → **Your data
 - **Restore:** pick a backup in Settings (or any `.db` backup file). The app keeps a safety copy of the current books, restarts, and swaps the file in.
 - **Closing:** if a form has unsaved changes the app asks first. Closing then shows "Saving and backing up…", takes the closing backup and closes the database cleanly.
 - **Unsaved forms** are kept as a recovery copy while you type. After a crash or an accidental close, opening that form again offers "Restore them".
+- **Updates:** a new installer always installs over the old one; never uninstall first (uninstalling doesn't delete your data either, it lives in Documents). The installed app checks for updates on start and every 6 hours, downloads in the background, and shows "Version X is ready: Restart and update". It backs up first, installs silently, and reopens. Settings → Your data and backups has "Check for updates". Releases are published by pushing a `v*` tag (see `.github/workflows/windows-installer.yml`) to the `akashnakum16/suresupply-books-releases` repo, which needs the `RELEASES_TOKEN` secret.
 - **Errors** are written to `Documents\SureSupplyBooks\logs\` (30 days kept). Only one copy of the app runs at a time, and it reopens at its last size and position.
 
 ## First run: import from Excel

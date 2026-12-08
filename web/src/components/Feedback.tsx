@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-r
 import { Button, cx } from './ui';
 import { desktop } from '../desktop';
 import { flushRecoveryCopies } from '../safety/unsaved';
+import { UpdateBanner } from './UpdateBanner';
 
 // ---------- toasts ----------
 type Tone = 'ok' | 'warn' | 'error' | 'info';
@@ -130,7 +131,7 @@ export async function confirmDiscard(dirty: boolean | undefined): Promise<boolea
 
 // ---------- closing overlay ----------
 function ClosingOverlay() {
-  const [info, setInfo] = useState<{ relaunch: boolean } | null>(null);
+  const [info, setInfo] = useState<{ relaunch: boolean; update?: boolean } | null>(null);
   useEffect(
     () =>
       desktop()?.onClosing((i) => {
@@ -145,7 +146,7 @@ function ClosingOverlay() {
       <div className="flex items-center gap-3 rounded-2xl bg-white px-6 py-5 shadow-xl">
         <Loader2 className="animate-spin text-brand-600" size={22} />
         <div>
-          <div className="font-semibold text-slate-900">{info.relaunch ? 'Restarting to restore your backup…' : 'Saving and backing up your books…'}</div>
+          <div className="font-semibold text-slate-900">{info.update ? 'Backing up, then installing the update…' : info.relaunch ? 'Restarting to restore your backup…' : 'Saving and backing up your books…'}</div>
           <div className="text-sm text-slate-500">Everything you saved is safe. This takes a second.</div>
         </div>
       </div>
@@ -203,6 +204,7 @@ export function FeedbackHost() {
       <Toasts />
       <AskHost />
       <ClosingOverlay />
+      <UpdateBanner />
     </>
   );
 }

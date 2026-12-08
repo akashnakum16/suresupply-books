@@ -15,6 +15,7 @@ let server; // { stop, ... } from server/dist/index.js
 let dirty = []; // labels of screens with unsaved changes, sent by the renderer
 let closing = false; // shutdown in progress
 let allowClose = false; // shutdown finished; let the window and app close
+let updater = { installOnQuit: () => false };
 
 // ---------- log ----------
 function log(level, message, detail) {
@@ -202,15 +203,15 @@ async function requestClose() {
 }
 
 /** Shows "Saving and backing up", backs up, closes the database, then quits (or relaunches). */
-async function shutdown({ relaunch = false } = {}) {
+async function shutdown({ relaunch = false, update = false } = {}) {
   if (closing) return;
   closing = true;
   const started = Date.now();
   try {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('books:closing', { relaunch });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('books:closing', { relaunch, update });
     // Give the renderer a moment to flush its recovery copies and show the overlay.
     await new Promise((r) => setTimeout(r, 250));
-    if (server) await server.stop({ backup: true });
+    if (server) await server.stop({ backup: true, safety: update ? 'before-update' : undefined });
   } catch (e) {
     log('error', 'Error while closing', e);
   }
@@ -218,6 +219,8 @@ async function shutdown({ relaunch = false } = {}) {
   const wait = 900 - (Date.now() - started);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   allowClose = true;
+  // A downloaded update installs now (silently, then reopens), whether or not it was asked for.
+  if (updater.installOnQuit()) return;
   if (relaunch) app.relaunch();
   app.quit();
 }
@@ -281,6 +284,7 @@ app.whenReady().then(async () => {
     const addr = server.app.server.address();
     baseUrl = `http://127.0.0.1:${addr.port}`;
     createWindow();
+    updater = require('./updater.cjs').registerUpdater({ app, ipcMain, log, getWindow: () => mainWindow, shutdown });
   } catch (e) {
     log('error', 'Could not start', e);
     const locked = /SQLITE_BUSY|locked/i.test(String(e && e.message));
