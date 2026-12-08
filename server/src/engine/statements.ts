@@ -10,7 +10,7 @@
 import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
 import { profitAndLoss } from './reports.js';
-import { stockSummary } from './stock.js';
+import { openingStockValue, stockSummary } from './stock.js';
 
 const DAY = 864e5;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
@@ -103,7 +103,10 @@ export function balanceSheet(db: DB, asOf: string) {
     .filter((r) => r.kind === 'income' || r.kind === 'expense')
     .reduce((a, r) => a + r.bal, 0);
   const thisYear = profitAndLoss(db, fyStart, asOf).netProfit;
-  const earlierYears = plBefore - plThisYearGl + openingStockFy;
+  // Go-live opening stock was never bought through the books: it sits in opening balances, not profit.
+  const goLiveStock = openingStockValue(db, asOf);
+  const goLiveBeforeFy = openingStockValue(db, dayBeforeFy, undefined, asOf);
+  const earlierYears = plBefore - plThisYearGl + openingStockFy - goLiveBeforeFy;
 
   const assets = new Map<string, BsGroup>();
   const liabilities = new Map<string, BsGroup>();
@@ -129,9 +132,9 @@ export function balanceSheet(db: DB, asOf: string) {
   }
   // Party opening balances were never posted to the GL, so their other side lands here.
   const openingGl = -(rows.find((r) => r.id === openingId)?.bal ?? 0);
-  const openingTotal = openingGl + partyOpening;
+  const openingTotal = openingGl + partyOpening + goLiveStock;
   if (openingTotal !== 0)
-    equity.push({ key: 'opening', label: 'Opening balance difference', amount: openingTotal, account_id: openingId, hint: 'Other side of opening balances entered for parties and accounts' });
+    equity.push({ key: 'opening', label: 'Opening balance difference', amount: openingTotal, account_id: openingId, hint: 'Other side of opening balances entered for parties, accounts and go-live opening stock' });
   if (earlierYears !== 0) equity.push({ key: 'pl_earlier', label: 'Profit & loss: earlier years', amount: earlierYears });
   equity.push({ key: 'pl_this_year', label: `Profit & loss: this year (from ${fyStart})`, amount: thisYear });
 

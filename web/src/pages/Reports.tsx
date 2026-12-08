@@ -58,6 +58,7 @@ interface PnlData {
   income: { name: string; amount: number; l1: string }[];
   expense: { name: string; amount: number; l1: string }[];
   openingStock: number;
+  openingStockEntered: number;
   closingStock: number;
   totalIncome: number;
   directExpenses: number;
@@ -83,6 +84,7 @@ function Pnl({ from, to }: { from: string; to: string }) {
           {data.income.map((i) => <L key={i.name} label={i.name} v={i.amount} indent />)}
           <L label="Net revenue" v={data.totalIncome} bold />
           <L label="Opening stock" v={data.openingStock} indent />
+          {data.openingStockEntered !== 0 && <div className="pl-8 text-xs text-slate-500">includes ₹{inr(data.openingStockEntered)} entered as go-live opening stock</div>}
           <L label="Add: purchases and direct costs" v={data.directExpenses} indent />
           <L label="Less: closing stock" v={-data.closingStock} indent />
           <L label="Cost of goods sold" v={data.cogs} bold />

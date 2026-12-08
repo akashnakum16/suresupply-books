@@ -133,6 +133,25 @@ describe('balance sheet', () => {
     expect(lastYear.fyStart).toBe('2025-04-01');
   });
 
+  it('balances go-live opening stock against opening balances, not profit', () => {
+    const adj = saveDocument(db, { doc_type: 'STOCK_ADJUSTMENT', doc_date: '2026-04-01', reason: 'Opening stock', lines: [{ item_id: steel, qty: 10, rate: R(5000), direction: 1 }] });
+    postDocument(db, adj);
+    invoice('2026-05-10', customer, 4, R(6000));
+    const pnl = profitAndLoss(db, '2026-04-01', '2026-07-31');
+    expect(pnl.openingStockEntered).toBe(R(50000));
+    expect(pnl.closingStock).toBe(R(30000));
+    expect(pnl.netProfit).toBe(R(24000 - 20000)); // sales less cost of the 4 sold
+    const bs = balanceSheet(db, '2026-07-31');
+    expect(bs.difference).toBe(0);
+    expect(bs.equity.lines.find((l) => l.key === 'opening')!.amount).toBe(R(50000));
+    expect(bs.equity.lines.find((l) => l.key === 'pl_this_year')!.amount).toBe(R(4000));
+    // Next year the same stock is brought forward, still not profit.
+    const next = balanceSheet(db, '2027-04-30');
+    expect(next.difference).toBe(0);
+    expect(next.equity.lines.find((l) => l.key === 'pl_earlier')!.amount).toBe(R(4000));
+    expect(profitAndLoss(db, '2027-04-01', '2027-04-30').netProfit).toBe(0);
+  });
+
   it('shows a customer who paid in advance as a creditor', () => {
     receipt('2026-05-01', customer2, R(7000));
     const bs = balanceSheet(db, '2026-05-31');
