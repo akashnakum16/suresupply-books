@@ -23,11 +23,15 @@ import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, 
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
+import { systemRoutes, type SystemContext } from './system/routes.js';
+import { backup } from './system/backup.js';
 
 export interface AppOptions {
   db: DB;
   webDir?: string;
   logger?: boolean;
+  /** Data folder, backups and log. Absent in tests that only exercise the engine. */
+  system?: SystemContext;
 }
 
 const PARTY_FIELDS = ['code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
@@ -92,6 +96,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const e = err as { statusCode?: number; message: string };
     if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ error: e.message });
     app.log.error(err);
+    opts.system?.log.write('error', 'api', `${_req.method} ${_req.url}: ${e.message}`, err);
     return reply.status(500).send({ error: e.message });
   });
 
@@ -246,10 +251,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/api/audit', async () => db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all());
 
+  // ---- system: backups, restore, data folder ----
+  if (opts.system) systemRoutes(app, db, opts.system);
+
   // ---- import ----
   app.post('/api/import/v16', async (req) => {
     const file = await req.file();
     if (!file) throw new UserError('Choose the v16 .xlsm file');
+    if (opts.system) backup(db, opts.system.backupDir, 'safety', { why: 'before-import' });
     const buf = await file.toBuffer();
     const q = req.query as { post?: string };
     return importV16(db, buf, { post: q.post !== '0' });

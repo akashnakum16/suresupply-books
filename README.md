@@ -22,7 +22,15 @@ Banking (statement import, receipts and payments, reconciliation), expenses and 
 2. Unzip it and run `SureSupply Books Setup x.y.z.exe`. The installer is not code-signed, so Windows SmartScreen may warn you. Click **More info → Run anyway**.
 3. Start **SureSupply Books** from the desktop shortcut.
 
-The data lives in `Documents\SureSupplyBooks\books.db`. A copy goes to `Documents\SureSupplyBooks\backups\` once a day, and the newest 30 copies are kept. To back up by hand, copy `books.db` while the app is closed.
+The data lives in `Documents\SureSupplyBooks\books.db`. Settings → **Your data and backups** shows the folder, the backups, and the database health.
+
+- **Backups** go to `Documents\SureSupplyBooks\backups\`: one when the app first opens each day, one every time it closes, and safety copies before every restore and Excel import. Daily and closing copies are kept for 30 days. **Back up now** makes a manual copy.
+- **Extra copy:** set a second folder (the Z:\ share, a USB drive, or a Google Drive / OneDrive folder) and every backup is copied there too.
+- **Restore:** pick a backup in Settings (or any `.db` backup file). The app keeps a safety copy of the current books, restarts, and swaps the file in.
+- **Closing:** if a form has unsaved changes the app asks first. Closing then shows "Saving and backing up…", takes the closing backup and closes the database cleanly.
+- **Unsaved forms** are kept as a recovery copy while you type. After a crash or an accidental close, opening that form again offers "Restore them".
+- **Updates:** a new installer always installs over the old one; never uninstall first (uninstalling doesn't delete your data either, it lives in Documents). The installed app checks for updates on start and every 6 hours, downloads in the background, and shows "Version X is ready: Restart and update". It backs up first, installs silently, and reopens. Settings → Your data and backups has "Check for updates". Releases are published by pushing a `v*` tag (see `.github/workflows/windows-installer.yml`) to the `akashnakum16/suresupply-books-releases` repo, which needs the `RELEASES_TOKEN` secret.
+- **Errors** are written to `Documents\SureSupplyBooks\logs\` (30 days kept). Only one copy of the app runs at a time, and it reopens at its last size and position.
 
 ## First run: import from Excel
 

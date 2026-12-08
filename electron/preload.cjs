@@ -1,4 +1,26 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('books', {
   savePdf: (meta) => ipcRenderer.invoke('books:save-pdf', meta),
+  /** Tells the shell which screens have unsaved changes, so closing the window can warn. */
+  setDirty: (labels) => ipcRenderer.send('books:set-dirty', labels),
+  /** Called when the app starts closing (or restarting after a restore). */
+  onClosing: (fn) => {
+    const h = (_e, info) => fn(info);
+    ipcRenderer.on('books:closing', h);
+    return () => ipcRenderer.removeListener('books:closing', h);
+  },
+  appInfo: () => ipcRenderer.invoke('books:app-info'),
+  openFolder: (which) => ipcRenderer.invoke('books:open-folder', which),
+  chooseFolder: (current) => ipcRenderer.invoke('books:choose-folder', current),
+  chooseBackupFile: () => ipcRenderer.invoke('books:choose-backup-file'),
+  relaunch: () => ipcRenderer.invoke('books:relaunch'),
+  // Updates (electron/updater.cjs)
+  updateState: () => ipcRenderer.invoke('books:update-state'),
+  checkForUpdate: () => ipcRenderer.invoke('books:update-check'),
+  installUpdate: () => ipcRenderer.invoke('books:update-install'),
+  onUpdate: (fn) => {
+    const h = (_e, s) => fn(s);
+    ipcRenderer.on('books:update', h);
+    return () => ipcRenderer.removeListener('books:update', h);
+  },
 });

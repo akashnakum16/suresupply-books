@@ -4,6 +4,8 @@ import { Plus, Lock } from 'lucide-react';
 import { api, type Account } from '../api';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Select, Table } from '../components/ui';
+import { confirmDiscard, toast } from '../components/Feedback';
+import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 
 const KINDS = ['asset', 'liability', 'equity', 'income', 'expense'];
 
@@ -12,18 +14,25 @@ export default function Accounts() {
   const { data = [] } = useAccounts();
   const [edit, setEdit] = useState<Partial<Account> | null>(null);
   const [err, setErr] = useState('');
+  const dirty = useEditDirty(edit);
+  useUnsavedChanges({ label: edit?.name || 'New ledger head', dirty, onSave: () => save() });
   const [q, setQ] = useState('');
   const rows = data.filter((a) => !q || `${a.name} ${a.l1 ?? ''} ${a.l2 ?? ''}`.toLowerCase().includes(q.toLowerCase()));
 
-  const save = async () => {
+  const save = async (): Promise<boolean> => {
     setErr('');
     try {
       if (edit!.id) await api.put(`/api/accounts/${edit!.id}`, edit);
       else await api.post('/api/accounts', edit);
+      const name = String(edit!.name ?? '');
       setEdit(null);
+      saveStore.markSaved(name);
+      toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['accounts'] });
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
   const f = (k: keyof Account) => ({ value: (edit?.[k] as string | number | null) ?? '', onChange: (e: { target: { value: string } }) => setEdit((x) => ({ ...x, [k]: e.target.value })) });
@@ -56,7 +65,7 @@ export default function Accounts() {
           ))}
         </tbody>
       </Table>
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New ledger head'}>
+      <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New ledger head'}>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         {edit?.system_tag && <div className="mb-3"><Alert tone="info">This is a system account used by the posting engine. You can rename it but not change its kind.</Alert></div>}
         <div className="grid grid-cols-2 gap-3">
@@ -74,8 +83,8 @@ export default function Accounts() {
           <Field label="Notes"><Input {...f('notes')} /></Field>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={() => setEdit(null)}>Close</Button>
-          <Button variant="primary" onClick={save}>Save</Button>
+          <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>
     </div>

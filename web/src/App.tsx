@@ -20,6 +20,7 @@ import { api, fmtDate } from './api';
 import { HelpProvider, useHelp } from './help/HelpProvider';
 import HelpCenter from './help/HelpCenter';
 import { MODULES, locate, pageMatches } from './nav';
+import { SaveStatus } from './components/SaveStatus';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
 const PAGES: [string, ReactNode][] = [
@@ -275,6 +276,7 @@ function Sidebar({ onShortcuts, fyLabel }: { onShortcuts: () => void; fyLabel: s
           {settings.data?.books_locked_upto ? ` · locked to ${fmtDate(settings.data.books_locked_upto)}` : ''}
         </span>
       </div>
+      <SaveStatus />
     </aside>
   );
 }

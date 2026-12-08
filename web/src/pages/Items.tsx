@@ -4,6 +4,8 @@ import { Plus } from 'lucide-react';
 import { api, type Item } from '../api';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
+import { confirmDiscard, toast } from '../components/Feedback';
+import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 
 const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1 };
 
@@ -14,20 +16,27 @@ export default function Items() {
   const [type, setType] = useState('');
   const [edit, setEdit] = useState<Partial<Item> | null>(null);
   const [err, setErr] = useState('');
+  const dirty = useEditDirty(edit);
+  useUnsavedChanges({ label: edit?.name || 'New item', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['items', 'all'], queryFn: () => api.get<Item[]>('/api/items?all=1') });
   const rows = data.filter((i) => (!q || `${i.code} ${i.name} ${i.hsn ?? ''} ${i.category ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!type || i.type === type));
   const acctName = new Map((accounts.data ?? []).map((a) => [a.id, a.name]));
 
-  const save = async () => {
+  const save = async (): Promise<boolean> => {
     setErr('');
     try {
       const body = { ...edit, gst_rate: Number(edit!.gst_rate), reorder_level: Number(edit!.reorder_level ?? 0), purchase_account_id: edit!.purchase_account_id || null, sales_account_id: edit!.sales_account_id || null };
       if (edit!.id) await api.put(`/api/items/${edit!.id}`, body);
       else await api.post('/api/items', body);
+      const name = String(edit!.name ?? '');
       setEdit(null);
+      saveStore.markSaved(name);
+      toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['items'] });
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
   const f = (k: keyof Item) => ({
@@ -66,7 +75,7 @@ export default function Items() {
         </tbody>
       </Table>
 
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
+      <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Item code" hint="Excel scheme: R + party code + sequence"><Input {...f('code')} autoFocus /></Field>
@@ -98,8 +107,8 @@ export default function Items() {
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={() => setEdit(null)}>Close</Button>
-          <Button variant="primary" onClick={save}>Save</Button>
+          <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>
     </div>

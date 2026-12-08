@@ -4,6 +4,8 @@ import { Plus } from 'lucide-react';
 import { api, inr, type Party } from '../api';
 import { useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
+import { confirmDiscard, toast } from '../components/Feedback';
+import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { PartyLedger } from './Reports';
 
 const blank: Partial<Party> = { code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
@@ -16,6 +18,8 @@ export default function Parties() {
   const [edit, setEdit] = useState<Partial<Party> | null>(null);
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
+  const dirty = useEditDirty(edit);
+  useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
   const bal = new Map((balances.data ?? []).map((b) => [b.id, b.balance]));
@@ -28,16 +32,21 @@ export default function Parties() {
 
   const nextCode = () => String(Math.max(0, ...data.map((p) => Number(p.code.replace(/\D/g, '')) || 0)) + 1).padStart(3, '0');
 
-  const save = async () => {
+  const save = async (): Promise<boolean> => {
     setErr('');
     try {
       const body = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)) };
       if (edit!.id) await api.put(`/api/parties/${edit!.id}`, body);
       else await api.post('/api/parties', body);
+      const name = String(edit!.name ?? '');
       setEdit(null);
+      saveStore.markSaved(name);
+      toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['parties'] });
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
   const f = (k: keyof Party) => ({
@@ -83,7 +92,7 @@ export default function Parties() {
         </tbody>
       </Table>
 
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
+      <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Code"><Input {...f('code')} /></Field>
@@ -116,8 +125,8 @@ export default function Parties() {
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={() => setEdit(null)}>Close</Button>
-          <Button variant="primary" onClick={save}>Save</Button>
+          <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>
 

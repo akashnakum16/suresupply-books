@@ -1,4 +1,4 @@
-import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, useEffect } from 'react';
+import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { locate } from '../nav';
@@ -139,19 +139,33 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600">{children}</div>;
 }
 
-export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
+/**
+ * With `dirty`, closing by Escape, the X or a click outside asks before throwing the edits away.
+ * Pass the same flag to useUnsavedChanges so closing the window warns too.
+ */
+export function Modal({ open, onClose, title, children, wide, dirty }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; dirty?: boolean }) {
+  const tryClose = async () => {
+    if (dirty) {
+      const { confirmDiscard } = await import('./Feedback');
+      if (!(await confirmDiscard(dirty))) return;
+    }
+    onClose();
+  };
+  const closeRef = useRef(tryClose);
+  closeRef.current = tryClose;
   useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    if (!open) return;
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && void closeRef.current();
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-slate-900/40 p-6" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-slate-900/40 p-6" onMouseDown={() => void tryClose()}>
       <div className={cx('w-full rounded-2xl bg-white shadow-xl', wide ? 'max-w-4xl' : 'max-w-xl')} onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b px-5 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+          <button onClick={() => void tryClose()} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="Close">
             <X size={18} />
           </button>
         </header>

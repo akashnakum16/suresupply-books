@@ -24,6 +24,7 @@ export function openDb(file: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = NORMAL');
+  db.pragma('busy_timeout = 5000');
   migrate(db);
   return db;
 }
@@ -132,6 +133,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   print_mode: 'A4 Plain',
   letterhead_top_cm: '3.5',
   letterhead_bottom_cm: '2.6',
+  backup_copy_dir: '',
 };
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.
