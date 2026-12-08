@@ -88,6 +88,8 @@ export function dashboard(db: DB, today = new Date().toISOString().slice(0, 10))
   const purchaseReturns = sumDocs(db, ['VENDOR_DEBIT_NOTE'], mStart, today);
   const fySales = sumDocs(db, ['SALES_INVOICE'], fyStart, today);
   const fyPurch = sumDocs(db, ['PURCHASE_BILL'], fyStart, today);
+  const fySalesRet = sumDocs(db, ['CREDIT_NOTE'], fyStart, today);
+  const fyPurchRet = sumDocs(db, ['VENDOR_DEBIT_NOTE'], fyStart, today);
 
   const balances = partyBalances(db);
   const receivable = balances.filter((b) => b.balance > 0).reduce((a, b) => a + b.balance, 0);
@@ -126,7 +128,7 @@ export function dashboard(db: DB, today = new Date().toISOString().slice(0, 10))
   return {
     today,
     month: { sales: sales.taxable - salesReturns.taxable, purchases: purchases.taxable - purchaseReturns.taxable, invoices: sales.n },
-    fy: { sales: fySales.taxable, purchases: fyPurch.taxable },
+    fy: { sales: fySales.taxable - fySalesRet.taxable, purchases: fyPurch.taxable - fyPurchRet.taxable },
     receivable,
     payable,
     stockValue,
