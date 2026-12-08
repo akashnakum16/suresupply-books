@@ -34,6 +34,7 @@ export const CATEGORIES = [
   'Sales',
   'Purchases',
   'Goods and stock',
+  'Money and banking',
   'Everyday work',
   'Reports and printing',
   'Coming soon',
@@ -79,7 +80,7 @@ export const ARTICLES: Article[] = [
         'Check [Settings](/settings): company details, bank, numbering and the books lock date.',
       ] },
       { warn: 'Run the importer once, into empty books. To start again, close the app, delete **books.db** from Documents\\SureSupplyBooks, and import again.' },
-      { tip: 'Bank statements and expenses from Excel come in with phase 2, when banking is added.' },
+      { tip: 'Bank statement lines, receipts, vendor payments, expenses and capital come in too. Each bank line becomes a voucher linked to the statement.' },
     ],
   },
   {
@@ -514,6 +515,130 @@ export const ARTICLES: Article[] = [
     ],
   },
 
+  // ───────────── Money and banking ─────────────
+  {
+    id: 'receipts-payments',
+    title: 'Receipts and payments',
+    category: 'Money and banking',
+    summary: 'Record money in from customers and out to vendors, and settle their bills.',
+    routes: ['/docs/RECEIPT', '/docs/PAYMENT'],
+    body: [
+      { steps: [
+        'Sidebar › Money › **Receipts** (money in) or **Payments** (money out) › New.',
+        'Pick the **bank account** (or cash), the date, the **pay mode** and the **UTR** or cheque number.',
+        'Pick the **party**. The amount settles their open bills oldest first.',
+        'To choose which bills it settles, tick **Choose bills myself** and enter an amount against each bill.',
+        'If the customer withheld TDS, enter it in **TDS**. The bill is settled in full and the TDS is booked separately.',
+        'Save & post.',
+      ] },
+      { list: [
+        'Anything paid beyond the open bills stays on the party as an **advance**, and is used against their next bill.',
+        'For capital, loans or refunds, pick a **ledger** instead of a party.',
+      ] },
+      { tip: 'Bank lines you import can create these for you. See [Import and match your bank statement](help:banking).' },
+    ],
+  },
+  {
+    id: 'expenses',
+    title: 'Record an expense',
+    category: 'Money and banking',
+    summary: 'Rent, travel, freight, repairs and other costs, with or without GST.',
+    routes: ['/docs/EXPENSE'],
+    body: [
+      { steps: [
+        'Sidebar › Money › **Expenses** › New.',
+        'Pick the expense ledger head, the vendor (if any) and the amount.',
+        'Choose the GST type: **GST bill**, **RCM** (you pay the GST) or **No GST**. Turn **ITC** off if you cannot claim it.',
+        'Choose how it was paid: from **bank**, **cash**, by the **owner**, or **Unpaid** (you pay it later with a Payment).',
+        'Save & post.',
+      ] },
+      { tip: 'For stock items or a vendor bill with many lines, use a [Purchase Bill](help:purchase-bill) instead.' },
+    ],
+  },
+  {
+    id: 'contra-journal',
+    title: 'Bank transfers and journal entries',
+    category: 'Money and banking',
+    summary: 'Move money between bank and cash, or correct ledgers with a journal.',
+    routes: ['/docs/CONTRA', '/docs/JOURNAL'],
+    body: [
+      { list: [
+        '**Contra:** cash withdrawn from the bank, cash deposited, or a transfer between two bank accounts. Sidebar › Money › **Contra**.',
+        '**Journal:** any other adjustment between ledgers, for example a year-end provision or correcting a wrong head. Debits must equal credits before it posts.',
+      ] },
+      { warn: 'Use a journal only when no other voucher fits. Receipts, payments and bills keep party balances and bill settlement right; a journal does not.' },
+    ],
+  },
+  {
+    id: 'banking',
+    title: 'Import and match your bank statement',
+    category: 'Money and banking',
+    summary: 'Bring in the Kotak statement, post each line, and reconcile.',
+    routes: ['/banking'],
+    body: [
+      { steps: [
+        'Download the statement from Kotak net banking as CSV or Excel.',
+        'Open [Banking](/banking) › **Import statement**, pick the bank account and the file.',
+        'Go to **To do**. Each line shows what the app thinks it is.',
+        'For each line: **Post** it (creates the receipt, payment or expense), **Link** it to an entry you already made, or **Ignore** it.',
+        'Tick **Remember** when posting to make a rule, so the same kind of line (for example the monthly rent) is matched automatically next time.',
+        'Click **Post all sure matches** to post every line the app is confident about in one go.',
+      ] },
+      { list: [
+        '**All lines:** every imported line and what happened to it.',
+        '**Rules:** the rules you saved; edit or delete them here.',
+        '**Reconciliation:** your book balance against the bank balance, and what explains the difference.',
+      ] },
+      { tip: 'Importing the same statement twice is safe: lines already imported are skipped.' },
+    ],
+  },
+  {
+    id: 'cash-bank-book',
+    title: 'Cash book and bank book',
+    category: 'Money and banking',
+    summary: 'Every entry in one bank, cash or other ledger, with a running balance.',
+    routes: ['/books'],
+    body: [
+      { steps: [
+        'Open [Cash and bank book](/books) and pick the ledger (any bank, cash, or any other ledger).',
+        'Set the dates. Each line shows the voucher, party and running balance.',
+        'Click an entry to open it. **Print** for a PDF.',
+      ] },
+    ],
+  },
+  {
+    id: 'gst-returns',
+    title: 'GSTR-1 and GSTR-3B',
+    category: 'Money and banking',
+    summary: 'Figures for your monthly returns, table by table.',
+    routes: ['/gst-returns'],
+    body: [
+      { steps: [
+        'Clear the checks first (top bar). Hard issues mean the return figures may be wrong.',
+        'Open [GST Returns](/gst-returns) and pick the month.',
+        '**GSTR-1:** each table (B2B, B2C, credit notes, HSN summary and so on) is shown with a **CSV** download for that table. Enter or upload them on the GST portal.',
+        '**GSTR-3B:** outward tax, ITC, and the set-off of ITC against tax payable. Reverse-charge tax is shown separately because it must be paid in cash.',
+      ] },
+      { tip: 'Match your purchase ITC with [GSTR-2B](help:gstr-2b) before filing 3B.' },
+    ],
+  },
+  {
+    id: 'saved-pdfs',
+    title: 'Saved PDFs and the archive folder',
+    category: 'Reports and printing',
+    summary: 'Every posted document is saved as a PDF automatically.',
+    routes: ['/files'],
+    body: [
+      { list: [
+        'The desktop app saves a PDF when you post a document (Settings › **Save PDF automatically when posting**).',
+        'PDFs go to your archive folder on Z:. If Z: is not connected they go to Documents\\SureSupplyBooks\\Archive.',
+        '[Generated files](/files) lists them all, with **Open**, **View / print** and **Show in folder**.',
+        'Each posted document also has a **Saved PDFs** box.',
+      ] },
+      { tip: 'Party statements (from the party ledger) and the stock ledger can also be printed or saved as PDF.' },
+    ],
+  },
+
   // ───────────── Everyday work ─────────────
   {
     id: 'draft-post-cancel',
@@ -560,12 +685,14 @@ export const ARTICLES: Article[] = [
       { steps: [
         'Open the dashboard. Fix anything red.',
         'Enter what happened today: GRNs when goods arrive, bills when they come, challans and invoices when goods go out.',
+        'Every few days: import the bank statement and clear the **To do** list in [Banking](/banking).',
       ] },
       { h: 'Every month' },
       { steps: [
         'Clear the checks: post drafts, bill pending challans and GRNs.',
-        'Look at Reports › Profit & Loss for the month.',
-        'Give your CA the sales and purchase registers (Export to Excel) for GST.',
+        'Check **Reconciliation** in Banking: book balance should match the bank.',
+        'Match [GSTR-2B](help:gstr-2b), then take GSTR-1 and GSTR-3B figures from [GST Returns](/gst-returns).',
+        'Look at Reports › Profit & Loss and Balance Sheet for the month.',
         'After filing, set **Books locked up to** in Settings.',
       ] },
     ],
@@ -617,13 +744,10 @@ export const ARTICLES: Article[] = [
     id: 'coming-soon',
     title: 'What is coming next',
     category: 'Coming soon',
-    summary: 'Banking, receipts and payments, expenses, GST returns and more reports.',
+    summary: 'What is still being built.',
     body: [
       { p: 'These are being built now. This manual gets a full article for each as it arrives.' },
       { list: [
-        '**Banking:** import Kotak statements, auto-match receipts and payments to invoices and bills, reconciliation.',
-        '**Receipts, payments and expenses:** part payments, TDS, petty cash (Bharatbhai), expense vouchers with bill photos.',
-        '**GST:** GSTR-1 and GSTR-3B data, ITC register.',
         '**More reports:** item margin.',
       ] },
     ],
