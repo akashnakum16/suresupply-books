@@ -902,7 +902,11 @@ function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>)
     if (!isCashOrBank(db, doc.bank_account_id)) throw new UserError('Pick the bank or cash account');
   }
   if (t === 'EXPENSE') {
-    if (doc.bank_account_id && !isCashOrBank(db, doc.bank_account_id)) throw new UserError('"Paid from" must be a bank or cash account');
+    if (doc.bank_account_id) {
+      // Paid from bank / cash, or by someone the company now owes (owner's account, petty cash holder).
+      const a = db.prepare('SELECT kind FROM accounts WHERE id = ?').get(doc.bank_account_id) as { kind: string } | undefined;
+      if (!a || !['asset', 'liability', 'equity'].includes(a.kind)) throw new UserError('"Paid from" must be a bank, cash or balance-sheet account');
+    }
     if (!doc.bank_account_id && !doc.party_id) throw new UserError('Pick who it was paid to, or the bank / cash it was paid from');
   }
   for (const l of doc.lines) {
