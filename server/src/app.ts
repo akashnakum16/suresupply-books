@@ -25,6 +25,7 @@ import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
+import { registerPhase4 } from './routes/phase4.js';
 
 export interface AppOptions {
   db: DB;
@@ -99,6 +100,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     opts.system?.log.write('error', 'api', `${_req.method} ${_req.url}: ${e.message}`, err);
     return reply.status(500).send({ error: e.message });
   });
+
+  // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
+  await registerPhase4(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({

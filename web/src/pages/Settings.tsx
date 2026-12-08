@@ -6,11 +6,12 @@ import { Alert, Button, Card, Field, Input, PageHeader, Select, Table } from '..
 import { toast } from '../components/Feedback';
 import { saveStore, useUnsavedChanges } from '../safety/unsaved';
 import DataSafety from './DataSafety';
+import { PhoneAccessCard } from '../components/PhoneAccess';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Company',
-    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)']],
+    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)']],
   },
   {
     title: 'Bank details (printed on invoices)',
@@ -53,7 +54,7 @@ export default function SettingsPage() {
     loaded.current = s.data;
   }, [s.data]);
   // Only the fields shown on this page count as unsaved changes (Data & backups saves its own).
-  const shown = GROUPS.flatMap((g) => g.fields.map(([k]) => k));
+  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'logo_data', 'stamp_data', 'signature_data', 'default_terms', 'invoice_declaration'];
   const dirty = !!s.data && shown.some((k) => (form[k] ?? '') !== (s.data[k] ?? ''));
   useUnsavedChanges({ label: 'Settings', dirty, onSave: () => save() });
   useEffect(() => {
@@ -129,6 +130,7 @@ export default function SettingsPage() {
             </div>
           </Card>
         ))}
+        <PhoneAccessCard />
       </div>
       <Card title="Branding on printed documents">
         <p className="mb-3 text-[13px] text-slate-600">Shown on every invoice, challan, PO and note. PNG or JPG; large images are shrunk automatically. Stamp and signature print only on posted documents.</p>

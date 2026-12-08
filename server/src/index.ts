@@ -7,6 +7,7 @@ import { buildApp } from './app.js';
 import { applyPendingRestore, backup, closeDb, integrity } from './system/backup.js';
 import { createLog, type BooksLog } from './system/logs.js';
 import type { SystemContext } from './system/routes.js';
+import { lanEnabled, runtime } from './lan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -65,13 +66,16 @@ export async function start(opts: StartOptions = {}) {
   const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
   const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system });
   const port = opts.port ?? Number(process.env.PORT ?? 4180);
-  const host = opts.host ?? process.env.HOST ?? '127.0.0.1';
+  // Phone access (Settings) makes the server reachable on the office network; otherwise only this computer can connect.
+  const host = opts.host ?? process.env.HOST ?? (lanEnabled(db) ? '0.0.0.0' : '127.0.0.1');
   try {
     await app.listen({ port, host });
   } catch (e) {
     closeDb(db);
     throw e;
   }
+  runtime.host = host;
+  runtime.port = (app.server.address() as { port: number }).port;
   log.write('info', 'app', `Started v${system.version} on ${host}:${(app.server.address() as { port: number }).port}, data in ${dataDir}`);
 
   let stopped: Promise<void> | null = null;

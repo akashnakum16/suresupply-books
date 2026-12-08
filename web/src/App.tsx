@@ -1,7 +1,7 @@
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, Upload, ChevronRight } from 'lucide-react';
+import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, Upload, ChevronRight, Menu, X } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
 import DocumentForm from './pages/DocumentForm';
@@ -16,6 +16,9 @@ import ImportPage from './pages/Import';
 import Returnables from './pages/Returnables';
 import { useMeta, useSettings } from './hooks';
 import { cx, Modal, Empty, PageHeader } from './components/ui';
+import Gstr2bPage from './pages/Gstr2b';
+import EwayBillsPage from './pages/EwayBills';
+import ReorderPage from './pages/Reorder';
 import { api, fmtDate } from './api';
 import { HelpProvider, useHelp } from './help/HelpProvider';
 import HelpCenter from './help/HelpCenter';
@@ -36,6 +39,9 @@ const PAGES: [string, ReactNode][] = [
   ['/import', <ImportPage />],
   ['/help', <HelpCenter />],
   ['/help/:id', <HelpCenter />],
+  ['/gst/2b', <Gstr2bPage />],
+  ['/eway', <EwayBillsPage />],
+  ['/reorder', <ReorderPage />],
 ];
 const ROUTED = new Set(PAGES.map(([p]) => p));
 
@@ -220,7 +226,7 @@ function HelpButton() {
 }
 
 /** Left menu, as in the mockup: one row per module; the open module lists its screens. */
-function Sidebar({ onShortcuts, fyLabel }: { onShortcuts: () => void; fyLabel: string }) {
+function Sidebar({ onShortcuts, fyLabel, drawer }: { onShortcuts: () => void; fyLabel: string; drawer?: boolean }) {
   const settings = useSettings();
   const { pathname } = useLocation();
   const canOpen = useCanOpen();
@@ -228,7 +234,7 @@ function Sidebar({ onShortcuts, fyLabel }: { onShortcuts: () => void; fyLabel: s
   const current = locate(pathname, canOpen).module;
   const modules = MODULES.map((m) => ({ ...m, pages: m.pages.filter((p) => canOpen(p.to)) })).filter((m) => m.pages.length);
   return (
-    <aside className="flex w-[232px] shrink-0 flex-col overflow-y-auto bg-[#0F172A] px-3 py-[18px] text-slate-300" aria-label="Main menu" data-tour="nav">
+    <aside className={cx('w-[232px] shrink-0 flex-col overflow-y-auto bg-[#0F172A] px-3 py-[18px] text-slate-300 md:flex', drawer ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden')} aria-label="Main menu" data-tour="nav">
       <div className="flex items-center gap-2.5 px-2 pb-[18px] pt-1">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">SB</div>
         <div className="flex min-w-0 flex-col">
@@ -301,6 +307,10 @@ function Shell() {
   useEffect(() => {
     mainRef.current?.scrollTo(0, 0);
   }, [pathname]);
+  // Phones and narrow windows: the menu becomes a slide-in drawer.
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => setDrawer(false), [pathname]);
+  const lanMe = useQuery({ queryKey: ['lan-me'], queryFn: () => api.get<{ remote: boolean; read_only: boolean }>('/api/lan/me'), staleTime: Infinity });
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -332,9 +342,13 @@ function Shell() {
 
   return (
     <div className="flex h-full">
-      <Sidebar onShortcuts={() => setHelpOpen(true)} fyLabel={fyLabel} />
+      {drawer && <div className="fixed inset-0 z-30 bg-slate-900/40 md:hidden" onClick={() => setDrawer(false)} />}
+      <Sidebar onShortcuts={() => setHelpOpen(true)} fyLabel={fyLabel} drawer={drawer} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-7 py-3.5">
+        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-3 py-3.5 md:px-7">
+          <button className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden" onClick={() => setDrawer(!drawer)} aria-label="Menu">
+            {drawer ? <X size={20} /> : <Menu size={20} />}
+          </button>
           <QuickSearch />
           <div className="ml-auto flex items-center gap-2.5">
             {fyLabel && (
@@ -347,8 +361,11 @@ function Shell() {
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>
         </header>
+        {lanMe.data?.read_only && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">View only on this device. Changes can be allowed in Settings on the office computer.</div>
+        )}
         <main ref={mainRef} className="flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-[1320px] px-7 pb-10 pt-6">
+          <div className="mx-auto w-full max-w-[1320px] px-3 pb-10 pt-4 md:px-7 md:pt-6">
             <Routes>
               {PAGES.map(([path, el]) => <Route key={path} path={path} element={el} />)}
               <Route path="/docs/:type" element={<DocumentList />} />
