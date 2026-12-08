@@ -1,30 +1,64 @@
 import type { DB } from '../db/index.js';
 import { locationId } from '../db/index.js';
 
-const INWARD_TYPES = `('GRN','PURCHASE_BILL','STOCK_ADJUSTMENT')`;
 
-/** Weighted average purchase cost per unit (paise) for each item, up to a date. */
+/**
+ * Weighted average purchase cost per unit (paise) for each item, up to a date.
+ * The vendor's bill is the cost (net of discount, plus GST that can't be claimed).
+ * Goods received but not yet billed are valued at their GRN (PO) rate, and inward
+ * stock adjustments at the rate entered. Freight and debit notes are not loaded into item cost.
+ */
 export function avgCosts(db: DB, upto?: string): Map<number, number> {
+  const d = upto ? 'AND d.doc_date <= @upto' : '';
   const rows = db
     .prepare(
-      `SELECT s.item_id, SUM(s.qty * s.rate) AS v, SUM(s.qty) AS q
-         FROM stock_entries s JOIN documents d ON d.id = s.document_id
-        WHERE s.qty > 0 AND s.rate > 0 AND s.is_reversal = 0 AND d.status = 'posted'
-          AND d.doc_type IN ${INWARD_TYPES} ${upto ? 'AND s.entry_date <= @upto' : ''}
-        GROUP BY s.item_id`,
+      `WITH bills AS (
+         SELECT l.item_id,
+                SUM(l.qty) AS q,
+                SUM(l.taxable + CASE WHEN d.gst_mode = 'gst' AND d.itc_eligible != 1 THEN l.cgst + l.sgst + l.igst ELSE 0 END) AS v,
+                SUM(CASE WHEN l.skip_stock = 1 OR src.doc_type = 'GRN' THEN l.qty ELSE 0 END) AS covered
+           FROM document_lines l JOIN documents d ON d.id = l.document_id
+           LEFT JOIN document_lines sl ON sl.id = l.against_line_id LEFT JOIN documents src ON src.id = sl.document_id
+          WHERE d.doc_type = 'PURCHASE_BILL' AND d.status = 'posted' AND l.item_id IS NOT NULL AND l.qty > 0 ${d}
+          GROUP BY l.item_id),
+       grn AS (
+         SELECT s.item_id, SUM(s.qty) AS q, SUM(s.qty * s.rate) AS v
+           FROM stock_entries s JOIN documents d ON d.id = s.document_id
+          WHERE d.doc_type = 'GRN' AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
+          GROUP BY s.item_id),
+       adj AS (
+         SELECT s.item_id, SUM(s.qty) AS q, SUM(s.qty * s.rate) AS v
+           FROM stock_entries s JOIN documents d ON d.id = s.document_id
+          WHERE d.doc_type = 'STOCK_ADJUSTMENT' AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
+          GROUP BY s.item_id)
+       SELECT i.id AS item_id,
+              b.q AS bq, b.v AS bv, b.covered AS bc, g.q AS gq, g.v AS gv, a.q AS aq, a.v AS av
+         FROM items i LEFT JOIN bills b ON b.item_id = i.id LEFT JOIN grn g ON g.item_id = i.id LEFT JOIN adj a ON a.item_id = i.id
+        WHERE b.q IS NOT NULL OR g.q IS NOT NULL OR a.q IS NOT NULL`,
     )
-    .all(upto ? { upto } : {}) as { item_id: number; v: number; q: number }[];
+    .all(upto ? { upto } : {}) as { item_id: number; bq: number | null; bv: number | null; bc: number | null; gq: number | null; gv: number | null; aq: number | null; av: number | null }[];
   const m = new Map<number, number>();
-  for (const r of rows) if (r.q > 0) m.set(r.item_id, Math.round(r.v / r.q));
-  // Items bought only via purchase bills linked to GRNs carry their rate on the GRN; fall back to latest bill / PO rate.
+  for (const r of rows) {
+    let q = (r.bq ?? 0) + (r.aq ?? 0);
+    let v = (r.bv ?? 0) + (r.av ?? 0);
+    const unbilled = Math.max(0, (r.gq ?? 0) - (r.bc ?? 0));
+    if (unbilled > 0 && r.gq) {
+      q += unbilled;
+      v += unbilled * ((r.gv ?? 0) / r.gq);
+    }
+    if (q > 0 && v > 0) m.set(r.item_id, Math.round(v / q));
+  }
+  // Nothing billed or received yet: fall back to the latest PO rate.
   const fallback = db
     .prepare(
       `SELECT l.item_id, l.rate FROM document_lines l JOIN documents d ON d.id = l.document_id
-        WHERE d.doc_type IN ('PURCHASE_BILL','PURCHASE_ORDER') AND d.status != 'cancelled' AND l.rate > 0
+        WHERE d.doc_type = 'PURCHASE_ORDER' AND d.status != 'cancelled' AND l.rate > 0
         ORDER BY d.doc_date`,
     )
     .all() as { item_id: number; rate: number }[];
-  for (const f of fallback) if (f.item_id && !m.has(f.item_id)) m.set(f.item_id, f.rate);
+  const po = new Map<number, number>();
+  for (const f of fallback) if (f.item_id) po.set(f.item_id, f.rate);
+  for (const [k, v] of po) if (!m.has(k)) m.set(k, v);
   return m;
 }
 
@@ -74,7 +108,8 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
       at_vendor: Math.round(r.at_vendor * 1000) / 1000,
       on_order: onOrder.get(r.item_id) ?? 0,
       avg_cost: avg,
-      value: Math.round(Math.max(inHand, 0) * avg),
+      // Returnable goods lying with a vendor are still our stock.
+      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0)) * avg),
       status,
     };
   });

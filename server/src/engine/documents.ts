@@ -29,6 +29,8 @@ export interface LineIn {
 }
 
 export interface DocIn {
+  /** Paise. Purchase bills and vendor debit notes only: the vendor's round-off. */
+  round_off?: number;
   doc_type: DocType;
   doc_no?: string | null;
   doc_date: string;
@@ -196,8 +198,15 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     });
     const freight = Math.round(input.freight ?? 0);
     const totals = info.priced
-      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', mode)
+      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', mode, inter)
       : { taxable: computed.reduce((a, l) => a + l.taxable, 0), cgst: 0, sgst: 0, igst: 0, total: computed.reduce((a, l) => a + l.total, 0), round_off: 0 };
+    // Vendor bills and debit notes: enter the vendor's own round-off so the payable matches their document.
+    if ((input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'VENDOR_DEBIT_NOTE') && input.round_off) {
+      const ro = Math.round(Number(input.round_off));
+      if (Math.abs(ro) > 500) throw new UserError('Round-off on a vendor document must be within ±₹5');
+      totals.total += ro;
+      totals.round_off = ro;
+    }
 
     const fields = {
       doc_type: input.doc_type,
@@ -598,15 +607,17 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
     const srcType = lineAgainstType(db, l.against_line_id);
     const base = { line_id: l.id, item_id: it.id, lot_no: l.lot_no || null, party_id: doc.party_id };
     const push = (location_id: number, qty: number, rate = 0, lot = base.lot_no) => out.push({ ...base, location_id, qty, rate, lot_no: lot });
+    const nonItcTax = doc.doc_type === 'PURCHASE_BILL' && doc.gst_mode === 'gst' && doc.itc_eligible !== 1 ? l.cgst + l.sgst + l.igst : 0;
+    const netRate = l.qty ? Math.round(((l.taxable + nonItcTax) / l.qty) * 100) / 100 : l.rate;
     switch (doc.doc_type) {
       case 'GRN': {
         const lot = base.lot_no || nextLot(db, partyCode, it.code);
-        push(main, l.qty, l.rate, lot);
+        push(main, l.qty, l.taxable ? netRate : l.rate, lot);
         break;
       }
       case 'PURCHASE_BILL':
         if (l.skip_stock || srcType === 'GRN' || doc.affects_stock === 0) break;
-        push(main, l.qty, l.rate, base.lot_no || nextLot(db, partyCode, it.code));
+        push(main, l.qty, netRate, base.lot_no || nextLot(db, partyCode, it.code));
         break;
       case 'DELIVERY_CHALLAN':
         push(main, -l.qty);
@@ -711,7 +722,11 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
           { account_id: rcm.igst, debit: 0, credit: doc.igst },
         );
       }
-      if (doc.freight) out.push({ account_id: acc('PURCHASES'), debit: doc.freight, credit: 0, narration: 'Freight on purchase' });
+      if (doc.freight) {
+        // GST on freight follows the same ITC rule as the lines.
+        const freightTax = !itc && doc.gst_mode === 'gst' ? doc.cgst + doc.sgst + doc.igst - doc.lines.reduce((a, l) => a + l.cgst + l.sgst + l.igst, 0) : 0;
+        out.push({ account_id: acc('PURCHASES'), debit: doc.freight + freightTax, credit: 0, narration: 'Freight on purchase' });
+      }
       if (doc.round_off) out.push({ account_id: acc('ROUND_OFF'), debit: doc.round_off > 0 ? doc.round_off : 0, credit: doc.round_off < 0 ? -doc.round_off : 0 });
       break;
     }
@@ -726,7 +741,10 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
         const t = tax('INPUT');
         out.push({ account_id: t.cgst, debit: 0, credit: doc.cgst }, { account_id: t.sgst, debit: 0, credit: doc.sgst }, { account_id: t.igst, debit: 0, credit: doc.igst });
       }
-      if (doc.freight) out.push({ account_id: acc('PURCHASE_RETURNS'), debit: 0, credit: doc.freight });
+      if (doc.freight) {
+        const freightTax = !itc ? doc.cgst + doc.sgst + doc.igst - doc.lines.reduce((a, l) => a + l.cgst + l.sgst + l.igst, 0) : 0;
+        out.push({ account_id: acc('PURCHASE_RETURNS'), debit: 0, credit: doc.freight + freightTax });
+      }
       if (doc.round_off) out.push({ account_id: acc('ROUND_OFF'), debit: doc.round_off < 0 ? -doc.round_off : 0, credit: doc.round_off > 0 ? doc.round_off : 0 });
       break;
     }

@@ -40,7 +40,18 @@ export interface DocTotals extends LineTotals {
   round_off: number;
 }
 
-export function computeTotals(lines: LineTotals[], freight: number, roundToRupee: boolean, mode: GstMode): DocTotals {
+/**
+ * Document totals. Freight charged on the same document is part of the value of supply (CGST Act s.15),
+ * so it is taxable at the rate of the principal supply (the line with the largest taxable value).
+ * doc.taxable therefore includes freight.
+ */
+export function computeTotals(
+  lines: (LineTotals & { gst_rate?: number })[],
+  freight: number,
+  roundToRupee: boolean,
+  mode: GstMode,
+  interstate = false,
+): DocTotals {
   const sum = lines.reduce(
     (a, l) => ({
       taxable: a.taxable + l.taxable,
@@ -51,10 +62,18 @@ export function computeTotals(lines: LineTotals[], freight: number, roundToRupee
     }),
     { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 },
   );
-  const pre = sum.total + freight;
+  if (freight) {
+    const principal = [...lines].sort((a, b) => b.taxable - a.taxable)[0];
+    const f = computeLine({ qty: 1, rate: freight, gst_rate: principal?.gst_rate ?? 0 }, interstate, mode);
+    sum.taxable += f.taxable;
+    sum.cgst += f.cgst;
+    sum.sgst += f.sgst;
+    sum.igst += f.igst;
+    sum.total += f.total;
+  }
+  const pre = sum.total;
   const total = roundToRupee ? Math.round(pre / 100) * 100 : pre;
-  return { ...sum, taxable: sum.taxable, round_off: total - pre, total };
-  void mode;
+  return { ...sum, round_off: total - pre, total };
 }
 
 export function isInterstate(companyStateCode: string, placeOfSupply: string | null | undefined): boolean {

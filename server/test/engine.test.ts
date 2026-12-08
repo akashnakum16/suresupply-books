@@ -180,6 +180,62 @@ describe('returnable material', () => {
   });
 });
 
+describe('accounting audit fixes', () => {
+  const bal = () => {
+    const t = tb();
+    expect(t.debit).toBe(t.credit);
+  };
+
+  it('taxes freight at the principal line rate on invoices and bills', () => {
+    const inv = saveDocument(db, { doc_type: 'SALES_INVOICE', doc_date: '2026-06-10', party_id: customerOut, freight: 100000, lines: [{ item_id: service, qty: 1, rate: 1000000 }] });
+    const d = getDocument(db, inv)!;
+    expect(d.taxable).toBe(1100000);
+    expect(d.igst).toBe(198000);
+    expect(d.total).toBe(1298000);
+    postDocument(db, inv);
+    bal();
+    // Non-ITC bill: GST on freight goes into cost and the entry still balances.
+    const b = saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: '2026-06-11', party_id: vendor, party_ref: 'F1', itc_eligible: false, freight: 50000, lines: [{ item_id: service, qty: 1, rate: 100000 }] });
+    postDocument(db, b);
+    expect(getDocument(db, b)!.total).toBe(177000);
+    bal();
+  });
+
+  it('values stock at the bill rate, net of discount, and counts goods at a vendor', () => {
+    const po = saveDocument(db, { doc_type: 'PURCHASE_ORDER', doc_date: '2026-05-01', party_id: vendor, lines: [{ item_id: steel, qty: 10, rate: 100000 }] });
+    postDocument(db, po);
+    const grn = convertDocument(db, po, 'GRN', '2026-05-02');
+    postDocument(db, grn);
+    // Unbilled: valued at the PO rate.
+    expect(stockSummary(db).find((x) => x.item_id === steel)!.avg_cost).toBe(100000);
+    const bill = convertDocument(db, grn, 'PURCHASE_BILL', '2026-05-03');
+    const b = getDocument(db, bill)!;
+    saveDocument(db, { ...(b as never), doc_type: 'PURCHASE_BILL', party_ref: 'D1', lines: b.lines.map((l) => ({ ...l, rate: 120000, discount_pct: 10 })) }, bill);
+    postDocument(db, bill);
+    let s = stockSummary(db).find((x) => x.item_id === steel)!;
+    expect(s.avg_cost).toBe(108000); // 1,200 less 10%
+    expect(s.value).toBe(1080000);
+    const out = saveDocument(db, { doc_type: 'MATERIAL_OUT', doc_date: '2026-05-04', party_id: vendor, reason: 'Job-work Transfer', return_expected: true, lines: [{ item_id: steel, qty: 4, rate: 0 }] });
+    postDocument(db, out);
+    s = stockSummary(db).find((x) => x.item_id === steel)!;
+    expect([s.in_hand, s.at_vendor, s.value]).toEqual([6, 4, 1080000]);
+  });
+
+  it('nets credit notes in FY sales and accepts a vendor round-off', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const inv = saveDocument(db, { doc_type: 'SALES_INVOICE', doc_date: today, party_id: customerIn, lines: [{ item_id: service, qty: 1, rate: 1000000 }] });
+    postDocument(db, inv);
+    const cn = saveDocument(db, { doc_type: 'CREDIT_NOTE', doc_date: today, party_id: customerIn, lines: [{ item_id: service, qty: 1, rate: 200000 }] });
+    postDocument(db, cn);
+    expect(dashboard(db, today).fy.sales).toBe(800000);
+    const b = saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: today, party_id: vendor, party_ref: 'R1', round_off: 18, lines: [{ item_id: service, qty: 1, rate: 99999 }] });
+    postDocument(db, b);
+    expect(getDocument(db, b)!.total).toBe(117999 + 18);
+    bal();
+    expect(() => saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: today, party_id: vendor, party_ref: 'R2', round_off: 900, lines: [{ item_id: service, qty: 1, rate: 100 }] })).toThrow(/±₹5/);
+  });
+});
+
 describe('API', () => {
   it('serves documents and prints an invoice', async () => {
     const app = await buildApp({ db });
