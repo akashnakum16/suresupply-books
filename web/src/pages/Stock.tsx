@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, inr, qty, fmtDate } from '../api';
-import { Input, Modal, PageHeader, Pill, Table, Tabs, cx } from '../components/ui';
+import { Button, Input, Modal, PageHeader, Pill, Table, Tabs, cx } from '../components/ui';
 
 interface Summary {
   item_id: number;
@@ -105,6 +105,8 @@ function ItemLedger({ itemId }: { itemId: number }) {
     queryFn: () => api.get<{ rows: { id: number; entry_date: string; doc_type: string; doc_no: string; document_id: number; party_name: string; location: string; lot_no: string; qty: number; balance_main: number; balance_vendor: number; is_reversal: number }[] }>(`/api/stock/ledger/${itemId}`),
   });
   return (
+    <div className="space-y-2">
+      <div className="flex justify-end"><Button size="sm" onClick={() => window.open(`/api/stock/ledger/${itemId}/print`, '_blank')}>Print / PDF stock ledger</Button></div>
     <Table className="max-h-[60vh]">
       <thead><tr><th>Date</th><th>Document</th><th>Party</th><th>Where</th><th>Lot</th><th className="!text-right">Qty</th><th className="!text-right">In hand</th><th className="!text-right">At vendor / others</th></tr></thead>
       <tbody>
@@ -122,6 +124,7 @@ function ItemLedger({ itemId }: { itemId: number }) {
         ))}
       </tbody>
     </Table>
+    </div>
   );
 }
 

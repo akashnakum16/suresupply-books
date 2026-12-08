@@ -5,6 +5,7 @@ import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft }
 import { api, inr, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { DocFiles } from '../money/Files';
 import { Combo } from '../components/Combo';
 import { toast } from '../components/Feedback';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
@@ -668,6 +669,23 @@ export default function DocumentForm() {
           </Table>
         </Card>
       )}
+      {doc.settledBy && doc.settledBy.length > 0 && (
+        <Card title="Payments against this document">
+          <Table>
+            <tbody>
+              {doc.settledBy.map((d) => (
+                <tr key={d.from_doc_id}>
+                  <td>{meta.data!.docTypes[d.doc_type]?.label}</td>
+                  <td><Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.from_doc_id}`}>{d.doc_no}</Link></td>
+                  <td>{fmtDate(d.doc_date)}</td>
+                  <td className="num">{inr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {id && doc.status && doc.status !== 'draft' && <DocFiles documentId={Number(id)} />}
 
       {editable && (
         <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">

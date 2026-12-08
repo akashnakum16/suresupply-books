@@ -8,6 +8,7 @@ import { applyPendingRestore, backup, closeDb, integrity } from './system/backup
 import { createLog, type BooksLog } from './system/logs.js';
 import type { SystemContext } from './system/routes.js';
 import { lanEnabled, runtime } from './lan.js';
+export { bookEvents } from './engine/events.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

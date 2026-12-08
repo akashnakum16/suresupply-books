@@ -12,6 +12,7 @@ import { saveDocument, postDocument, type DocIn, type LineIn } from '../engine/d
 import type { DocType } from '../engine/doctypes.js';
 import { stockSummary } from '../engine/stock.js';
 import { STATES } from '../engine/tax.js';
+import { importMoney } from './v16money.js';
 
 type Row = Record<string, unknown>;
 
@@ -22,7 +23,7 @@ export interface ImportReport {
   stockDiffs: { code: string; name: string; excel: number; app: number }[];
 }
 
-function cellValue(v: ExcelJS.CellValue): unknown {
+export function cellValue(v: ExcelJS.CellValue): unknown {
   if (v === null || v === undefined) return null;
   if (v instanceof Date) return v;
   if (typeof v === 'object') {
@@ -36,13 +37,13 @@ function cellValue(v: ExcelJS.CellValue): unknown {
   return v;
 }
 
-const str = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
-const num = (v: unknown) => {
+export const str = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+export const num = (v: unknown) => {
   if (typeof v === 'number') return v;
   const n = Number(String(v ?? '').replace(/[₹,\s]/g, ''));
   return Number.isFinite(n) ? n : 0;
 };
-const iso = (v: unknown): string | null => {
+export const iso = (v: unknown): string | null => {
   if (v instanceof Date) {
     // Excel dates come through as UTC midnight.
     return v.toISOString().slice(0, 10);
@@ -53,14 +54,14 @@ const iso = (v: unknown): string | null => {
   const s = str(v);
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
 };
-const gstPct = (v: unknown) => {
+export const gstPct = (v: unknown) => {
   const n = num(v);
   return n > 0 && n < 1 ? Math.round(n * 10000) / 100 : n;
 };
-const paise = (rupees: unknown) => Math.round(num(rupees) * 10000) / 100;
-const key = (...parts: unknown[]) => parts.map((p) => str(p).toUpperCase()).join('§');
+export const paise = (rupees: unknown) => Math.round(num(rupees) * 10000) / 100;
+export const key = (...parts: unknown[]) => parts.map((p) => str(p).toUpperCase()).join('§');
 
-function readSheet(wb: ExcelJS.Workbook, name: string, firstHeader: string, presence?: string, maxScan = 6): Row[] {
+export function readSheet(wb: ExcelJS.Workbook, name: string, firstHeader: string, presence?: string, maxScan = 6): Row[] {
   const ws = wb.getWorksheet(name);
   if (!ws) return [];
   let headerRow = 0;
@@ -652,13 +653,16 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
       saved.sort((a, b) => a.date.localeCompare(b.date) || priority[a.type] - priority[b.type] || a.id - b.id);
       for (const s of saved) {
         try {
-          const res = postDocument(db, s.id, { allowNegative: true });
+          const res = postDocument(db, s.id, { allowNegative: true, silent: true });
           for (const w of res.warnings) issue(`${s.no}: ${w}`);
         } catch (e) {
           issue(`${s.type} ${s.no} saved as draft, not posted: ${(e as Error).message}`);
         }
       }
     }
+
+    // ---------------------------------------------------------------- money (bank, receipts, payments, expenses)
+    if (opts.post !== false) importMoney(db, wb, report, { issue, count });
 
     // ---------------------------------------------------------------- tie-out checks
     const sumApp = (type: string, col: string) =>

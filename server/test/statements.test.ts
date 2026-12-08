@@ -24,6 +24,9 @@ beforeEach(() => {
 
 const acc = (tag: string) => systemAccount(db, tag);
 function account(name: string, kind: string, l1: string, l2: string | null = null) {
+  // Reuse a ledger that already exists (phase 2 seeds TDS, loans and other system ledgers).
+  const found = db.prepare('SELECT id FROM accounts WHERE name = ?').get(name) as { id: number } | undefined;
+  if (found) return found.id;
   return Number(db.prepare('INSERT INTO accounts(name,kind,l1,l2) VALUES (?,?,?,?)').run(name, kind, l1, l2).lastInsertRowid);
 }
 
@@ -246,7 +249,7 @@ describe('ageing', () => {
     const old = invoice('2026-04-15', customer, 1, R(10000));
     const recent = invoice('2026-06-20', customer, 1, R(5000));
     const rcpt = receipt('2026-07-01', customer, R(5900));
-    db.exec('CREATE TABLE bill_allocations (id INTEGER PRIMARY KEY, from_doc_id INTEGER, to_doc_id INTEGER, amount INTEGER, created_at TEXT)');
+    db.exec('CREATE TABLE IF NOT EXISTS bill_allocations (id INTEGER PRIMARY KEY, from_doc_id INTEGER, to_doc_id INTEGER, amount INTEGER, created_at TEXT)');
     db.prepare('INSERT INTO bill_allocations(from_doc_id,to_doc_id,amount) VALUES (?,?,?)').run(rcpt, recent, R(5900));
     const p = ageing(db, 'receivable', '2026-08-01').parties[0];
     expect(p.bills.map((b) => b.document_id)).toEqual([old]);

@@ -26,6 +26,7 @@ import { importV16 } from './importer/v16.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
+import { registerMoneyRoutes } from './routes/money.js';
 
 export interface AppOptions {
   db: DB;
@@ -267,6 +268,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const q = req.query as { post?: string };
     return importV16(db, buf, { post: q.post !== '0' });
   });
+
+  registerMoneyRoutes(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

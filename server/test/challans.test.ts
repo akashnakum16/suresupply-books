@@ -210,7 +210,7 @@ describe('everyday purchases stay out of stock and COGS', () => {
     db.pragma('user_version = 1');
     expect(() => db.prepare("INSERT INTO items(code,name,type) VALUES ('X','X','non_stock')").run()).toThrow();
     migrate(db);
-    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    expect(db.pragma('user_version', { simple: true })).toBeGreaterThanOrEqual(2);
     db.prepare("INSERT INTO items(code,name,type) VALUES ('X','X','non_stock')").run();
     expect(benchStock().in_hand).toBe(50);
     expect(db.pragma('foreign_key_check')).toEqual([]);

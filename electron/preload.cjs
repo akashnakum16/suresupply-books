@@ -23,4 +23,8 @@ contextBridge.exposeInMainWorld('books', {
     ipcRenderer.on('books:update', h);
     return () => ipcRenderer.removeListener('books:update', h);
   },
+  archiveDoc: (id) => ipcRenderer.invoke('books:archive-doc', id),
+  openFile: (file) => ipcRenderer.invoke('books:open-file', file),
+  showFile: (file) => ipcRenderer.invoke('books:show-file', file),
+  pickArchiveRoot: () => ipcRenderer.invoke('books:pick-archive-root'),
 });

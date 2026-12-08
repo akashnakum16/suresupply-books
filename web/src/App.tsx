@@ -4,7 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, Upload, ChevronRight, Menu, X } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
-import DocumentForm from './pages/DocumentForm';
+import { DocFormRoute } from './money/VoucherForm';
+import Banking from './money/Banking';
+import Books from './money/Books';
+import GstReturns from './money/GstReturns';
+import FilesPage from './money/Files';
 import Parties from './pages/Parties';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
@@ -42,6 +46,10 @@ const PAGES: [string, ReactNode][] = [
   ['/gst/2b', <Gstr2bPage />],
   ['/eway', <EwayBillsPage />],
   ['/reorder', <ReorderPage />],
+  ['/banking', <Banking />],
+  ['/books', <Books />],
+  ['/gst-returns', <GstReturns />],
+  ['/files', <FilesPage />],
 ];
 const ROUTED = new Set(PAGES.map(([p]) => p));
 
@@ -369,8 +377,8 @@ function Shell() {
             <Routes>
               {PAGES.map(([path, el]) => <Route key={path} path={path} element={el} />)}
               <Route path="/docs/:type" element={<DocumentList />} />
-              <Route path="/docs/:type/new" element={<DocumentForm />} />
-              <Route path="/docs/:type/:id" element={<DocumentForm />} />
+              <Route path="/docs/:type/new" element={<DocFormRoute />} />
+              <Route path="/docs/:type/:id" element={<DocFormRoute />} />
               <Route path="*" element={<NotInThisBuild />} />
             </Routes>
           </div>
