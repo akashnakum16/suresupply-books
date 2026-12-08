@@ -5,12 +5,15 @@ import { api, type Item } from '../api';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
+import { ItemLedger } from './Stock';
+import { RowActions, deleteMaster } from '../components/RowActions';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 
 const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1 };
 
 export default function Items() {
   const qc = useQueryClient();
+  const [ledger, setLedger] = useState<Item | null>(null);
   const accounts = useAccounts();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
@@ -57,7 +60,7 @@ export default function Items() {
         </Select>
       </div>
       <Table>
-        <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Type</th><th>Purchase ledger</th><th className="!text-right">Reorder</th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Type</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
         <tbody>
           {rows.map((i) => (
             <tr key={i.id} className={i.active ? '' : 'opacity-50'}>
@@ -70,6 +73,13 @@ export default function Items() {
               <td><Pill tone={i.type === 'stock' ? 'info' : 'soft'}>{i.type === 'stock' ? 'Stock' : i.type === 'non_stock' ? 'Non-stock' : 'Service'}</Pill></td>
               <td className="text-slate-500">{i.purchase_account_id ? acctName.get(i.purchase_account_id) : i.type === 'non_stock' ? 'Miscellaneous Expenses' : 'Purchases - Goods'}</td>
               <td className="num">{i.reorder_level || ''}</td>
+              <td>
+                <RowActions
+                  onView={() => setLedger(i)}
+                  onEdit={() => setEdit(i)}
+                  onDelete={() => void deleteMaster('items', { id: i.id, name: `${i.code} ${i.name}` }, () => qc.invalidateQueries({ queryKey: ['items'] }))}
+                />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -110,6 +120,9 @@ export default function Items() {
           <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
           <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
+      </Modal>
+      <Modal open={!!ledger} onClose={() => setLedger(null)} title={`Stock ledger: ${ledger?.code ?? ''} ${ledger?.name ?? ''}`} wide>
+        {ledger && <ItemLedger itemId={ledger.id} />}
       </Modal>
     </div>
   );

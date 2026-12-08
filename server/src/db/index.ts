@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { migratePartyCodes } from '../engine/masters.js';
 
 export type DB = Database.Database;
 
@@ -44,6 +45,10 @@ export function migrate(db: DB) {
   if (version < 3) {
     migrateMoney(db);
     db.pragma('user_version = 3');
+  }
+  if (version < 4) {
+    migratePartyCodes(db);
+    db.pragma('user_version = 4');
   }
 }
 

@@ -23,6 +23,7 @@ import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, 
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
+import { deleteMaster, nextPartyCode, prepareParty, usage } from './engine/masters.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
@@ -36,7 +37,7 @@ export interface AppOptions {
   system?: SystemContext;
 }
 
-const PARTY_FIELDS = ['code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
+const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
 const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
@@ -46,7 +47,7 @@ function pick(body: Record<string, unknown>, fields: string[]) {
   return o;
 }
 
-function crud(app: FastifyInstance, db: DB, table: string, fields: string[], validate?: (o: Record<string, unknown>) => void) {
+function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accounts', fields: string[], validate?: (o: Record<string, unknown>, id?: number) => void) {
   app.get(`/api/${table}`, async (req) => {
     const q = (req.query as { q?: string; all?: string }).q;
     const all = (req.query as { all?: string }).all;
@@ -75,7 +76,7 @@ function crud(app: FastifyInstance, db: DB, table: string, fields: string[], val
   app.put(`/api/${table}/:id`, async (req) => {
     const id = Number((req.params as { id: string }).id);
     const o = pick(req.body as Record<string, unknown>, fields);
-    validate?.(o);
+    validate?.(o, id);
     const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
     if (!sets) return { id };
     try {
@@ -85,6 +86,14 @@ function crud(app: FastifyInstance, db: DB, table: string, fields: string[], val
     }
     audit(db, 'update', table, id, o);
     return { id };
+  });
+  // What uses this record (shown before deleting).
+  app.get(`/api/${table}/:id/usage`, async (req) => ({ used: usage(db, table, Number((req.params as { id: string }).id)) }));
+  app.delete(`/api/${table}/:id`, async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const row = deleteMaster(db, table, id);
+    audit(db, 'delete', table, id, row);
+    return { ok: true };
   });
 }
 
@@ -137,7 +146,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // ---- masters ----
-  crud(app, db, 'parties', PARTY_FIELDS, (o) => {
+  app.get('/api/parties/next-codes', async () => ({ customer: nextPartyCode(db, 'customer'), vendor: nextPartyCode(db, 'vendor') }));
+  crud(app, db, 'parties', PARTY_FIELDS, (o, id) => {
+    prepareParty(db, o, id);
     if (o.gstin) {
       o.gstin = String(o.gstin).toUpperCase().trim();
       if (!validGstin(o.gstin as string)) throw new UserError(`GSTIN ${o.gstin} looks wrong. Check the 15 characters.`);
