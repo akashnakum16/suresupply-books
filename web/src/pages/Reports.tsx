@@ -3,10 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, inr, fmtDate } from '../api';
 import { useParties, useSettings } from '../hooks';
+import { Ageing, BalanceSheet, CashFlow } from './Statements';
 import { Card, Input, PageHeader, Select, Table, cx } from '../components/ui';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
+  ['bs', 'Balance Sheet'],
+  ['cf', 'Cash Flow'],
+  ['recv', 'Receivable ageing'],
+  ['pay', 'Payable ageing'],
   ['tb', 'Trial Balance'],
   ['parties', 'Party balances'],
   ['ledger', 'Party ledger'],
@@ -38,6 +43,10 @@ export default function Reports() {
         ))}
       </div>
       {tab === 'pnl' && f && <Pnl from={f} to={t} />}
+      {tab === 'bs' && <BalanceSheet asOf={t} />}
+      {tab === 'cf' && f && <CashFlow from={f} to={t} />}
+      {tab === 'recv' && <Ageing side="receivable" asOf={t} />}
+      {tab === 'pay' && <Ageing side="payable" asOf={t} />}
       {tab === 'tb' && <TrialBalance from={f} to={t} />}
       {tab === 'parties' && <PartyBalances />}
       {tab === 'ledger' && <LedgerPicker />}

@@ -17,6 +17,7 @@ import {
   saveDocument,
 } from './engine/documents.js';
 import { lots, openOrders, pendingReturnables, stockLedger, stockSummary } from './engine/stock.js';
+import { ageing, balanceSheet, cashFlow, fyStartFor } from './engine/statements.js';
 import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
@@ -212,6 +213,26 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const q = req.query as { from?: string; to?: string };
     const s = getSettings(db);
     return profitAndLoss(db, q.from ?? s.fy_start, q.to ?? new Date().toISOString().slice(0, 10));
+  });
+  const isoDate = (v: string | undefined, fallback: string) => {
+    if (v == null || v === '') return fallback;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new UserError(`Invalid date: ${v}`);
+    return v;
+  };
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+  app.get('/api/reports/balance-sheet', async (req) => {
+    const q = req.query as { asOf?: string };
+    return balanceSheet(db, isoDate(q.asOf, todayIso()));
+  });
+  app.get('/api/reports/cash-flow', async (req) => {
+    const q = req.query as { from?: string; to?: string };
+    const to = isoDate(q.to, todayIso());
+    return cashFlow(db, isoDate(q.from, fyStartFor(db, to)), to);
+  });
+  app.get('/api/reports/ageing', async (req) => {
+    const q = req.query as { side?: string; asOf?: string; basis?: string };
+    const side = q.side === 'payable' ? 'payable' : 'receivable';
+    return ageing(db, side, isoDate(q.asOf, todayIso()), q.basis === 'due' ? 'due' : 'bill');
   });
   app.get('/api/audit', async () => db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all());
 
