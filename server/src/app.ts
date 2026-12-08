@@ -110,7 +110,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
-    audit(db, 'update', 'settings', null, body);
+    // Images (logo, stamp, signature) are large; record only that they changed.
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : v])));
     return getSettings(db);
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
@@ -174,8 +175,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { id: convertDocument(db, Number((req.params as { id: string }).id), b.to, b.date) };
   });
   app.get('/api/documents/:id/print', async (req, reply) => {
-    const q = req.query as { mode?: string };
-    const html = renderDocumentHtml(db, Number((req.params as { id: string }).id), q.mode);
+    const q = req.query as { mode?: string; copies?: string };
+    const html = renderDocumentHtml(db, Number((req.params as { id: string }).id), q.mode, q.copies);
     return reply.type('text/html; charset=utf-8').send(html);
   });
 
