@@ -6,6 +6,7 @@
  * -> invoice), posts them in date order and finally compares the result with the workbook's own totals.
  */
 import ExcelJS from 'exceljs';
+import { brandingFromWorkbook, saveBranding } from './branding.js';
 import { internalCode } from '../engine/masters.js';
 import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
@@ -133,6 +134,9 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
   const lock = iso(sm['Books Locked Up To (date)']);
   setSetting.run('books_locked_upto', ''); // applied after import so history can be posted
   setSetting.run('round_off_invoices', 'N'); // keep Excel totals exactly
+  // logo, stamp and signature from the print templates' pictures (kept if already set in Settings)
+  const branding = saveBranding(db, brandingFromWorkbook(wb), false);
+  if (branding.length) count('branding images', branding.length);
 
   try {
     // ---------------------------------------------------------------- accounts

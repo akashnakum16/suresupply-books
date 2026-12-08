@@ -23,6 +23,7 @@ import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, 
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
+import { importBranding } from './importer/branding.js';
 import { deleteMaster, nextPartyCode, prepareParty, usage } from './engine/masters.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
@@ -279,6 +280,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const buf = await file.toBuffer();
     const q = req.query as { post?: string };
     return importV16(db, buf, { post: q.post !== '0' });
+  });
+  // Take only the logo, stamp and signature from the workbook (for files imported before this existed).
+  app.post('/api/import/v16-branding', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the v16 .xlsm file');
+    const res = await importBranding(db, await file.toBuffer());
+    if (!res.saved.length) throw new UserError('No logo, stamp or signature pictures were found in that workbook');
+    return res;
   });
 
   registerMoneyRoutes(app, db);

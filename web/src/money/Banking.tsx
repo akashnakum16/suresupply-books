@@ -64,7 +64,7 @@ export default function Banking() {
   return (
     <div className="space-y-4">
       <PageHeader title="Banking" subtitle="Import the bank statement, post each line in one click, and reconcile." actions={<Button onClick={() => setAdding(true)}><Plus size={15} /> Add bank / cash account</Button>} />
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div data-tour="bank-accounts" className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {(banks.data ?? []).map((b) => (
           <button key={b.id} onClick={() => b.l2 !== 'Cash' && set('bank', String(b.id))} className={cx('rounded-xl text-left', b.id === bank && 'ring-2 ring-brand-500')}>
             <Kpi
@@ -77,7 +77,7 @@ export default function Banking() {
           </button>
         ))}
       </div>
-      <div className="flex gap-1 border-b border-slate-200">
+      <div data-tour="bank-tabs" className="flex gap-1 border-b border-slate-200">
         {TABS.map(([k, label]) => (
           <button key={k} onClick={() => set('tab', k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
             {label}

@@ -22,12 +22,16 @@ export interface NavModule {
   pages: NavPage[];
   /** Where clicking the module goes. Defaults to its first page that can open. */
   home?: string;
+  /** One line for the module's tile on the Home page. */
+  blurb?: string;
+  /** The tile's main button: the thing most often done in this module. */
+  action?: { to: string; label: string; canOpen?: string };
 }
 
 export const MODULES: NavModule[] = [
   { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }] },
   {
-    key: 'sales',
+    key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },
     label: 'Sales',
     icon: FileText,
     home: '/docs/SALES_INVOICE',
@@ -43,7 +47,7 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'purchases',
+    key: 'purchases', blurb: 'Purchase orders, material inward, bills and debit notes.', action: { to: '/docs/PURCHASE_BILL/new', label: 'New bill', canOpen: '/docs/PURCHASE_BILL' },
     label: 'Purchases',
     icon: ShoppingCart,
     home: '/docs/PURCHASE_BILL',
@@ -58,7 +62,7 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'goods',
+    key: 'goods', blurb: 'Samples, returnable challans and job-work in and out.', action: { to: '/docs/OUTWARD_CHALLAN/new', label: 'New challan', canOpen: '/docs/OUTWARD_CHALLAN' },
     label: 'Goods in and out',
     icon: Truck,
     pages: [
@@ -69,7 +73,7 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'stock',
+    key: 'stock', blurb: 'What is in hand, lots, reorder list and adjustments.',
     label: 'Stock',
     icon: Boxes,
     pages: [
@@ -79,7 +83,7 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'banking',
+    key: 'banking', blurb: 'Import the bank statement, match it and see the books.',
     label: 'Banking',
     icon: Landmark,
     pages: [
@@ -88,7 +92,7 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'money',
+    key: 'money', blurb: 'Receipts, payments, expenses, contra and journals.', action: { to: '/docs/RECEIPT/new', label: 'New receipt', canOpen: '/docs/RECEIPT' },
     label: 'Money',
     icon: Wallet,
     pages: [
@@ -99,9 +103,10 @@ export const MODULES: NavModule[] = [
       { to: '/docs/JOURNAL', label: 'Journals' },
     ],
   },
-  { key: 'gst', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
+  { key: 'gst', blurb: 'GSTR-1 and GSTR-3B figures ready to file.', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
   {
     key: 'reports',
+    blurb: 'P&L, balance sheet, ledgers, ageing, registers and product profit.',
     label: 'Reports',
     icon: BarChart3,
     pages: [
@@ -109,9 +114,9 @@ export const MODULES: NavModule[] = [
       { to: '/costing', label: 'Product Profit' },
     ],
   },
-  { key: 'documents', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
+  { key: 'documents', blurb: 'Every PDF the app has saved, by type and month.', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
   {
-    key: 'masters',
+    key: 'masters', blurb: 'Customers, vendors, items, services and accounts.', action: { to: '/parties', label: 'Customers & vendors' },
     label: 'Masters',
     icon: Users,
     pages: [
@@ -121,13 +126,14 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'settings',
+    key: 'settings', blurb: 'Company details, logo, numbering, backups and help.',
     label: 'Settings',
     icon: Cog,
     pages: [
       { to: '/settings', label: 'Company & Settings' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/help', label: 'Help & Tutorials' },
+      { to: '/tours', label: 'Guided Tours' },
     ],
   },
 ];
@@ -147,3 +153,6 @@ export function locate(path: string, canOpen: (to: string) => boolean = () => tr
       }
   return best;
 }
+
+/** Paths that have a screen in this build; App.tsx fills it from its PAGES list. */
+export const ROUTED_PATHS = new Set<string>();
