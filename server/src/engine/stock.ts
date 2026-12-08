@@ -13,14 +13,16 @@ export function avgCosts(db: DB, upto?: string): Map<number, number> {
   const rows = db
     .prepare(
       `WITH bills AS (
-         SELECT l.item_id,
-                SUM(l.qty) AS q,
+         -- A cost line (labour, raw material) billed for a finished item adds value to that item, not quantity.
+         SELECT COALESCE(fg.item_id, l.item_id) AS item_id,
+                SUM(CASE WHEN fg.id IS NULL THEN l.qty ELSE 0 END) AS q,
                 SUM(l.taxable + CASE WHEN d.gst_mode = 'gst' AND d.itc_eligible != 1 THEN l.cgst + l.sgst + l.igst ELSE 0 END) AS v,
-                SUM(CASE WHEN l.skip_stock = 1 OR src.doc_type = 'GRN' THEN l.qty ELSE 0 END) AS covered
+                SUM(CASE WHEN fg.id IS NULL AND (l.skip_stock = 1 OR src.doc_type = 'GRN') THEN l.qty ELSE 0 END) AS covered
            FROM document_lines l JOIN documents d ON d.id = l.document_id
+           LEFT JOIN document_lines fg ON fg.document_id = l.document_id AND fg.line_no = l.component_of
            LEFT JOIN document_lines sl ON sl.id = l.against_line_id LEFT JOIN documents src ON src.id = sl.document_id
-          WHERE d.doc_type = 'PURCHASE_BILL' AND d.status = 'posted' AND l.item_id IS NOT NULL AND l.qty > 0 ${d}
-          GROUP BY l.item_id),
+          WHERE d.doc_type = 'PURCHASE_BILL' AND d.status = 'posted' AND COALESCE(fg.item_id, l.item_id) IS NOT NULL AND l.qty > 0 ${d}
+          GROUP BY COALESCE(fg.item_id, l.item_id)),
        grn AS (
          SELECT s.item_id, SUM(s.qty) AS q, SUM(s.qty * s.rate) AS v
            FROM stock_entries s JOIN documents d ON d.id = s.document_id

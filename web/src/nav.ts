@@ -100,7 +100,15 @@ export const MODULES: NavModule[] = [
     ],
   },
   { key: 'gst', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
-  { key: 'reports', label: 'Reports', icon: BarChart3, pages: [{ to: '/reports', label: 'Reports' }] },
+  {
+    key: 'reports',
+    label: 'Reports',
+    icon: BarChart3,
+    pages: [
+      { to: '/reports', label: 'Reports' },
+      { to: '/costing', label: 'Product Profit' },
+    ],
+  },
   { key: 'documents', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
   {
     key: 'masters',

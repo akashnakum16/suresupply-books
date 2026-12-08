@@ -30,6 +30,11 @@ export interface LineIn {
   against_line_id?: number | null;
   /** Journal lines: the party for a Debtors / Creditors line. */
   party_id?: number | null;
+  /**
+   * Purchase bills: this line is a cost component (labour, raw material) of another line on the same bill,
+   * given by its position (1-based) in `lines`. It keeps its own GST but adds to that line's stock cost.
+   */
+  component_of?: number | null;
 }
 
 export interface DocIn {
@@ -140,6 +145,8 @@ export interface LineRow {
   skip_stock: number;
   against_line_id: number | null;
   party_id: number | null;
+  /** line_no of the finished-goods line this line adds cost to (purchase bills). */
+  component_of: number | null;
 }
 
 interface ItemRow {
@@ -195,10 +202,12 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
 
     const isMoney = MONEY_TYPES.includes(input.doc_type);
     const lines = (input.lines ?? [])
-      .map((l) => (isMoney && input.doc_type !== 'EXPENSE' ? { ...l, qty: 1, discount_pct: 0 } : l))
+      .map((l, pos) => ({ ...(isMoney && input.doc_type !== 'EXPENSE' ? { ...l, qty: 1, discount_pct: 0 } : l), _pos: pos + 1 }))
       .filter((l) =>
         isMoney ? Number(l.rate) !== 0 && (input.doc_type === 'EXPENSE' ? Number(l.qty) !== 0 : true) : (l.item_id || l.account_id || l.description) && Number(l.qty) !== 0,
       );
+    // Cost components point at another line by its position in the input; map that to the saved line number.
+    const newNo = new Map(lines.map((l, i) => [l._pos, i + 1]));
     const computed = lines.map((l) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
@@ -213,6 +222,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         uom: l.uom ?? it?.uom ?? null,
         gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
         rate,
+        component_of: input.doc_type === 'PURCHASE_BILL' && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
         ...t,
       };
     });
@@ -302,8 +312,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of)`);
     computed.forEach((l, i) =>
       insL.run({
         document_id: docId,
@@ -327,6 +337,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         skip_stock: l.skip_stock ? 1 : 0,
         against_line_id: l.against_line_id ?? null,
         party_id: l.party_id ?? null,
+        component_of: l.component_of === i + 1 ? null : l.component_of,
       }),
     );
     if (input.allocations) {
@@ -569,7 +580,9 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     if (info.side === 'money') validateMoney(db, doc);
     // Inward notes, outward challans and returns may carry free-text lines (e.g. a gauge sent for calibration).
     const freeText = doc.doc_type === 'MISC_INWARD' || doc.doc_type === 'OUTWARD_CHALLAN' || doc.doc_type === 'MATERIAL_IN';
+    if (doc.doc_type === 'PURCHASE_BILL') validateComponents(doc.lines);
     for (const l of info.side === 'money' ? [] : doc.lines) {
+      if (l.component_of) continue; // checked above; its cost goes into the finished-goods line
       if (!l.item_id && !l.account_id && !(freeText && l.description?.trim())) {
         throw new UserError(`Line ${l.line_no}: pick an item${info.side === 'purchase' ? ' or ledger head' : ''}${freeText ? ' or type a description' : ''}`);
       }
@@ -730,10 +743,16 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, l.qty, l.taxable ? netRate : l.rate, lot);
         break;
       }
-      case 'PURCHASE_BILL':
-        if (l.skip_stock || srcType === 'GRN' || doc.affects_stock === 0) break;
-        push(main, l.qty, netRate, base.lot_no || nextLot(db, partyCode, it.code));
+      case 'PURCHASE_BILL': {
+        if (l.component_of || l.skip_stock || srcType === 'GRN' || doc.affects_stock === 0) break;
+        // Labour / raw material lines the vendor billed for this finished item add to its cost.
+        const comp = doc.lines
+          .filter((c) => c.component_of === l.line_no)
+          .reduce((a, c) => a + c.taxable + (doc.gst_mode === 'gst' && doc.itc_eligible !== 1 ? c.cgst + c.sgst + c.igst : 0), 0);
+        const rate = comp && l.qty ? Math.round(((l.taxable + nonItcTax + comp) / l.qty) * 100) / 100 : netRate;
+        push(main, l.qty, rate, base.lot_no || nextLot(db, partyCode, it.code));
         break;
+      }
       case 'DELIVERY_CHALLAN':
         push(main, -l.qty);
         break;
@@ -827,7 +846,9 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
         const lineTax = l.cgst + l.sgst + l.igst;
         // Without ITC the GST becomes part of the cost (unless reverse charge, where it is paid separately).
         const extra = !itc && doc.gst_mode === 'gst' ? lineTax : 0;
-        out.push({ account_id: purchAcc(l), debit: l.taxable + extra, credit: 0, narration: nar });
+        // A cost component of a finished item is part of that item's purchase, whatever the vendor called it.
+        const fg = l.component_of ? doc.lines.find((x) => x.line_no === l.component_of) : undefined;
+        out.push({ account_id: purchAcc(fg ?? l), debit: l.taxable + extra, credit: 0, narration: fg ? `${nar} - cost of ${fg.description ?? 'line ' + fg.line_no}` : nar });
       }
       if (doc.gst_mode === 'gst' && itc) {
         const t = tax('INPUT');
@@ -948,6 +969,23 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       break;
   }
   return out;
+}
+
+/**
+ * Purchase bill cost components: each must point at another line on the bill that brings a stock item in,
+ * and must not itself be a stock or non-stock item that would need its own movement.
+ */
+function validateComponents(lines: (LineRow & { item_type: string | null })[]) {
+  for (const l of lines) {
+    if (!l.component_of) continue;
+    const fg = lines.find((x) => x.line_no === l.component_of);
+    const name = l.description || `line ${l.line_no}`;
+    if (!fg) throw new UserError(`Line ${l.line_no} (${name}) adds cost to line ${l.component_of}, which isn't on this bill`);
+    if (fg.component_of) throw new UserError(`Line ${l.line_no} (${name}) adds cost to line ${fg.line_no}, which is itself a cost line. Point it at the finished item.`);
+    if (fg.item_type !== 'stock') throw new UserError(`Line ${l.line_no} (${name}) adds cost to line ${fg.line_no}, which is not a stock item. Pick the finished item you received.`);
+    if (l.item_type === 'non_stock') throw new UserError(`Line ${l.line_no} (${name}) is a non-stock item and can't be part of a finished item's cost`);
+    if (!l.item_id && !l.account_id && !l.description?.trim()) throw new UserError(`Line ${l.line_no}: type what the vendor charged for`);
+  }
 }
 
 /** Debtors for a customer, Creditors for a vendor; a firm that is both follows the voucher's natural side. */

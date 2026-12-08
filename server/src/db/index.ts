@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { ensureCostingSchema } from './costing-schema.js';
 
 export type DB = Database.Database;
 
@@ -31,6 +32,7 @@ export function openDb(file: string): DB {
 
 export function migrate(db: DB) {
   db.exec(schemaSql());
+  ensureCostingSchema(db); // job costing: idempotent, outside the user_version steps
   const version = db.pragma('user_version', { simple: true }) as number;
   // Each step runs once, in order. Keep steps small so branches merge cleanly.
   if (version < 1) {

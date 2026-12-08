@@ -23,6 +23,7 @@ import { cx, Modal, Empty, PageHeader } from './components/ui';
 import Gstr2bPage from './pages/Gstr2b';
 import EwayBillsPage from './pages/EwayBills';
 import ReorderPage from './pages/Reorder';
+import CostingPage from './pages/Costing';
 import { api, fmtDate } from './api';
 import { HelpProvider, useHelp } from './help/HelpProvider';
 import HelpCenter from './help/HelpCenter';
@@ -50,6 +51,7 @@ const PAGES: [string, ReactNode][] = [
   ['/books', <Books />],
   ['/gst-returns', <GstReturns />],
   ['/files', <FilesPage />],
+  ['/costing', <CostingPage />],
 ];
 const ROUTED = new Set(PAGES.map(([p]) => p));
 

@@ -27,6 +27,7 @@ import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
+import { registerCosting } from './routes/costing.js';
 
 export interface AppOptions {
   db: DB;
@@ -270,6 +271,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   registerMoneyRoutes(app, db);
+  registerCosting(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

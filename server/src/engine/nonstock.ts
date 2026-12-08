@@ -14,8 +14,10 @@ const LINE_SQL = `
          CASE WHEN d.doc_type = 'VENDOR_DEBIT_NOTE' THEN -1 ELSE 1 END AS sign
     FROM document_lines l JOIN documents d ON d.id = l.document_id
     LEFT JOIN parties p ON p.id = d.party_id
-    LEFT JOIN items i ON i.id = l.item_id
-    LEFT JOIN accounts a ON a.id = COALESCE(l.account_id, i.purchase_account_id)
+    -- A cost line billed for a finished item (labour, raw material) belongs with that item's purchase.
+    LEFT JOIN document_lines fg ON fg.document_id = l.document_id AND fg.line_no = l.component_of
+    LEFT JOIN items i ON i.id = COALESCE(fg.item_id, l.item_id)
+    LEFT JOIN accounts a ON a.id = CASE WHEN fg.id IS NOT NULL THEN i.purchase_account_id ELSE COALESCE(l.account_id, i.purchase_account_id) END
    WHERE d.doc_type IN ('PURCHASE_BILL','VENDOR_DEBIT_NOTE') AND d.status = 'posted'
      AND d.doc_date BETWEEN @from AND @to`;
 

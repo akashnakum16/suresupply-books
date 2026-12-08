@@ -6,13 +6,14 @@ import { api, inr, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from 
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { DocFiles } from '../money/Files';
+import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
 import { toast } from '../components/Feedback';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
 
 /** Line as edited on screen: rate in rupees. */
-type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string };
+type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null };
 
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
@@ -102,7 +103,9 @@ export default function DocumentForm() {
     if (id && existing.data) {
       loadedDoc.current = existing.data;
       setDoc(existing.data);
-      setLines(existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100 })));
+      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100 }));
+      for (const l of loaded) l.component_key = l.component_of ? (loaded[l.component_of - 1]?.key ?? null) : null;
+      setLines(loaded);
       setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
       takeBaseline.current = true;
       loadedKey.current = formKey;
@@ -171,13 +174,18 @@ export default function DocumentForm() {
 
   const payload = useCallback(() => {
     if (!doc) return null;
+    const kept = lines.filter((l) => l.item_id || l.account_id || l.description);
+    // Cost lines point at their finished item by position in what is sent.
+    const pos = new Map(kept.map((l, i) => [l.key, i + 1]));
     return {
       ...doc,
       doc_type: type,
       freight: doc.freight,
-      lines: lines
-        .filter((l) => l.item_id || l.account_id || l.description)
-        .map(({ key: _k, ...l }) => ({ ...l, rate: Math.round(l.rate * 10000) / 100 })),
+      lines: kept.map(({ key: _k, component_key, ...l }) => ({
+        ...l,
+        rate: Math.round(l.rate * 10000) / 100,
+        component_of: type === 'PURCHASE_BILL' && component_key ? (pos.get(component_key) ?? null) : null,
+      })),
     };
   }, [doc, lines, type]);
 
@@ -545,6 +553,26 @@ export default function DocumentForm() {
                         </Select>
                       )}
                       <input className="mt-1 w-full border-0 bg-transparent px-1 text-xs text-slate-500 outline-none" value={l.description ?? ''} disabled={!editable} placeholder="Description" onChange={(e) => setLine(l.key, { description: e.target.value })} />
+                      {type === 'PURCHASE_BILL' && (() => {
+                        // Vendor billed raw material / labour separately for a finished item you received.
+                        const fgLines = lines.map((x, j) => ({ x, j })).filter(({ x }) => x.key !== l.key && !x.component_key && items.data?.find((it) => it.id === x.item_id)?.type === 'stock');
+                        const isFg = lines.some((x) => x.component_key === l.key);
+                        if (!isFg && !fgLines.length && !l.component_key) return null;
+                        if (isFg) {
+                          const parts = lines.filter((x) => x.component_key === l.key);
+                          const partsValue = parts.reduce((a, x) => a + calcLine(x, inter, doc.gst_mode ?? 'gst').taxable, 0);
+                          return <div className="px-1 pt-0.5 text-[11px] text-brand-700">Finished item: comes into stock at ₹{inr(c.taxable + partsValue)} ({parts.length} cost line{parts.length > 1 ? 's' : ''} added)</div>;
+                        }
+                        return (
+                          <label className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-slate-500" title="Use when the vendor bills raw material, labour etc. as separate lines but delivers one finished item. This line keeps its GST, but adds to that item's stock cost instead of being stock itself.">
+                            Adds cost to
+                            <select className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-ink disabled:bg-slate-50" value={l.component_key ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { component_key: e.target.value || null })}>
+                              <option value="">— (its own line)</option>
+                              {fgLines.map(({ x, j }) => <option key={x.key} value={x.key}>Line {j + 1}: {x.description || 'item'}</option>)}
+                            </select>
+                          </label>
+                        );
+                      })()}
                       {(l.against_doc_no || l.skip_stock === 1) && (
                         <div className="px-1 text-[11px] text-slate-400">
                           {l.against_doc_no && <>Against {l.against_doc_no}. </>}
@@ -685,6 +713,7 @@ export default function DocumentForm() {
           </Table>
         </Card>
       )}
+      {id && doc.status === 'posted' && <CostPanel docId={Number(id)} docType={type} />}
       {id && doc.status && doc.status !== 'draft' && <DocFiles documentId={Number(id)} />}
 
       {editable && (
