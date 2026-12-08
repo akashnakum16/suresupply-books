@@ -3,6 +3,7 @@ import { getSettings } from '../db/index.js';
 import { getDocument, UserError } from '../engine/documents.js';
 import { DOC_TYPES } from '../engine/doctypes.js';
 import { amountInWords, STATES } from '../engine/tax.js';
+import { renderVoucherHtml } from './statements.js';
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -45,6 +46,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
 export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): string {
   const d = getDocument(db, id);
   if (!d) throw new UserError('Document not found');
+  if (DOC_TYPES[d.doc_type].side === 'money') return renderVoucherHtml(db, id);
   const s = getSettings(db);
   const info = DOC_TYPES[d.doc_type];
   const letterhead = (modeOverride ?? s.print_mode) === 'On Letterhead';
@@ -141,7 +143,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string): s
 </style></head><body>
 <div class="toolbar"><button class="primary" onclick="window.print()">Print</button><button id="savepdf" style="display:none">Save PDF to archive</button><span id="saved"></span></div>
 <script>
-  const meta = ${JSON.stringify({ docNo: d.doc_no, party: d.party_name ?? 'Internal', date: d.doc_date, folder: ARCHIVE_FOLDERS[d.doc_type] ?? info.label }).replace(/</g, '\\u003c')};
+  const meta = ${JSON.stringify({ id: d.id, docNo: d.doc_no, party: d.party_name ?? 'Internal', date: d.doc_date, folder: ARCHIVE_FOLDERS[d.doc_type] ?? info.label }).replace(/</g, '\\u003c')};
   if (window.books) {
     const b = document.getElementById('savepdf');
     b.style.display = '';

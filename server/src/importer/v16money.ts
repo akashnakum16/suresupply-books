@@ -162,7 +162,7 @@ export function importMoney(db: DB, wb: ExcelJS.Workbook, report: ImportReport, 
   const post = (doc: DocIn, label: string): number | null => {
     try {
       const id = saveDocument(db, doc);
-      const res = postDocument(db, id, { allowNegative: true });
+      const res = postDocument(db, id, { allowNegative: true, silent: true });
       for (const w of res.warnings) issue(`${label}: ${w}`);
       count(doc.doc_type);
       return id;
@@ -184,7 +184,7 @@ export function importMoney(db: DB, wb: ExcelJS.Workbook, report: ImportReport, 
         issue(`${label}: Excel booked ₹${(total / 100).toFixed(2)} but ₹${(amount / 100).toFixed(2)} was paid. The difference of ₹${(diff / 100).toFixed(2)} is added to ${str(doc.lines[0].description) || 'the first line'} so the books match the bank.`);
         saveDocument(db, { ...doc, lines: [...doc.lines, { account_id: doc.lines[0].account_id, qty: 1, rate: diff, gst_rate: 0, description: 'Difference to amount paid (not in Excel)' }] }, id);
       }
-      const res = postDocument(db, id, { allowNegative: true });
+      const res = postDocument(db, id, { allowNegative: true, silent: true });
       for (const w of res.warnings) issue(`${label}: ${w}`);
       count('EXPENSE');
       return id;

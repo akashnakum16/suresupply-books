@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
 import { buildApp } from './app.js';
+export { bookEvents } from './engine/events.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

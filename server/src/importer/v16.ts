@@ -653,7 +653,7 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
       saved.sort((a, b) => a.date.localeCompare(b.date) || priority[a.type] - priority[b.type] || a.id - b.id);
       for (const s of saved) {
         try {
-          const res = postDocument(db, s.id, { allowNegative: true });
+          const res = postDocument(db, s.id, { allowNegative: true, silent: true });
           for (const w of res.warnings) issue(`${s.no}: ${w}`);
         } catch (e) {
           issue(`${s.type} ${s.no} saved as draft, not posted: ${(e as Error).message}`);

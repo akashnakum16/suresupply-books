@@ -22,6 +22,7 @@ import {
 } from '../engine/bank.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { PAY_MODES } from '../engine/doctypes.js';
+import { renderAccountLedger, renderPartyStatement, renderStockLedger } from '../print/statements.js';
 
 const num = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
@@ -146,6 +147,21 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   app.get('/api/ledger/:accountId', async (req) => {
     const q = req.query as { from?: string; to?: string };
     return accountLedger(db, Number((req.params as { accountId: string }).accountId), q.from, q.to);
+  });
+
+  // ---- printable statements ----
+  const html = (reply: { type: (t: string) => { send: (b: string) => unknown } }, body: string) => reply.type('text/html; charset=utf-8').send(body);
+  app.get('/api/parties/:id/statement/print', async (req, reply) => {
+    const q = req.query as { from?: string; to?: string };
+    return html(reply, renderPartyStatement(db, Number((req.params as { id: string }).id), q.from || undefined, q.to || undefined));
+  });
+  app.get('/api/ledger/:accountId/print', async (req, reply) => {
+    const q = req.query as { from?: string; to?: string };
+    return html(reply, renderAccountLedger(db, Number((req.params as { accountId: string }).accountId), q.from || undefined, q.to || undefined));
+  });
+  app.get('/api/stock/ledger/:itemId/print', async (req, reply) => {
+    const q = req.query as { from?: string; to?: string };
+    return html(reply, renderStockLedger(db, Number((req.params as { itemId: string }).itemId), q.from || undefined, q.to || undefined));
   });
 
   // ---- GST ----

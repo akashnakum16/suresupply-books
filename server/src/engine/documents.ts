@@ -2,6 +2,7 @@ import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
 import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
 import { autoAllocate, validateAllocations } from './allocations.js';
+import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
 
@@ -526,7 +527,7 @@ export interface PostResult {
   warnings: string[];
 }
 
-export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean } = {}): PostResult {
+export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean; silent?: boolean } = {}): PostResult {
   const settings = getSettings(db);
   const run = db.transaction((): PostResult => {
     const doc = getDocument(db, id);
@@ -607,7 +608,9 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     audit(db, 'post', 'document', id, { doc_no: doc.doc_no, warnings });
     return { ok: true, warnings };
   });
-  return run();
+  const res = run();
+  if (!opts.silent) bookEvents.emit('posted', id);
+  return res;
 }
 
 function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boolean) {
