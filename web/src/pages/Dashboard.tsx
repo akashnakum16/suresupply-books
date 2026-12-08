@@ -77,8 +77,8 @@ export default function Dashboard() {
       </section>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Sales this month" value={inrShort(data.month.sales)} sub={`${data.month.invoices} invoice(s) · FY ${inrShort(data.fy.sales)}`} />
-        <Kpi label="Purchases this month" value={inrShort(data.month.purchases)} sub={`FY ${inrShort(data.fy.purchases)}`} />
+        <Kpi label="Sales this month" value={inrShort(data.month.sales)} sub={`${data.month.invoices} invoice(s) · This FY, net of credit notes: ${inrShort(data.fy.sales)}`} />
+        <Kpi label="Purchases this month" value={inrShort(data.month.purchases)} sub={`This FY, net of debit notes: ${inrShort(data.fy.purchases)}`} />
         <Kpi label="Receivable" value={inrShort(data.receivable)} sub="Before receipts (banking arrives in phase 2)" />
         <Kpi label="Payable" value={inrShort(data.payable)} sub="Before payments (banking arrives in phase 2)" />
         <Kpi label="Stock value" value={inrShort(data.stockValue)} sub="Weighted average cost" />
