@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS items (
   hsn           TEXT,
   uom           TEXT NOT NULL DEFAULT 'Nos',
   gst_rate      REAL NOT NULL DEFAULT 18,   -- percent
-  type          TEXT NOT NULL DEFAULT 'stock' CHECK (type IN ('stock','service')),
+  -- stock = goods we buy/make and sell (inventory); service = sold or bought service;
+  -- non_stock = everyday purchases we keep but don't sell (printer, QC tools, consumables): never in stock or COGS.
+  type          TEXT NOT NULL DEFAULT 'stock' CHECK (type IN ('stock','service','non_stock')),
   reorder_level REAL NOT NULL DEFAULT 0,
   purchase_account_id INTEGER REFERENCES accounts(id),
   sales_account_id    INTEGER REFERENCES accounts(id),

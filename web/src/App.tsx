@@ -12,6 +12,7 @@ import Items from './pages/Items';
 import Accounts from './pages/Accounts';
 import Stock from './pages/Stock';
 import Reports from './pages/Reports';
+import Registers from './pages/Registers';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
 import { useSettings } from './hooks';
@@ -40,6 +41,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/docs/MISC_INWARD', label: 'Inward Notes (Non-stock)', icon: PackageOpen },
       { to: '/docs/PURCHASE_BILL', label: 'Purchase Bills', icon: Receipt },
       { to: '/docs/VENDOR_DEBIT_NOTE', label: 'Debit Notes', icon: FileMinus },
+      { to: '/registers', label: 'Purchase Registers', icon: BookOpen },
     ],
   },
   {
@@ -152,6 +154,7 @@ export default function App() {
             <Route path="/accounts" element={<Accounts />} />
             <Route path="/stock" element={<Stock />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/registers" element={<Registers />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/import" element={<ImportPage />} />
           </Routes>

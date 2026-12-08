@@ -70,17 +70,20 @@ export const MOVEMENT_TYPES: { name: string; returnExpected: boolean; meaning: s
   { name: 'Sample / Trial', returnExpected: false, meaning: 'Sent as sample; no return expected' },
 ];
 
-/** Categories for the non-stock inward note. */
-export const INWARD_CATEGORIES: { name: string; meaning: string }[] = [
-  { name: 'QC / Testing Equipment', meaning: 'Gauges, instruments, testing fixtures used for quality checks' },
-  { name: 'Tools & Instruments', meaning: 'Hand tools, cutting tools, small instruments' },
-  { name: 'Consumables', meaning: 'Packing material, oils, gloves, cleaning items used up in work' },
-  { name: 'Spares & Maintenance', meaning: 'Spares for machines, repair material' },
-  { name: 'Office & Stationery', meaning: 'Stationery, printer cartridges, office items' },
-  { name: 'Capital Asset', meaning: 'Machinery, computer, furniture; goes to fixed assets when billed' },
-  { name: 'Free Sample Received', meaning: 'Sample received from a vendor at no cost' },
-  { name: 'Received on Returnable Basis', meaning: 'Material lent to us by a customer or vendor; must be given back' },
-  { name: 'Miscellaneous', meaning: 'Anything else that is not a stock item' },
+/**
+ * Categories for the non-stock inward note. account = system ledger the vendor bill goes to by default
+ * (fixed asset or an indirect expense, never Purchases - Goods), so these never touch stock or COGS.
+ */
+export const INWARD_CATEGORIES: { name: string; account: string | null; meaning: string }[] = [
+  { name: 'QC / Testing Equipment', account: 'FIXED_ASSETS', meaning: 'Gauges, instruments, testing fixtures used for quality checks' },
+  { name: 'Tools & Instruments', account: 'CONSUMABLES', meaning: 'Hand tools, cutting tools, small instruments' },
+  { name: 'Consumables', account: 'CONSUMABLES', meaning: 'Packing material, oils, gloves, cleaning items used up in work' },
+  { name: 'Spares & Maintenance', account: 'REPAIRS', meaning: 'Spares for machines, repair material' },
+  { name: 'Office & Stationery', account: 'OFFICE_EXP', meaning: 'Stationery, printer cartridges, office items' },
+  { name: 'Capital Asset', account: 'FIXED_ASSETS', meaning: 'Machinery, computer, printer, furniture; goes to fixed assets' },
+  { name: 'Free Sample Received', account: null, meaning: 'Sample received from a vendor at no cost' },
+  { name: 'Received on Returnable Basis', account: null, meaning: 'Material lent to us by a customer or vendor; must be given back' },
+  { name: 'Miscellaneous', account: 'MISC_EXP', meaning: 'Anything else that is not a stock item' },
 ];
 
 /**

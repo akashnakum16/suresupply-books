@@ -59,7 +59,7 @@ export interface Meta {
   movementTypes: { name: string; returnExpected: boolean; meaning: string }[];
   dnReasons: string[];
   adjReasons: string[];
-  inwardCategories: { name: string; meaning: string }[];
+  inwardCategories: { name: string; account: string | null; meaning: string }[];
   challanPurposes: { name: string; returnExpected: boolean; days: number; invoiceLater: boolean; meaning: string }[];
   states: Record<string, string>;
 }
@@ -92,7 +92,7 @@ export interface Item {
   hsn: string | null;
   uom: string;
   gst_rate: number;
-  type: 'stock' | 'service';
+  type: 'stock' | 'service' | 'non_stock';
   reorder_level: number;
   purchase_account_id: number | null;
   sales_account_id: number | null;

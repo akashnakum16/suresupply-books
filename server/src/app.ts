@@ -16,6 +16,7 @@ import {
   postDocument,
   saveDocument,
 } from './engine/documents.js';
+import { fixedAssetRegister, nonStockPurchaseRegister, stockPurchaseRegister } from './engine/nonstock.js';
 import { lots, openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
 import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
 import { STATES, validGstin } from './engine/tax.js';
@@ -194,6 +195,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/api/stock/returnables', async () => pendingReturnables(db));
   app.get('/api/stock/uninvoiced-challans', async () => pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE'));
   app.get('/api/stock/unbilled-inward', async () => unbilledInwardNotes(db));
+  // Stock vs non-stock purchase registers and the fixed asset register.
+  const range = (q: { from?: string; to?: string }) => [q.from || '0000-01-01', q.to || '9999-12-31'] as const;
+  app.get('/api/registers/stock-purchases', async (req) => stockPurchaseRegister(db, ...range(req.query as { from?: string; to?: string })));
+  app.get('/api/registers/non-stock-purchases', async (req) => nonStockPurchaseRegister(db, ...range(req.query as { from?: string; to?: string })));
+  app.get('/api/registers/fixed-assets', async () => fixedAssetRegister(db));
   app.get('/api/stock/unbilled-grn', async () => pendingCoverage(db, 'GRN', 'PURCHASE_BILL'));
   app.get('/api/orders/open', async (req) => openOrders(db, ((req.query as { type?: string }).type as 'SALES_ORDER') ?? 'SALES_ORDER'));
 

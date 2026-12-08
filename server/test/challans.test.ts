@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { openDb, type DB } from '../src/db/index.js';
+import { openDb, migrate, systemAccount, type DB } from '../src/db/index.js';
 import { saveDocument, postDocument, convertDocument, cancelDocument, getDocument } from '../src/engine/documents.js';
 import { stockSummary, pendingReturnables, unbilledInwardNotes } from '../src/engine/stock.js';
-import { trialBalance, controlChecks } from '../src/engine/reports.js';
+import { trialBalance, controlChecks, profitAndLoss } from '../src/engine/reports.js';
+import { fixedAssetRegister, nonStockPurchaseRegister, stockPurchaseRegister } from '../src/engine/nonstock.js';
 import { renderDocumentHtml } from '../src/print/templates.js';
 
 let db: DB;
@@ -145,5 +146,73 @@ describe('outward challan', () => {
     expect(html).toContain('Rule 55');
     expect(html).toContain('Section 31(7)');
     expect(html).toContain('Consignee');
+  });
+});
+
+describe('everyday purchases stay out of stock and COGS', () => {
+  const accDebit = (tag: string) =>
+    (db.prepare('SELECT COALESCE(SUM(debit - credit),0) AS v FROM gl_entries WHERE account_id = ?').get(systemAccount(db, tag)) as { v: number }).v;
+
+  it('a printer bought on a bill goes to fixed assets, never to stock, purchases or COGS', () => {
+    const printer = Number(
+      db.prepare("INSERT INTO items(code,name,hsn,uom,gst_rate,type,purchase_account_id) VALUES ('NS-PRN','Laser printer','8443','Nos',18,'non_stock',?)").run(systemAccount(db, 'FIXED_ASSETS')).lastInsertRowid,
+    );
+    const before = profitAndLoss(db, '2026-04-01', '2027-03-31');
+    const purchasesBefore = accDebit('PURCHASES');
+    const bill = saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: '2026-07-08', party_id: vendor, party_ref: 'P-55', freight: 50000, lines: [{ item_id: printer, qty: 1, rate: 1800000 }] });
+    postDocument(db, bill);
+    expect(stockSummary(db).some((r) => r.item_id === printer)).toBe(false);
+    expect(accDebit('PURCHASES')).toBe(purchasesBefore);
+    expect(accDebit('FIXED_ASSETS')).toBe(1850000); // printer + freight
+    const after = profitAndLoss(db, '2026-04-01', '2027-03-31');
+    expect([after.cogs, after.netProfit]).toEqual([before.cogs, before.netProfit]);
+    expect(fixedAssetRegister(db).map((r) => (r as { description: string }).description)).toEqual(['Laser printer']);
+    expect(nonStockPurchaseRegister(db, '2026-04-01', '2027-03-31')).toHaveLength(1);
+    expect(stockPurchaseRegister(db, '2026-04-01', '2027-03-31')).toHaveLength(0);
+
+    // Returning it reverses the asset, not Purchase Returns.
+    const dn = convertDocument(db, bill, 'VENDOR_DEBIT_NOTE', '2026-07-09');
+    postDocument(db, dn);
+    expect(accDebit('FIXED_ASSETS')).toBe(50000); // freight stays unless the note includes it
+    expect(accDebit('PURCHASE_RETURNS')).toBe(0);
+    tbBalanced();
+  });
+
+  it('a non-stock item with no ledger head goes to Miscellaneous Expenses, and Purchases - Goods is refused', () => {
+    const gloves = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('NS-GLV','Gloves','Pair',12,'non_stock')").run().lastInsertRowid);
+    postDocument(db, saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: '2026-07-08', party_id: vendor, party_ref: 'G-1', lines: [{ item_id: gloves, qty: 10, rate: 5000 }] }));
+    expect(accDebit('MISC_EXP')).toBe(50000);
+    const bad = saveDocument(db, { doc_type: 'PURCHASE_BILL', doc_date: '2026-07-08', party_id: vendor, party_ref: 'G-2', lines: [{ item_id: gloves, account_id: systemAccount(db, 'PURCHASES'), qty: 1, rate: 5000 }] });
+    expect(() => postDocument(db, bad)).toThrow(/not a stock item/);
+  });
+
+  it('inward note category picks the ledger for its bill (consumables -> indirect expense)', () => {
+    const before = profitAndLoss(db, '2026-04-01', '2027-03-31');
+    const inw = saveDocument(db, { doc_type: 'MISC_INWARD', doc_date: '2026-07-05', party_id: vendor, reason: 'Consumables', lines: [{ description: 'Cutting oil 5 L', qty: 2, rate: 90000, gst_rate: 18 }] });
+    postDocument(db, inw);
+    const bill = convertDocument(db, inw, 'PURCHASE_BILL', '2026-07-06');
+    saveDocument(db, { ...(getDocument(db, bill) as never), doc_type: 'PURCHASE_BILL', party_ref: 'C-9' }, bill);
+    postDocument(db, bill);
+    expect(accDebit('CONSUMABLES')).toBe(180000);
+    const pnl = profitAndLoss(db, '2026-04-01', '2027-03-31');
+    expect([pnl.directExpenses, pnl.cogs]).toEqual([before.directExpenses, before.cogs]);
+    expect(pnl.otherExpenses - before.otherExpenses).toBe(180000);
+  });
+
+  it('upgrades an older database so non-stock items can be saved', () => {
+    db.pragma('foreign_keys = OFF');
+    db.exec(`CREATE TABLE items_old (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT, hsn TEXT,
+      uom TEXT NOT NULL DEFAULT 'Nos', gst_rate REAL NOT NULL DEFAULT 18, type TEXT NOT NULL DEFAULT 'stock' CHECK (type IN ('stock','service')),
+      reorder_level REAL NOT NULL DEFAULT 0, purchase_account_id INTEGER, sales_account_id INTEGER, notes TEXT, active INTEGER NOT NULL DEFAULT 1);
+      INSERT INTO items_old SELECT * FROM items; DROP TABLE items; ALTER TABLE items_old RENAME TO items;
+      DELETE FROM locations WHERE code = 'OUT'; DELETE FROM number_series WHERE doc_type IN ('MISC_INWARD','OUTWARD_CHALLAN');`);
+    db.pragma('foreign_keys = ON');
+    db.pragma('user_version = 1');
+    expect(() => db.prepare("INSERT INTO items(code,name,type) VALUES ('X','X','non_stock')").run()).toThrow();
+    migrate(db);
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    db.prepare("INSERT INTO items(code,name,type) VALUES ('X','X','non_stock')").run();
+    expect(benchStock().in_hand).toBe(50);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
   });
 });

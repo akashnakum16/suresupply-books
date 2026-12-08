@@ -44,6 +44,33 @@ export function migrate(db: DB) {
 
 /** v2: non-stock inward notes, outward challans, and a location for goods out on returnable challans. */
 function seedV2(db: DB) {
+  // Allow non_stock items on databases created before v2 (SQLite can't alter a CHECK, so rebuild the table).
+  const itemsSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'items'").get() as { sql: string }).sql;
+  if (!itemsSql.includes('non_stock')) {
+    db.pragma('foreign_keys = OFF');
+    db.exec(`
+      CREATE TABLE items_v2 (
+        id            INTEGER PRIMARY KEY,
+        code          TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        category      TEXT,
+        hsn           TEXT,
+        uom           TEXT NOT NULL DEFAULT 'Nos',
+        gst_rate      REAL NOT NULL DEFAULT 18,
+        type          TEXT NOT NULL DEFAULT 'stock' CHECK (type IN ('stock','service','non_stock')),
+        reorder_level REAL NOT NULL DEFAULT 0,
+        purchase_account_id INTEGER REFERENCES accounts(id),
+        sales_account_id    INTEGER REFERENCES accounts(id),
+        notes         TEXT,
+        active        INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO items_v2 SELECT id, code, name, category, hsn, uom, gst_rate, type, reorder_level, purchase_account_id, sales_account_id, notes, active FROM items;
+      DROP TABLE items;
+      ALTER TABLE items_v2 RENAME TO items;
+    `);
+    db.pragma('foreign_keys = ON');
+  }
+  ensureSystemAccounts(db);
   db.prepare('INSERT OR IGNORE INTO locations(code,name,kind) VALUES (?,?,?)').run('OUT', 'Out on returnable challan (with customer / others)', 'at_customer');
   const insN = db.prepare('INSERT OR IGNORE INTO number_series(doc_type,prefix,pattern,per_party) VALUES (?,?,?,?)');
   for (const s of SERIES_V2) insN.run(...s);
@@ -73,6 +100,12 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   CAPITAL: ['Share Capital', 'equity', 'Capital / Equity', 'Equity'],
   OPENING: ['Opening Balance Difference', 'equity', 'Capital / Equity', 'Equity'],
   STOCK: ['Stock in Hand', 'asset', 'Current Assets', 'Inventory'],
+  // Non-stock purchases (v2): kept out of Purchases - Goods so they never touch stock or COGS.
+  FIXED_ASSETS: ['Fixed Assets - Equipment, Tools & Furniture', 'asset', 'Fixed Assets', 'Plant & Equipment'],
+  CONSUMABLES: ['Consumables & Small Tools', 'expense', 'Admin & General', 'Consumables'],
+  REPAIRS: ['Repairs & Maintenance', 'expense', 'Admin & General', 'Repairs'],
+  OFFICE_EXP: ['Printing, Stationery & Office', 'expense', 'Admin & General', 'Office'],
+  MISC_EXP: ['Miscellaneous Expenses', 'expense', 'Admin & General', 'General Office'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
@@ -129,12 +162,7 @@ function seed(db: DB) {
   const insS = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insS.run(k, v);
 
-  const insA = db.prepare(
-    'INSERT OR IGNORE INTO accounts(name,kind,l1,l2,system_tag,in_pnl) VALUES (?,?,?,?,?,?)',
-  );
-  for (const [tag, [name, kind, l1, l2]] of Object.entries(SYSTEM_ACCOUNTS)) {
-    insA.run(name, kind, l1, l2, tag, kind === 'income' || kind === 'expense' ? 1 : 0);
-  }
+  ensureSystemAccounts(db);
 
   const insL = db.prepare('INSERT OR IGNORE INTO locations(code,name,kind) VALUES (?,?,?)');
   insL.run('MAIN', 'Main Store', 'own');
@@ -144,6 +172,16 @@ function seed(db: DB) {
     'INSERT OR IGNORE INTO number_series(doc_type,prefix,pattern,per_party) VALUES (?,?,?,?)',
   );
   for (const s of SERIES) insN.run(...s);
+}
+
+/** Adds any missing system account; an existing account with the same name takes the tag. */
+function ensureSystemAccounts(db: DB) {
+  const insA = db.prepare('INSERT OR IGNORE INTO accounts(name,kind,l1,l2,system_tag,in_pnl) VALUES (?,?,?,?,?,?)');
+  const tagIt = db.prepare('UPDATE accounts SET system_tag = ? WHERE name = ? AND system_tag IS NULL');
+  for (const [tag, [name, kind, l1, l2]] of Object.entries(SYSTEM_ACCOUNTS)) {
+    insA.run(name, kind, l1, l2, tag, kind === 'income' || kind === 'expense' ? 1 : 0);
+    tagIt.run(tag, name);
+  }
 }
 
 export function getSettings(db: DB): Record<string, string> {
