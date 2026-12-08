@@ -27,6 +27,8 @@ export const EWAY_TYPES: Record<string, { supplyType: 'O' | 'I'; subSupplyType: 
   SALES_INVOICE: { supplyType: 'O', subSupplyType: 1, docType: 'INV', weAreSender: true },
   DELIVERY_CHALLAN: { supplyType: 'O', subSupplyType: 8, subSupplyDesc: 'Delivery challan', docType: 'CHL', weAreSender: true },
   MATERIAL_OUT: { supplyType: 'O', subSupplyType: 4, docType: 'CHL', weAreSender: true },
+  // General outward challan (samples, on approval, local use) from the challans PR.
+  OUTWARD_CHALLAN: { supplyType: 'O', subSupplyType: 8, subSupplyDesc: 'Sample / approval', docType: 'CHL', weAreSender: true },
   VENDOR_DEBIT_NOTE: { supplyType: 'O', subSupplyType: 8, subSupplyDesc: 'Purchase return', docType: 'CHL', weAreSender: true },
   CUSTOMER_RETURN: { supplyType: 'I', subSupplyType: 7, docType: 'CHL', weAreSender: false },
   MATERIAL_IN: { supplyType: 'I', subSupplyType: 6, docType: 'CHL', weAreSender: false },

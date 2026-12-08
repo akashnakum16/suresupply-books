@@ -68,7 +68,7 @@ export function reorderSuggestions(db: DB, o: ReorderOptions = {}): ReorderRow[]
              FROM stock_entries s JOIN documents d ON d.id = s.document_id
             WHERE s.location_id = @main AND s.entry_date > @since AND s.entry_date <= @today
               AND (d.doc_type IN ('DELIVERY_CHALLAN','SALES_INVOICE','CUSTOMER_RETURN')
-                   OR (d.doc_type = 'MATERIAL_OUT' AND d.return_expected = 0))
+                   OR (d.doc_type IN ('MATERIAL_OUT','OUTWARD_CHALLAN') AND d.return_expected = 0))
             GROUP BY s.item_id`,
         )
         .all({ main, since, today }) as { item_id: number; used: number }[]
