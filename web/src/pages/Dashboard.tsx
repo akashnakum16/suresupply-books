@@ -119,7 +119,7 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-tour="kpis">
         <Kpi label="Sales this month" value={inrShort(data.month.sales)} sub={`${data.month.invoices} invoice(s) · This FY, net of credit notes: ${inrShort(data.fy.sales)}`} />
         <Kpi label="Purchases this month" value={inrShort(data.month.purchases)} sub={`This FY, net of debit notes: ${inrShort(data.fy.purchases)}`} />
         <Kpi label="Receivable" value={inrShort(data.receivable)} sub="Before receipts (banking arrives in phase 2)" />

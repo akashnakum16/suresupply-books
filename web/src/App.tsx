@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard, FileText, ShoppingCart, Truck, Receipt, Undo2, PackageOpen, ClipboardList, PackageCheck, FileMinus,
-  Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2, Plus, AlertTriangle, CheckCircle2, Keyboard,
+  Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2, Plus, AlertTriangle, CheckCircle2, Keyboard, LifeBuoy, CircleHelp,
 } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
@@ -18,6 +18,8 @@ import ImportPage from './pages/Import';
 import { useSettings } from './hooks';
 import { cx, Modal } from './components/ui';
 import { api, fmtDate } from './api';
+import { HelpProvider, useHelp } from './help/HelpProvider';
+import HelpCenter from './help/HelpCenter';
 
 type NavItem = { to: string; label: string; icon: typeof FileText };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -66,6 +68,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/import', label: 'Import from Excel', icon: Upload },
       { to: '/reports', label: 'Reports', icon: BarChart3 },
       { to: '/settings', label: 'Settings', icon: Cog },
+      { to: '/help', label: 'Help & tutorials', icon: LifeBuoy },
     ],
   },
 ];
@@ -101,7 +104,8 @@ const SHORTCUTS: [string, string][] = [
   ['Alt+G', 'New material inward (GRN)'],
   ['Ctrl+S', 'Save draft (in a document)'],
   ['Ctrl+Enter', 'Save and post (in a document)'],
-  ['Esc', 'Close a menu or dialog'],
+  ['F1', 'Help for this screen'],
+  ['Esc', 'Close a menu, dialog or tour'],
   ['Ctrl+/', 'Show this list'],
 ];
 
@@ -113,6 +117,7 @@ function QuickSearch() {
   return (
     <form
       role="search"
+      data-tour="search"
       onSubmit={(e) => {
         e.preventDefault();
         if (q.trim()) nav(`/docs/ALL?q=${encodeURIComponent(q.trim())}`);
@@ -148,7 +153,7 @@ function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => vo
     };
   }, [open, setOpen]);
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={ref} data-tour="new">
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
@@ -198,7 +203,7 @@ function ChecksButton() {
   const tone = hard ? 'border-red-200 bg-red-50 text-red-700' : soft ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700';
   const text = hard ? `${hard} to fix` : soft ? `${soft} to review` : 'Books clean';
   return (
-    <Link to="/" title={data.filter((c) => c.count).map((c) => `${c.label}: ${c.count}`).join('\n') || 'All checks pass'} className={cx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium', tone)}>
+    <Link to="/" data-tour="checks" title={data.filter((c) => c.count).map((c) => `${c.label}: ${c.count}`).join('\n') || 'All checks pass'} className={cx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium', tone)}>
       {hard || soft ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
       {text}
     </Link>
@@ -206,6 +211,29 @@ function ChecksButton() {
 }
 
 export default function App() {
+  return (
+    <HelpProvider>
+      <Shell />
+    </HelpProvider>
+  );
+}
+
+function HelpButton() {
+  const { openHelp } = useHelp();
+  return (
+    <button
+      data-tour="help"
+      onClick={() => openHelp()}
+      aria-label="Help for this screen (F1)"
+      title="Help for this screen (F1)"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-brand-700"
+    >
+      <CircleHelp size={18} />
+    </button>
+  );
+}
+
+function Shell() {
   const settings = useSettings();
   const nav = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -242,7 +270,7 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-300" aria-label="Main menu">
+      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-300" aria-label="Main menu" data-tour="nav">
         <div className="flex items-center gap-2.5 px-4 py-4">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">{initials}</div>
           <div className="min-w-0">
@@ -285,6 +313,7 @@ export default function App() {
               </span>
             )}
             <ChecksButton />
+            <HelpButton />
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>
         </header>
@@ -301,6 +330,8 @@ export default function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/import" element={<ImportPage />} />
+            <Route path="/help" element={<HelpCenter />} />
+            <Route path="/help/:id" element={<HelpCenter />} />
           </Routes>
         </main>
       </div>

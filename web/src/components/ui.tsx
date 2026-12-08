@@ -51,9 +51,9 @@ export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLS
   );
 }
 
-export function Field({ label, children, className, hint }: { label: string; children: ReactNode; className?: string; hint?: string }) {
+export function Field({ label, children, className, hint, tour }: { label: string; children: ReactNode; className?: string; hint?: string; tour?: string }) {
   return (
-    <label className={cx('block', className)}>
+    <label className={cx('block', className)} data-tour={tour}>
       <span className="mb-1 block text-xs font-medium text-slate-500">{label}</span>
       {children}
       {hint && <span className="mt-0.5 block text-[11px] text-slate-400">{hint}</span>}
@@ -61,9 +61,9 @@ export function Field({ label, children, className, hint }: { label: string; chi
   );
 }
 
-export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, actions, children, className, tour }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; tour?: string }) {
   return (
-    <section className={cx('rounded-xl border border-slate-200 bg-white shadow-sm', className)}>
+    <section className={cx('rounded-xl border border-slate-200 bg-white shadow-sm', className)} data-tour={tour}>
       {(title || actions) && (
         <header className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
           <h3 className="text-sm font-semibold text-slate-800">{title}</h3>

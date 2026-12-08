@@ -245,7 +245,7 @@ export default function DocumentForm() {
         actions={
           <>
             {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft <kbd className="ml-1 hidden lg:inline">Ctrl S</kbd></Button>}
-            {editable && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post <kbd className="ml-1 hidden border-brand-500 bg-brand-700 text-brand-100 lg:inline">Ctrl ↵</kbd></Button>}
+            {editable && <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post <kbd className="ml-1 hidden border-brand-500 bg-brand-700 text-brand-100 lg:inline">Ctrl ↵</kbd></Button>}
             {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && (
               <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>
@@ -273,7 +273,7 @@ export default function DocumentForm() {
       <Card>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {info.party !== 'none' && (
-            <Field label={info.party === 'vendor' ? 'Vendor' : 'Customer'} className="col-span-2">
+            <Field label={info.party === 'vendor' ? 'Vendor' : 'Customer'} className="col-span-2" tour="doc-party">
               <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} />
             </Field>
           )}
@@ -298,7 +298,7 @@ export default function DocumentForm() {
                   {Object.entries(meta.data!.states).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
                 </Select>
               </Field>
-              <Field label="GST type" hint={inter ? 'Inter-state: IGST' : 'Intra-state: CGST + SGST'}>
+              <Field tour="doc-gst" label="GST type" hint={inter ? 'Inter-state: IGST' : 'Intra-state: CGST + SGST'}>
                 <Select value={doc.gst_mode} disabled={!editable} onChange={(e) => set('gst_mode', e.target.value)}>
                   <option value="gst">GST bill</option>
                   <option value="non_gst">Non-GST bill</option>
@@ -315,7 +315,7 @@ export default function DocumentForm() {
             </Field>
           )}
           {(type === 'PURCHASE_BILL' || type === 'SALES_INVOICE') && (
-            <Field label="Stock" className="col-span-2">
+            <Field label="Stock" className="col-span-2" tour="doc-stock">
               <label className="flex items-center gap-2 py-1.5 text-sm">
                 <input type="checkbox" checked={allSkip} disabled={!editable} onChange={(e) => setLines((ls) => ls.map((l) => ({ ...l, skip_stock: e.target.checked ? 1 : 0 })))} />
                 {type === 'PURCHASE_BILL' ? 'Goods already received on a Material Inward (GRN)' : 'Goods already sent on a Delivery Challan'}
@@ -376,7 +376,7 @@ export default function DocumentForm() {
         </div>
       </Card>
 
-      <Card title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
+      <Card tour="doc-lines" title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
         <div className="-m-4 overflow-x-auto">
           <table className="w-full text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-slate-500">
             <thead className="bg-slate-50">
@@ -479,7 +479,7 @@ export default function DocumentForm() {
           </div>
         </Card>
         {priced ? (
-          <Card title="Totals">
+          <Card title="Totals" tour="doc-totals">
             <dl className="space-y-1.5 text-sm">
               <div className="flex items-center justify-between">
                 <dt className="text-slate-500" title="Freight is taxed at the GST rate of the line with the largest value">Freight ₹ <span className="text-xs text-slate-400">(taxed)</span></dt>
