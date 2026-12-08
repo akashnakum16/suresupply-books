@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
 import { useAccounts, useMeta } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import DocumentForm from '../pages/DocumentForm';
 import { DocFiles } from './Files';
 import { CostPanel } from '../costing/CostPanel';
@@ -238,16 +239,20 @@ export default function VoucherForm() {
       } else setNotice({ tone: 'ok', text: 'Draft saved.' });
       await after(res.id);
     });
-  const action = (path: string, confirmText?: string, body?: unknown) =>
+  const vLabel = `${info?.label ?? 'voucher'} ${doc?.doc_no ?? ''}`.trim();
+  const amend = () =>
     run(async () => {
-      if (confirmText && !window.confirm(confirmText)) return;
-      await api.post(`/api/documents/${id}/${path}`, body);
+      if (!(await confirmAmend(vLabel))) return;
+      await api.post(`/api/documents/${id}/amend`);
       await after(id!);
+    });
+  const cancelDoc = () =>
+    run(async () => {
+      if (await cancelPostedDoc(Number(id), vLabel)) await after(id!);
     });
   const del = () =>
     run(async () => {
-      if (!window.confirm('Delete this draft?')) return;
-      await api.del(`/api/documents/${id}`);
+      if (!(await deleteDraftDoc(Number(id), vLabel))) return;
       await qc.invalidateQueries({ queryKey: ['documents'] });
       nav(`/docs/${type}`);
     });
@@ -259,21 +264,18 @@ export default function VoucherForm() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={
-          <span className="flex items-center gap-3">
-            {doc ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
-            {doc && <Pill tone={doc.status}>{doc.status}</Pill>}
-          </span>
-        }
-        subtitle={<Link to={`/docs/${type}`} className="text-brand-600">← All {info.label}s</Link>}
+        title={doc ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
+        badge={doc ? <Pill tone={doc.status}>{doc.status}</Pill> : undefined}
+        subtitle={doc?.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc?.status === 'cancelled' ? 'Cancelled' : undefined}
         actions={
           <>
+            <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
             {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft</Button>}
             {editable && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
             {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}><Printer size={15} /> Print / PDF</Button>}
-            {doc?.status === 'posted' && <Button disabled={busy} onClick={() => action('amend', 'Reopen this voucher as a draft to correct it? Its ledger entries are removed until you post again.')}><Undo2 size={15} /> Amend</Button>}
-            {doc?.status === 'posted' && <Button variant="danger" disabled={busy} onClick={() => { const r = window.prompt('Reason for cancelling?'); if (r !== null) action('cancel', undefined, { reason: r }); }}><Ban size={15} /> Cancel</Button>}
+            {doc?.status === 'posted' && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
+            {doc?.status === 'posted' && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
           </>
         }
       />

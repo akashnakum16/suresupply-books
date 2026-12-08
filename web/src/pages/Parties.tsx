@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { api, inr, type Party } from '../api';
+import { api, inr, partyCodes, type Party } from '../api';
 import { useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { PartyLedger } from './Reports';
+import { RowActions, deleteMaster } from '../components/RowActions';
 
-const blank: Partial<Party> = { code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
+
+const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
 export default function Parties() {
   const qc = useQueryClient();
@@ -26,16 +28,25 @@ export default function Parties() {
 
   const rows = data.filter(
     (p) =>
-      (!q || `${p.name} ${p.code} ${p.gstin ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
+      (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
       (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)),
   );
 
-  const nextCode = () => String(Math.max(0, ...data.map((p) => Number(p.code.replace(/\D/g, '')) || 0)) + 1).padStart(3, '0');
+  const next = useQuery({ queryKey: ['parties', 'next-codes'], queryFn: () => api.get<{ customer: string; vendor: string }>('/api/parties/next-codes') });
+  const setRole = (role: 'is_customer' | 'is_vendor', on: boolean) =>
+    setEdit((x) => {
+      const codeKey = role === 'is_customer' ? 'customer_code' : 'vendor_code';
+      const suggested = role === 'is_customer' ? next.data?.customer : next.data?.vendor;
+      return { ...x, [role]: on ? 1 : 0, [codeKey]: on && !x?.[codeKey] ? (suggested ?? '') : x?.[codeKey] };
+    });
 
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const body = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)) };
+      const body: Partial<Party> = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)) };
+      delete body.code;
+      if (!body.is_customer) body.customer_code = null;
+      if (!body.is_vendor) body.vendor_code = null;
       if (edit!.id) await api.put(`/api/parties/${edit!.id}`, body);
       else await api.post('/api/parties', body);
       const name = String(edit!.name ?? '');
@@ -58,8 +69,8 @@ export default function Parties() {
     <div>
       <PageHeader
         title="Customers & Vendors"
-        subtitle={`${data.length} parties. One record can be both a customer and a vendor.`}
-        actions={<Button variant="primary" onClick={() => setEdit({ ...blank, code: nextCode() })}><Plus size={16} /> New party</Button>}
+        subtitle={`${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`}
+        actions={<Button variant="primary" onClick={async () => { const n = await next.refetch(); setEdit({ ...blank, customer_code: n.data?.customer ?? '' }); }}><Plus size={16} /> New party</Button>}
       />
       <div className="mb-3 flex gap-2">
         <Input className="!w-72" placeholder="Search name, code, GSTIN" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -78,14 +89,20 @@ export default function Parties() {
             const b = bal.get(p.id) ?? 0;
             return (
               <tr key={p.id} className={p.active ? '' : 'opacity-50'}>
-                <td className="text-slate-500">{p.code}</td>
+                <td className="whitespace-nowrap font-mono text-xs text-slate-500">{partyCodes(p)}</td>
                 <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => setEdit(p)}>{p.name}</button></td>
                 <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>
                 <td className="font-mono text-xs">{p.gstin}</td>
                 <td>{p.state}</td>
                 <td className="text-slate-500">{[p.contact_person, p.mobile].filter(Boolean).join(' · ')}</td>
                 <td className="num">{b === 0 ? '—' : <span className={b > 0 ? 'text-emerald-700' : 'text-red-600'}>{inr(Math.abs(b))} {b > 0 ? 'Dr' : 'Cr'}</span>}</td>
-                <td><Button size="sm" variant="ghost" onClick={() => setLedger(p)}>Ledger</Button></td>
+                <td>
+                  <RowActions
+                    onView={() => setLedger(p)}
+                    onEdit={() => setEdit(p)}
+                    onDelete={() => void deleteMaster('parties', p, () => qc.invalidateQueries({ queryKey: ['parties'] }))}
+                  />
+                </td>
               </tr>
             );
           })}
@@ -95,13 +112,18 @@ export default function Parties() {
       <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Code"><Input {...f('code')} /></Field>
-          <Field label="Name" className="col-span-2"><Input {...f('name')} autoFocus /></Field>
+          <Field label="Name" className="col-span-3"><Input {...f('name')} autoFocus /></Field>
           <Field label="Role">
             <div className="flex gap-4 py-1.5 text-sm">
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!edit?.is_customer} onChange={(e) => setEdit((x) => ({ ...x, is_customer: e.target.checked ? 1 : 0 }))} /> Customer</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!edit?.is_vendor} onChange={(e) => setEdit((x) => ({ ...x, is_vendor: e.target.checked ? 1 : 0 }))} /> Vendor</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!edit?.is_customer} onChange={(e) => setRole('is_customer', e.target.checked)} /> Customer</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!edit?.is_vendor} onChange={(e) => setRole('is_vendor', e.target.checked)} /> Vendor</label>
             </div>
+          </Field>
+          <Field label="Customer code" hint="Own series: C-001, C-002…">
+            <Input {...f('customer_code')} disabled={!edit?.is_customer} placeholder={edit?.is_customer ? next.data?.customer : 'Not a customer'} />
+          </Field>
+          <Field label="Vendor code" hint="Own series: V-001, V-002…">
+            <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
           </Field>
           <Field label="GSTIN" hint="State and PAN fill in from the GSTIN"><Input {...f('gstin')} className="uppercase" /></Field>
           <Field label="State">

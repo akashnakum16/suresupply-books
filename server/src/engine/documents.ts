@@ -1,6 +1,10 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
 import { CHALLAN_PURPOSES, DOC_TYPES, INWARD_CATEGORIES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+
+/** Party code shown on a document: customer code on sales documents, vendor code otherwise. */
+const SALES_TYPES = Object.entries(DOC_TYPES).filter(([, t]) => t.side === 'sales').map(([k]) => `'${k}'`).join(',');
+const PARTY_CODE_SQL = `CASE WHEN d.doc_type IN (${SALES_TYPES}) THEN COALESCE(p.customer_code, p.vendor_code, p.code) ELSE COALESCE(p.vendor_code, p.customer_code, p.code) END`;
 import { autoAllocate, validateAllocations } from './allocations.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
@@ -358,7 +362,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
 export function getDocument(db: DB, id: number) {
   const doc = db
     .prepare(
-      `SELECT d.*, p.name AS party_name, p.code AS party_code, p.gstin AS party_gstin, p.state AS party_state,
+      `SELECT d.*, p.name AS party_name, ${PARTY_CODE_SQL} AS party_code, p.gstin AS party_gstin, p.state AS party_state,
               p.address AS party_address, a.doc_no AS against_no, a.doc_type AS against_type, ba.name AS bank_account_name
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN documents a ON a.id = d.against_id
          LEFT JOIN accounts ba ON ba.id = d.bank_account_id
@@ -441,7 +445,7 @@ export function listDocuments(db: DB, f: ListFilter) {
   const rows = db
     .prepare(
       `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, d.party_ref, d.taxable, d.cgst, d.sgst, d.igst, d.total,
-              d.reason, d.return_expected, p.name AS party_name, p.code AS party_code,
+              d.reason, d.return_expected, p.name AS party_name, ${PARTY_CODE_SQL} AS party_code,
               (SELECT COUNT(*) FROM document_lines l WHERE l.document_id = d.id) AS line_count
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id ${w}
         ORDER BY d.doc_date DESC, d.id DESC LIMIT @limit OFFSET @offset`,

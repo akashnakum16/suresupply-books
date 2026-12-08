@@ -1,6 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { RowActions, cancelPostedDoc, deleteDraftDoc } from '../components/RowActions';
+import { toast } from '../components/Feedback';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Ban, Plus } from 'lucide-react';
 import { api, inr, inrShort, fmtDate } from '../api';
 import { useMeta } from '../hooks';
 import { Button, Empty, Input, PageHeader, Pill, Select, Stat, Table } from '../components/ui';
@@ -41,6 +44,10 @@ export default function DocumentList() {
     setSp(n, { replace: true });
   };
   const navTo = useNavigate();
+  const qc = useQueryClient();
+  const reload = () => qc.invalidateQueries({ queryKey: ['documents'] });
+  const label = (r: Row) => `${meta.data?.docTypes[r.doc_type]?.label ?? 'Document'} ${r.doc_no}`;
+  const safely = (fn: () => Promise<boolean>) => fn().then((ok) => { if (ok) void reload(); }, (e: Error) => { toast(e.message, "error"); });
   const thisMonth = new Date().toISOString().slice(0, 7);
   const posted = data.filter((r) => r.status === 'posted');
   const sum = (k: 'taxable' | 'total') => data.filter((r) => r.status === 'posted').reduce((a, r) => a + r[k], 0);
@@ -90,11 +97,12 @@ export default function DocumentList() {
               {priced && <th className="!text-right">GST ₹</th>}
               {priced && <th className="!text-right">Total ₹</th>}
               <th>Status</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {data.map((r) => (
-              <tr key={r.id} className="cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navTo(`/docs/${r.doc_type}/${r.id}`); }}>
+              <tr key={r.id} className="cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) navTo(`/docs/${r.doc_type}/${r.id}`); }}>
                 <td><Link className="font-mono text-xs font-medium text-brand-700 hover:underline" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link></td>
                 <td className="whitespace-nowrap">{fmtDate(r.doc_date)}</td>
                 {!info && <td>{meta.data?.docTypes[r.doc_type]?.label}</td>}
@@ -106,6 +114,25 @@ export default function DocumentList() {
                 {priced && <td className="num">{inr(r.cgst + r.sgst + r.igst)}</td>}
                 {priced && <td className="num font-medium">{inr(r.total)}</td>}
                 <td><Pill tone={r.status}>{r.status}</Pill></td>
+                <td>
+                  <RowActions
+                    onView={() => navTo(`/docs/${r.doc_type}/${r.id}`)}
+                    onPrint={() => window.open(`/api/documents/${r.id}/print`, '_blank')}
+                    onEdit={() => navTo(`/docs/${r.doc_type}/${r.id}`)}
+                    canEdit={r.status === 'draft'}
+                    editTitle="Edit draft"
+                    onDelete={() => void safely(() => deleteDraftDoc(r.id, label(r)))}
+                    canDelete={r.status === 'draft'}
+                    deleteTitle="Delete draft"
+                    extra={
+                      r.status === 'posted' ? (
+                        <button type="button" title="Cancel (void) this document" aria-label="Cancel document" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" onClick={() => void safely(() => cancelPostedDoc(r.id, label(r)))}>
+                          <Ban size={16} />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -116,7 +143,7 @@ export default function DocumentList() {
                 <td className="num">{inr(sum('taxable'))}</td>
                 <td></td>
                 <td className="num">{inr(sum('total'))}</td>
-                <td></td>
+                <td colSpan={2}></td>
               </tr>
             </tfoot>
           )}

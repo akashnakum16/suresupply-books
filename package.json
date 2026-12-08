@@ -1,6 +1,6 @@
 {
   "name": "suresupply-books",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Local GST accounting and inventory app for SureSupply",
   "main": "electron/main.cjs",

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft } from 'lucide-react';
-import { api, inr, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
+import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, ArrowLeft } from 'lucide-react';
+import { api, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
 import { toast } from '../components/Feedback';
+import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
 
@@ -129,7 +130,7 @@ export default function DocumentForm() {
     () =>
       (parties.data ?? [])
         .filter((p) => !info || info.party === 'any' || info.party === 'none' || (info.party === 'customer' ? p.is_customer : p.is_vendor))
-        .map((p) => ({ value: p.id, label: p.name, sub: [p.code, p.gstin, p.state].filter(Boolean).join(' · ') })),
+        .map((p) => ({ value: p.id, label: p.name, sub: [partyCodes(p), p.gstin, p.state].filter(Boolean).join(' · '), search: `${p.name} ${partyCodes(p)} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} ${p.gstin ?? ''}` })),
     [parties.data, info],
   );
   const itemOptions = useMemo(
@@ -268,11 +269,16 @@ export default function DocumentForm() {
       await refresh(res.id);
     }, andPost ? 'Posting…' : 'Saving…');
 
-  const action = (path: string, confirmText?: string, body?: unknown) =>
+  const docLabel = `${info?.label ?? 'document'} ${doc?.doc_no ?? ''}`.trim();
+  const amend = () =>
     run(async () => {
-      if (confirmText && !window.confirm(confirmText)) return;
-      await api.post(`/api/documents/${id}/${path}`, body);
+      if (!(await confirmAmend(docLabel))) return;
+      await api.post(`/api/documents/${id}/amend`);
       await refresh();
+    });
+  const cancelDoc = () =>
+    run(async () => {
+      if (await cancelPostedDoc(Number(id), docLabel)) await refresh();
     });
 
   const convert = (to: string) =>
@@ -286,11 +292,9 @@ export default function DocumentForm() {
 
   const del = () =>
     run(async () => {
-      if (!window.confirm('Delete this draft?')) return;
-      await api.del(`/api/documents/${id}`);
+      if (!(await deleteDraftDoc(Number(id), doc?.doc_no || docLabel))) return;
       clearRecovery(formKey);
       await qc.invalidateQueries({ queryKey: ['documents'] });
-      toast('Draft deleted.', 'info');
       guard.allowNextNavigation();
       nav(`/docs/${type}`);
     });
@@ -334,13 +338,14 @@ export default function DocumentForm() {
         subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'Ctrl+S saves a draft. Ctrl+Enter posts it.' : undefined}
         actions={
           <>
+            <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
             {id && (
               <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>
                 <Printer size={15} /> Print / PDF
               </Button>
             )}
-            {doc.status === 'posted' && <Button disabled={busy} onClick={() => action('amend', 'Reopen this document as a draft to correct it? Its ledger and stock entries are removed until you post again.')}><Undo2 size={15} /> Amend</Button>}
-            {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={() => { const r = window.prompt('Reason for cancelling?'); if (r !== null) action('cancel', undefined, { reason: r }); }}><Ban size={15} /> Cancel</Button>}
+            {doc.status === 'posted' && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
+            {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
             {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
           </>
         }

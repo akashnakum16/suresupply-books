@@ -6,6 +6,7 @@
  * -> invoice), posts them in date order and finally compares the result with the workbook's own totals.
  */
 import ExcelJS from 'exceljs';
+import { internalCode } from '../engine/masters.js';
 import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
 import { saveDocument, postDocument, type DocIn, type LineIn } from '../engine/documents.js';
@@ -152,12 +153,13 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
 
     // ---------------------------------------------------------------- parties
     const insParty = db.prepare(
-      `INSERT INTO parties(code,name,is_customer,is_vendor,gstin,pan,state,state_code,address,contact_person,mobile,email)
-       VALUES (@code,@name,@is_customer,@is_vendor,@gstin,@pan,@state,@state_code,@address,@contact_person,@mobile,@email)`,
+      `INSERT INTO parties(code,customer_code,vendor_code,name,is_customer,is_vendor,gstin,pan,state,state_code,address,contact_person,mobile,email)
+       VALUES (@code,@customer_code,@vendor_code,@name,@is_customer,@is_vendor,@gstin,@pan,@state,@state_code,@address,@contact_person,@mobile,@email)`,
     );
     const customerId = new Map<string, number>();
     const vendorId = new Map<string, number>();
-    const codesUsed = new Map<string, { id: number; name: string }>();
+    // Customers and vendors are numbered separately (customer 001 and vendor 001 are different parties).
+    const byName = new Map<string, number>();
     const addParty = (r: Row, kind: 'customer' | 'vendor') => {
       let code = str(r['Code']).padStart(3, '0');
       const name = str(r['Name']);
@@ -166,25 +168,33 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
       let stateCode = str(r['St Code']).padStart(2, '0');
       if ((!stateCode || stateCode === '00') && gstin) stateCode = gstin.slice(0, 2);
       if (stateCode === '00') stateCode = '';
-      const prior = codesUsed.get(code);
       const map = kind === 'customer' ? customerId : vendorId;
-      const sheetCode = str(r['Code']).padStart(3, '0');
-      if (prior && prior.name.toUpperCase() === name.toUpperCase()) {
-        db.prepare(`UPDATE parties SET is_${kind} = 1 WHERE id = ?`).run(prior.id);
-        if (!map.has(sheetCode)) map.set(sheetCode, prior.id);
-        return;
-      }
-      if (prior) {
-        const newCode = (kind === 'vendor' ? 'V' : 'C') + code;
-        issue(
-          map.has(sheetCode)
-            ? `Code ${code} appears twice on the ${kind === 'vendor' ? 'Vendors' : 'Customers'} sheet (${prior.name} / ${name}). Documents with code ${code} were linked to ${prior.name}, as Excel does; ${name} was given code ${newCode}.`
-            : `Code ${code} is used by a customer and a vendor (${prior.name} / ${name}). ${name} was given code ${newCode}.`,
-        );
+      const col = kind === 'customer' ? 'customer_code' : 'vendor_code';
+      const sheetCode = code;
+      if (map.has(sheetCode)) {
+        const prior = db.prepare('SELECT name FROM parties WHERE id = ?').get(map.get(sheetCode)) as { name: string };
+        let n = 1;
+        while (db.prepare(`SELECT 1 FROM parties WHERE ${col} = ?`).get(`${code}-${n}`)) n++;
+        const newCode = `${code}-${n}`;
+        issue(`Code ${code} appears twice on the ${kind === 'vendor' ? 'Vendors' : 'Customers'} sheet (${prior.name} / ${name}). Documents with code ${code} were linked to ${prior.name}, as Excel does; ${name} was given code ${newCode}.`);
         code = newCode;
       }
+      // Same party on both sheets: one record that is both customer and vendor.
+      const same = byName.get(name.toUpperCase());
+      if (same !== undefined) {
+        const p = db.prepare('SELECT customer_code, vendor_code FROM parties WHERE id = ?').get(same) as { customer_code: string | null; vendor_code: string | null };
+        if (!(kind === 'customer' ? p.customer_code : p.vendor_code)) {
+          const cc = kind === 'customer' ? code : p.customer_code;
+          const vc = kind === 'vendor' ? code : p.vendor_code;
+          db.prepare(`UPDATE parties SET is_${kind} = 1, ${col} = ?, code = ? WHERE id = ?`).run(code, internalCode(cc, vc), same);
+          if (!map.has(sheetCode)) map.set(sheetCode, same);
+          return;
+        }
+      }
       const res = insParty.run({
-        code,
+        code: internalCode(kind === 'customer' ? code : null, kind === 'vendor' ? code : null),
+        customer_code: kind === 'customer' ? code : null,
+        vendor_code: kind === 'vendor' ? code : null,
         name,
         is_customer: kind === 'customer' ? 1 : 0,
         is_vendor: kind === 'vendor' ? 1 : 0,
@@ -198,7 +208,7 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
         email: str(r['Email']) || null,
       });
       const id = Number(res.lastInsertRowid);
-      codesUsed.set(code, { id, name });
+      byName.set(name.toUpperCase(), id);
       if (!map.has(sheetCode)) map.set(sheetCode, id); // Excel lookups return the first match
       count(kind === 'customer' ? 'customers' : 'vendors');
       if (gstin && gstin === str(sm['GSTIN']).toUpperCase()) issue(`${name} has your own company GSTIN (${gstin}). Please correct it in Parties.`);
