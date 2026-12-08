@@ -1,0 +1,127 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import { api, inr, inrShort, fmtDate } from '../api';
+import { useMeta } from '../hooks';
+import { Button, Empty, Input, PageHeader, Pill, Select, Stat, Table } from '../components/ui';
+
+interface Row {
+  id: number;
+  doc_type: string;
+  doc_no: string;
+  doc_date: string;
+  status: string;
+  party_ref: string | null;
+  party_name: string | null;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+  reason: string | null;
+  line_count: number;
+}
+
+export default function DocumentList() {
+  const { type = 'ALL' } = useParams();
+  const [sp, setSp] = useSearchParams();
+  const meta = useMeta();
+  const q = sp.get('q') ?? '';
+  const status = sp.get('status') ?? '';
+  const from = sp.get('from') ?? '';
+  const to = sp.get('to') ?? '';
+  const params = new URLSearchParams({ ...(type !== 'ALL' && { type }), ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) });
+  const { data = [], isLoading } = useQuery({ queryKey: ['documents', type, q, status, from, to], queryFn: () => api.get<Row[]>(`/api/documents?${params}`) });
+  const info = meta.data?.docTypes[type];
+  const priced = info ? info.priced : true;
+  const set = (k: string, v: string) => {
+    const n = new URLSearchParams(sp);
+    if (v) n.set(k, v);
+    else n.delete(k);
+    setSp(n, { replace: true });
+  };
+  const navTo = useNavigate();
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const posted = data.filter((r) => r.status === 'posted');
+  const sum = (k: 'taxable' | 'total') => data.filter((r) => r.status === 'posted').reduce((a, r) => a + r[k], 0);
+
+  return (
+    <div>
+      <PageHeader
+        title={info ? info.label + 's' : 'Search results'}
+        subtitle={info ? undefined : `Matching "${q}"`}
+        actions={info && <Link to={`/docs/${type}/new`}><Button variant="primary"><Plus size={16} /> New {info.label}</Button></Link>}
+      />
+      {info && data.length > 0 && !q && !status && !from && !to && (
+        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
+          <Stat label={`${info.label}s`} value={data.length} />
+          <Stat label="Drafts not posted" value={data.filter((r) => r.status === 'draft').length} tone={data.some((r) => r.status === 'draft') ? 'bad' : undefined} />
+          <Stat label="This month" value={priced ? inrShort(posted.filter((r) => r.doc_date.startsWith(thisMonth)).reduce((a, r) => a + r.total, 0)) : posted.filter((r) => r.doc_date.startsWith(thisMonth)).length} />
+          {priced && <Stat label="All posted (incl. GST)" value={inrShort(sum('total'))} />}
+        </div>
+      )}
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Input className="!w-64" placeholder="Search no, party, ref" value={q} onChange={(e) => set('q', e.target.value)} />
+        <Select className="!w-36" value={status} onChange={(e) => set('status', e.target.value)}>
+          <option value="">All status</option>
+          <option value="draft">Draft</option>
+          <option value="posted">Posted</option>
+          <option value="cancelled">Cancelled</option>
+        </Select>
+        <Input type="date" className="!w-40" value={from} onChange={(e) => set('from', e.target.value)} />
+        <Input type="date" className="!w-40" value={to} onChange={(e) => set('to', e.target.value)} />
+      </div>
+      {isLoading ? (
+        <div className="text-slate-500">Loading…</div>
+      ) : !data.length ? (
+        <Empty>No documents yet.{info && <> Click <b>New {info.label}</b> to create one.</>}</Empty>
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Date</th>
+              {!info && <th>Type</th>}
+              <th>Party</th>
+              <th>{info?.partyRefLabel ?? 'Reference'}</th>
+              {!priced && <th>Reason</th>}
+              <th className="!text-right">Lines</th>
+              {priced && <th className="!text-right">Taxable ₹</th>}
+              {priced && <th className="!text-right">GST ₹</th>}
+              {priced && <th className="!text-right">Total ₹</th>}
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((r) => (
+              <tr key={r.id} className="cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navTo(`/docs/${r.doc_type}/${r.id}`); }}>
+                <td><Link className="font-mono text-xs font-medium text-brand-700 hover:underline" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link></td>
+                <td className="whitespace-nowrap">{fmtDate(r.doc_date)}</td>
+                {!info && <td>{meta.data?.docTypes[r.doc_type]?.label}</td>}
+                <td className="max-w-64"><div className="truncate" title={r.party_name ?? ''}>{r.party_name}</div></td>
+                <td className="max-w-48 text-slate-500"><div className="truncate" title={r.party_ref ?? ''}>{r.party_ref}</div></td>
+                {!priced && <td className="text-slate-500">{r.reason}</td>}
+                <td className="num">{r.line_count}</td>
+                {priced && <td className="num">{inr(r.taxable)}</td>}
+                {priced && <td className="num">{inr(r.cgst + r.sgst + r.igst)}</td>}
+                {priced && <td className="num font-medium">{inr(r.total)}</td>}
+                <td><Pill tone={r.status}>{r.status}</Pill></td>
+              </tr>
+            ))}
+          </tbody>
+          {priced && info && (
+            <tfoot>
+              <tr className="border-t bg-slate-50 font-semibold">
+                <td colSpan={5} className="text-right text-xs text-slate-500">Posted total</td>
+                <td className="num">{inr(sum('taxable'))}</td>
+                <td></td>
+                <td className="num">{inr(sum('total'))}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          )}
+        </Table>
+      )}
+    </div>
+  );
+}

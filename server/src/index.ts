@@ -1,0 +1,118 @@
+import path from 'node:path';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { openDb } from './db/index.js';
+import { buildApp } from './app.js';
+import { applyPendingRestore, backup, closeDb, integrity } from './system/backup.js';
+import { createLog, type BooksLog } from './system/logs.js';
+import type { SystemContext } from './system/routes.js';
+import { lanEnabled, runtime } from './lan.js';
+export { bookEvents } from './engine/events.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export interface StartOptions {
+  dataDir?: string;
+  port?: number;
+  host?: string;
+  webDir?: string;
+  /** Log folder. Defaults to <dataDir>/logs. */
+  logDir?: string;
+}
+
+function appVersion(): string {
+  for (const p of [path.join(here, '../../package.json'), path.join(here, '../package.json')]) {
+    try {
+      return JSON.parse(readFileSync(p, 'utf8')).version ?? '';
+    } catch {
+      /* try next */
+    }
+  }
+  return '';
+}
+
+export interface StopOptions {
+  /** Take the "close" backup before closing. Default true. */
+  backup?: boolean;
+  /** Also take a safety backup with this reason, e.g. 'before-update'. */
+  safety?: string;
+}
+
+export async function start(opts: StartOptions = {}) {
+  const dataDir = opts.dataDir ?? process.env.BOOKS_DATA_DIR ?? path.join(os.homedir(), 'SureSupplyBooks');
+  mkdirSync(dataDir, { recursive: true });
+  const dbFile = path.join(dataDir, 'books.db');
+  const backupDir = path.join(dataDir, 'backups');
+  const log: BooksLog = createLog(opts.logDir ?? path.join(dataDir, 'logs'));
+
+  // A restore chosen in Settings is applied here, before the database is opened.
+  const restore = applyPendingRestore(dataDir);
+  if (restore.restored) log.write('info', 'restore', `Restored books.db. Previous file kept as ${restore.safetyBackup ?? '(none)'}`);
+  if (restore.error) log.write('error', 'restore', `Staged restore rejected: ${restore.error}`);
+
+  const db = openDb(dbFile);
+  const startup: SystemContext['startup'] = { integrity: integrity(db), restored: restore.restored ? restore.safetyBackup ?? 'yes' : undefined, restoreError: restore.error };
+  if (!startup.integrity.ok) log.write('error', 'db', `Integrity check failed: ${startup.integrity.message}`);
+  try {
+    const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+    const r = backup(db, backupDir, 'daily', { copyDir });
+    if (r) log.write('info', 'backup', `Daily backup ${r.file.name}${r.copyError ? ` (extra copy failed: ${r.copyError})` : ''}`);
+  } catch (e) {
+    startup.dailyBackupError = (e as Error).message;
+    log.write('error', 'backup', 'Daily backup failed', e);
+  }
+
+  const system: SystemContext = { dataDir, dbFile, backupDir, log, version: appVersion(), startup };
+  const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
+  const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system });
+  const port = opts.port ?? Number(process.env.PORT ?? 4180);
+  // Phone access (Settings) makes the server reachable on the office network; otherwise only this computer can connect.
+  const host = opts.host ?? process.env.HOST ?? (lanEnabled(db) ? '0.0.0.0' : '127.0.0.1');
+  try {
+    await app.listen({ port, host });
+  } catch (e) {
+    closeDb(db);
+    throw e;
+  }
+  runtime.host = host;
+  runtime.port = (app.server.address() as { port: number }).port;
+  log.write('info', 'app', `Started v${system.version} on ${host}:${(app.server.address() as { port: number }).port}, data in ${dataDir}`);
+
+  let stopped: Promise<void> | null = null;
+  /** Stops taking requests, backs up, flushes the WAL and closes the database. Safe to call twice. */
+  const stop = (o: StopOptions = {}) =>
+    (stopped ??= (async () => {
+      try {
+        await app.close();
+      } catch (e) {
+        log.write('warn', 'app', 'HTTP server did not close cleanly', e);
+      }
+      if (o.backup !== false) {
+        try {
+          const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+          backup(db, backupDir, 'close', { copyDir });
+          if (o.safety) backup(db, backupDir, 'safety', { why: o.safety, copyDir });
+        } catch (e) {
+          log.write('error', 'backup', 'Backup on close failed', e);
+        }
+      }
+      closeDb(db);
+      log.write('info', 'app', 'Closed cleanly');
+    })());
+
+  return { app, db, port, dataDir, backupDir, log, stop };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  start()
+    .then(({ stop }) => {
+      // Ctrl+C in a terminal: close the database properly instead of just dying.
+      for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => void stop().finally(() => process.exit(0)));
+    })
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    });
+}

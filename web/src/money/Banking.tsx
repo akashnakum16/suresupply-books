@@ -1,0 +1,658 @@
+// Banking: statement import, to-do triage with suggestions, rules, reconciliation.
+import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCheck, Link2, Plus, Upload, Wand2 } from 'lucide-react';
+import { api, fmtDate, inr, today } from '../api';
+import { Alert, Button, Card, Empty, Field, Input, Kpi, Modal, PageHeader, Pill, Select, Table, cx } from '../components/ui';
+import { Combo } from '../components/Combo';
+import { toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
+
+interface Suggestion {
+  action: 'RECEIPT' | 'PAYMENT' | 'EXPENSE' | 'CONTRA' | 'IGNORE';
+  party_id?: number | null;
+  account_id?: number | null;
+  gst_rate?: number;
+  itc?: boolean;
+  allocations?: { to_doc_id: number; amount: number; doc_no: string }[];
+  reason: string;
+  confidence: 'rule' | 'high' | 'medium' | 'low';
+}
+interface Txn {
+  id: number;
+  bank_account_id: number;
+  bank_name: string;
+  txn_date: string;
+  narration: string;
+  ref_no: string | null;
+  withdrawal: number;
+  deposit: number;
+  balance: number | null;
+  status: 'new' | 'matched' | 'posted' | 'ignored';
+  document_id: number | null;
+  doc_no: string | null;
+  doc_type: string | null;
+  note: string | null;
+  suggestion?: Suggestion | null;
+}
+
+const TABS = [
+  ['todo', 'To do'],
+  ['all', 'All lines'],
+  ['upload', 'Import statement'],
+  ['rules', 'Rules'],
+  ['brs', 'Reconciliation'],
+] as const;
+
+const ACTION_LABEL: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Contra', IGNORE: 'Ignore' };
+
+export default function Banking() {
+  const [sp, setSp] = useSearchParams();
+  const tab = sp.get('tab') ?? 'todo';
+  const banks = useBankAccounts();
+  const bankList = (banks.data ?? []).filter((b) => b.l2 !== 'Cash');
+  const bank = Number(sp.get('bank')) || bankList[0]?.id || 0;
+  const set = (k: string, v: string) => {
+    const n = new URLSearchParams(sp);
+    n.set(k, v);
+    setSp(n, { replace: true });
+  };
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Banking" subtitle="Import the bank statement, post each line in one click, and reconcile." actions={<Button onClick={() => setAdding(true)}><Plus size={15} /> Add bank / cash account</Button>} />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {(banks.data ?? []).map((b) => (
+          <button key={b.id} onClick={() => b.l2 !== 'Cash' && set('bank', String(b.id))} className={cx('rounded-xl text-left', b.id === bank && 'ring-2 ring-brand-500')}>
+            <Kpi
+              label={b.name}
+              value={`₹${inr(b.book_balance)}`}
+              sub={
+                b.l2 === 'Cash' ? 'Cash in hand as per books' : b.statement_upto ? `Statement ₹${inr(b.statement_balance)} on ${fmtDate(b.statement_upto)} · ${b.to_do} to do` : 'No statement imported yet'
+              }
+            />
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-1 border-b border-slate-200">
+        {TABS.map(([k, label]) => (
+          <button key={k} onClick={() => set('tab', k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
+            {label}
+            {k === 'todo' && bankList.find((b) => b.id === bank)?.to_do ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-xs text-amber-800">{bankList.find((b) => b.id === bank)!.to_do}</span> : null}
+          </button>
+        ))}
+      </div>
+      {!bank && tab !== 'rules' ? (
+        <Empty>Add your bank account first (button above), then import its statement.</Empty>
+      ) : (
+        <>
+          {tab === 'todo' && <TxnList bank={bank} status="todo" />}
+          {tab === 'all' && <TxnList bank={bank} status="all" />}
+          {tab === 'upload' && <UploadStatement bank={bank} banks={bankList} onDone={() => set('tab', 'todo')} />}
+          {tab === 'rules' && <Rules />}
+          {tab === 'brs' && <Reconciliation bank={bank} />}
+        </>
+      )}
+      <AddAccount open={adding} onClose={() => setAdding(false)} />
+    </div>
+  );
+}
+
+function AddAccount({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<'Bank' | 'Cash'>('Bank');
+  const [no, setNo] = useState('');
+  const [err, setErr] = useState('');
+  const save = async () => {
+    try {
+      await api.post('/api/bank/accounts', { name, kind, account_no: no });
+      await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      await qc.invalidateQueries({ queryKey: ['accounts'] });
+      setName('');
+      setNo('');
+      onClose();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Add bank or cash account">
+      <div className="space-y-3">
+        {err && <Alert>{err}</Alert>}
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bank - HDFC 1234" /></Field>
+        <Field label="Type">
+          <Select value={kind} onChange={(e) => setKind(e.target.value as 'Bank' | 'Cash')}><option>Bank</option><option>Cash</option></Select>
+        </Field>
+        <Field label="Account number (optional)"><Input value={no} onChange={(e) => setNo(e.target.value)} /></Field>
+        <p className="text-xs text-slate-500">For an opening balance, post a Journal Voucher: Dr this account, Cr Opening Balance.</p>
+        <div className="flex justify-end"><Button variant="primary" onClick={save}>Add</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
+  const qc = useQueryClient();
+  const [q, setQ] = useState('');
+  const [st, setSt] = useState(status === 'todo' ? 'todo' : 'all');
+  const { data = [], isLoading } = useQuery({
+    queryKey: ['bank-txns', bank, st, q],
+    queryFn: () => api.get<Txn[]>(`/api/bank/txns?bank=${bank}&status=${st}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+  });
+  const [posting, setPosting] = useState<Txn | null>(null);
+  const [linking, setLinking] = useState<Txn | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['bank-txns'] });
+    await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+    await qc.invalidateQueries({ queryKey: ['documents'] });
+  };
+  const ready = data.filter((t) => t.suggestion && (t.suggestion.confidence === 'rule' || t.suggestion.confidence === 'high'));
+  const bulk = async () => {
+    const r = await api.post<{ posted: number; failed: { id: number; error: string }[] }>('/api/bank/txns/bulk-post', { bank });
+    setMsg({ tone: r.failed.length ? 'warn' : 'ok', text: `Posted ${r.posted} line(s).${r.failed.length ? ` ${r.failed.length} could not be posted: ${r.failed.map((f) => f.error).join('; ')}` : ''}` });
+    await refresh();
+  };
+  const simple = async (t: Txn, path: 'ignore' | 'reopen') => {
+    if (path === 'ignore') {
+      const note = window.prompt('Why ignore this line? (e.g. reversal, duplicate)', 'Reversal');
+      if (note === null) return;
+      await api.post(`/api/bank/txns/${t.id}/ignore`, { note });
+    } else await api.post(`/api/bank/txns/${t.id}/reopen`);
+    await refresh();
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="!w-72" placeholder="Search narration, UTR, voucher" value={q} onChange={(e) => setQ(e.target.value)} />
+        {status === 'all' && (
+          <Select className="!w-40" value={st} onChange={(e) => setSt(e.target.value)}>
+            <option value="all">All</option>
+            <option value="todo">To do</option>
+            <option value="posted">Posted</option>
+            <option value="matched">Matched</option>
+            <option value="ignored">Ignored</option>
+          </Select>
+        )}
+        {status === 'todo' && ready.length > 0 && (
+          <Button variant="primary" onClick={bulk}><CheckCheck size={15} /> Post {ready.length} sure match(es)</Button>
+        )}
+      </div>
+      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      {isLoading ? null : data.length === 0 ? (
+        <Empty>{status === 'todo' ? 'Nothing to do. Every statement line is posted, matched or ignored.' : 'No statement lines yet. Import a statement first.'}</Empty>
+      ) : (
+        <Table className="max-h-[65vh]">
+          <thead>
+            <tr><th>Date</th><th>Narration</th><th className="!text-right">Withdrawal</th><th className="!text-right">Deposit</th><th>{status === 'todo' ? 'Suggestion' : 'Status'}</th><th /></tr>
+          </thead>
+          <tbody>
+            {data.map((t) => (
+              <tr key={t.id}>
+                <td className="whitespace-nowrap">{fmtDate(t.txn_date)}</td>
+                <td className="max-w-md"><div className="truncate" title={t.narration}>{t.narration}</div>{t.ref_no && <div className="text-xs text-slate-400">Ref {t.ref_no}</div>}</td>
+                <td className="num text-red-700">{t.withdrawal ? inr(t.withdrawal) : ''}</td>
+                <td className="num text-emerald-700">{t.deposit ? inr(t.deposit) : ''}</td>
+                <td className="max-w-xs">
+                  {t.status === 'new' ? (
+                    t.suggestion ? (
+                      <div className="text-xs">
+                        <Pill tone={t.suggestion.confidence === 'rule' || t.suggestion.confidence === 'high' ? 'ok' : t.suggestion.confidence === 'medium' ? 'soft' : 'info'}>{ACTION_LABEL[t.suggestion.action]}</Pill>
+                        <div className="mt-0.5 truncate text-slate-500" title={t.suggestion.reason}>{t.suggestion.reason}</div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">No suggestion</span>
+                    )
+                  ) : t.document_id ? (
+                    <Link className="text-brand-600" to={`/docs/${t.doc_type}/${t.document_id}`}>{t.doc_no}</Link>
+                  ) : (
+                    <span className="text-xs text-slate-500">Ignored{t.note ? `: ${t.note}` : ''}</span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap text-right">
+                  {t.status === 'new' ? (
+                    <span className="flex justify-end gap-1">
+                      <Button size="sm" variant="primary" onClick={() => setPosting(t)}>Post</Button>
+                      <Button size="sm" onClick={() => setLinking(t)} title="Already entered? Link it"><Link2 size={13} /></Button>
+                      <Button size="sm" variant="ghost" onClick={() => simple(t, 'ignore')}>Ignore</Button>
+                    </span>
+                  ) : t.status === 'ignored' ? (
+                    <Button size="sm" variant="ghost" onClick={() => simple(t, 'reopen')}>Reopen</Button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      {posting && <PostModal t={posting} onClose={() => setPosting(null)} onDone={async (text) => { setPosting(null); setMsg({ tone: 'ok', text }); await refresh(); }} />}
+      {linking && <LinkModal t={linking} onClose={() => setLinking(null)} onDone={async () => { setLinking(null); await refresh(); }} />}
+    </div>
+  );
+}
+
+/** A short, stable bit of the narration to remember as a rule (drops UTR numbers and dates). */
+function guessPattern(narr: string) {
+  const words = narr
+    .replace(/[/\-_:]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !/\d{4,}/.test(w) && !/^(UPI|NEFT|RTGS|IMPS|MB|IB|TO|BY|FROM|TRF|TRANSFER|CR|DR|INB)$/i.test(w));
+  return words.slice(0, 3).join(' ');
+}
+
+function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone: (msg: string) => void }) {
+  const inflow = t.deposit > 0;
+  const s = t.suggestion;
+  const [action, setAction] = useState<string>(s && s.action !== 'IGNORE' ? s.action : inflow ? 'RECEIPT' : 'PAYMENT');
+  const [partyId, setPartyId] = useState<number | null>(s?.party_id ?? null);
+  const [accountId, setAccountId] = useState<number | null>(s?.account_id ?? null);
+  const [gst, setGst] = useState(s?.gst_rate ?? 0);
+  const [itc, setItc] = useState(s?.itc ?? true);
+  const [desc, setDesc] = useState('');
+  const [tds, setTds] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [pattern, setPattern] = useState(guessPattern(t.narration));
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const partyOptions = usePartyOptions(inflow ? 'customer' : 'vendor');
+  const ledgers = useAccountOptions();
+  const expenseHeads = useAccountOptions((a) => a.kind === 'expense' || a.kind === 'asset');
+  const banks = useBankAccounts();
+  const bankOptions = useMemo(() => (banks.data ?? []).filter((b) => b.id !== t.bank_account_id).map((b) => ({ value: b.id, label: b.name })), [banks.data, t.bank_account_id]);
+  const amount = t.deposit || t.withdrawal;
+
+  const post = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api.post<{ document_id: number; warnings?: string[] }>(`/api/bank/txns/${t.id}/post`, {
+        action,
+        party_id: action === 'CONTRA' ? null : partyId,
+        account_id: accountId,
+        gst_rate: action === 'EXPENSE' ? gst : 0,
+        itc: action === 'EXPENSE' ? itc : false,
+        description: desc || null,
+        tds_amount: toPaise(tds),
+        allocations: s?.allocations && s.party_id === partyId ? s.allocations.map((a) => ({ to_doc_id: a.to_doc_id, amount: a.amount })) : null,
+        rule_pattern: remember && pattern.trim() ? pattern.trim() : null,
+      });
+      onDone(`Posted ${ACTION_LABEL[action]} for ₹${inr(amount)}${remember ? '. Rule saved for next time.' : '.'}${r.warnings?.length ? ' ' + r.warnings.join('; ') : ''}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={`${inflow ? 'Money in' : 'Money out'}: ₹${inr(amount)} on ${fmtDate(t.txn_date)}`} wide>
+      <div className="space-y-3">
+        <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{t.narration}</div>
+        {err && <Alert>{err}</Alert>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="What is it?">
+            <Select value={action} onChange={(e) => setAction(e.target.value)}>
+              {inflow ? <option value="RECEIPT">Receipt (customer, capital, loan, refund, interest)</option> : <option value="PAYMENT">Payment (vendor bill, loan, advance, tax)</option>}
+              {!inflow && <option value="EXPENSE">Expense (rent, fuel, bank charges…)</option>}
+              <option value="CONTRA">Transfer to / from own account or cash</option>
+            </Select>
+          </Field>
+          {action === 'CONTRA' ? (
+            <Field label={inflow ? 'From account' : 'To account'}>
+              <Combo options={bankOptions} value={accountId} onChange={setAccountId} placeholder="Cash or other bank" />
+            </Field>
+          ) : (
+            <Field label={action === 'EXPENSE' ? 'Paid to (optional)' : inflow ? 'Customer / party' : 'Vendor / party'} hint={action !== 'EXPENSE' ? 'Leave blank and pick a ledger if it is not a customer or vendor' : undefined}>
+              <Combo options={partyOptions} value={partyId} onChange={setPartyId} placeholder="Type name" />
+            </Field>
+          )}
+          {action !== 'CONTRA' && (
+            <Field label={action === 'EXPENSE' ? 'Expense head' : 'Ledger (only if no party)'}>
+              <Combo options={action === 'EXPENSE' ? expenseHeads : ledgers} value={accountId} onChange={setAccountId} placeholder={action === 'EXPENSE' ? 'Bank Charges, Fuel…' : 'Capital, Loan, Interest…'} />
+            </Field>
+          )}
+          {action === 'EXPENSE' && (
+            <Field label="GST included in the amount">
+              <div className="flex items-center gap-3">
+                <Select className="!w-24" value={gst} onChange={(e) => setGst(Number(e.target.value))}>{[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}</Select>
+                {gst > 0 && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={itc} onChange={(e) => setItc(e.target.checked)} /> Claim ITC</label>}
+              </div>
+            </Field>
+          )}
+          {(action === 'RECEIPT' || action === 'PAYMENT') && partyId && (
+            <Field label="TDS (₹)" hint="Bank amount is after TDS; the bill is settled for amount + TDS"><Input inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} /></Field>
+          )}
+          <Field label="Description (optional)" className="col-span-2"><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+        </div>
+        {s?.allocations?.length && s.party_id === partyId ? (
+          <div className="text-sm text-slate-600">Settles {s.allocations.map((a) => `${a.doc_no} (₹${inr(a.amount)})`).join(', ')}.</div>
+        ) : (action === 'RECEIPT' || action === 'PAYMENT') && partyId ? (
+          <div className="text-sm text-slate-500">Settles the oldest open {inflow ? 'invoices' : 'bills'} first; any extra stays as an advance. Open the voucher afterwards to choose bills.</div>
+        ) : null}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember: next time the narration contains
+          <Input className="!w-56" value={pattern} onChange={(e) => setPattern(e.target.value)} disabled={!remember} />
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={busy} onClick={post}>Post</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function LinkModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone: () => void }) {
+  const { data = [] } = useQuery({
+    queryKey: ['candidates', t.id],
+    queryFn: () => api.get<{ id: number; doc_type: string; doc_no: string; doc_date: string; party_name: string | null; party_ref: string | null; amount: number }[]>(`/api/bank/txns/${t.id}/candidates`),
+  });
+  const [err, setErr] = useState('');
+  const link = async (id: number) => {
+    try {
+      await api.post(`/api/bank/txns/${t.id}/link`, { document_id: id });
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="Link to a voucher already entered" wide>
+      {err && <Alert>{err}</Alert>}
+      {data.length === 0 ? (
+        <p className="text-sm text-slate-500">No unlinked voucher of ₹{inr(t.deposit || t.withdrawal)} on this account. Use Post instead.</p>
+      ) : (
+        <Table>
+          <thead><tr><th>Voucher</th><th>Date</th><th>Party</th><th>Ref</th><th className="!text-right">Amount</th><th /></tr></thead>
+          <tbody>
+            {data.map((v) => (
+              <tr key={v.id}>
+                <td>{v.doc_no}</td>
+                <td>{fmtDate(v.doc_date)}</td>
+                <td>{v.party_name}</td>
+                <td className="text-slate-500">{v.party_ref}</td>
+                <td className="num">{inr(Math.abs(v.amount))}</td>
+                <td><Button size="sm" onClick={() => link(v.id)}>Link</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </Modal>
+  );
+}
+
+function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAccount[]; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [acc, setAcc] = useState(bank);
+  const [preview, setPreview] = useState<{ count: number; rows: { date: string; narration: string; ref: string | null; withdrawal: number; deposit: number; balance: number | null }[] } | null>(null);
+  const [res, setRes] = useState<{ rows: number; added: number; duplicates: number; matched: number; from: string; to: string } | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const form = () => {
+    const f = new FormData();
+    f.append('bank_account_id', String(acc));
+    f.append('file', file!);
+    return f;
+  };
+  const doPreview = async (f: File) => {
+    setFile(f);
+    setRes(null);
+    setErr('');
+    try {
+      const d = new FormData();
+      d.append('file', f);
+      setPreview(await api.upload('/api/bank/statements/preview', d));
+    } catch (e) {
+      setPreview(null);
+      setErr((e as Error).message);
+    }
+  };
+  const doImport = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setRes(await api.upload('/api/bank/statements', form()));
+      await qc.invalidateQueries({ queryKey: ['bank-txns'] });
+      await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">
+          Download the statement from net banking as <b>CSV or Excel (.xlsx)</b> and choose it here. Kotak, HDFC, ICICI, SBI and Axis layouts are read automatically (Date, Narration, Withdrawal / Deposit or Amount with Dr/Cr, Balance). Lines already imported are skipped, so overlapping periods are safe.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Bank account" className="w-64">
+            <Select value={acc} onChange={(e) => setAcc(Number(e.target.value))}>{banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
+          </Field>
+          <Field label="Statement file">
+            <input type="file" accept=".csv,.xlsx" onChange={(e) => e.target.files?.[0] && doPreview(e.target.files[0])} className="text-sm" />
+          </Field>
+          <Button variant="primary" disabled={!file || !preview || busy} onClick={doImport}><Upload size={15} /> Import {preview?.count ?? ''} line(s)</Button>
+        </div>
+        {err && <Alert>{err}</Alert>}
+        {res && (
+          <Alert tone="ok">
+            Imported {res.added} new line(s) from {fmtDate(res.from)} to {fmtDate(res.to)}. {res.duplicates} already there, {res.matched} matched to vouchers you had entered.{' '}
+            <button className="font-medium underline" onClick={onDone}>Go to To do</button>
+          </Alert>
+        )}
+        {preview && !res && (
+          <Table className="max-h-96">
+            <thead><tr><th>Date</th><th>Narration</th><th>Ref</th><th className="!text-right">Withdrawal</th><th className="!text-right">Deposit</th><th className="!text-right">Balance</th></tr></thead>
+            <tbody>
+              {preview.rows.map((r, i) => (
+                <tr key={i}>
+                  <td className="whitespace-nowrap">{fmtDate(r.date)}</td>
+                  <td className="max-w-md truncate">{r.narration}</td>
+                  <td className="text-xs">{r.ref}</td>
+                  <td className="num">{r.withdrawal ? inr(r.withdrawal) : ''}</td>
+                  <td className="num">{r.deposit ? inr(r.deposit) : ''}</td>
+                  <td className="num">{r.balance != null ? inr(r.balance) : ''}</td>
+                </tr>
+              ))}
+              {preview.count > preview.rows.length && <tr><td colSpan={6} className="text-slate-400">…and {preview.count - preview.rows.length} more</td></tr>}
+            </tbody>
+          </Table>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+interface RuleRow {
+  id: number;
+  pattern: string;
+  direction: 'in' | 'out' | 'any';
+  action: string;
+  party_id: number | null;
+  account_id: number | null;
+  party_name: string | null;
+  account_name: string | null;
+  gst_rate: number;
+  itc: number;
+  active: number;
+}
+
+function Rules() {
+  const qc = useQueryClient();
+  const { data = [] } = useQuery({ queryKey: ['bank-rules'], queryFn: () => api.get<RuleRow[]>('/api/bank/rules') });
+  const parties = usePartyOptions();
+  const ledgers = useAccountOptions();
+  const blank = { pattern: '', direction: 'any', action: 'EXPENSE', party_id: null as number | null, account_id: null as number | null, gst_rate: 0, itc: true };
+  const [n, setN] = useState(blank);
+  const [err, setErr] = useState('');
+  const add = async () => {
+    try {
+      await api.post('/api/bank/rules', n);
+      setN(blank);
+      setErr('');
+      await qc.invalidateQueries({ queryKey: ['bank-rules'] });
+      await qc.invalidateQueries({ queryKey: ['bank-txns'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const del = async (id: number) => {
+    await api.del(`/api/bank/rules/${id}`);
+    await qc.invalidateQueries({ queryKey: ['bank-rules'] });
+  };
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-600">A rule says what a statement line is when its narration contains some text, e.g. "GUJARAT GAS" → Expense, Power & Fuel, 18%. Use /text/ for a regular expression. Rules are also saved from the Post window with "Remember".</p>
+      <Card title="New rule">
+        {err && <div className="mb-2"><Alert>{err}</Alert></div>}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
+          <Field label="Narration contains" className="col-span-2"><Input value={n.pattern} onChange={(e) => setN({ ...n, pattern: e.target.value })} /></Field>
+          <Field label="Direction">
+            <Select value={n.direction} onChange={(e) => setN({ ...n, direction: e.target.value })}><option value="any">Any</option><option value="in">Money in</option><option value="out">Money out</option></Select>
+          </Field>
+          <Field label="Post as">
+            <Select value={n.action} onChange={(e) => setN({ ...n, action: e.target.value })}>{Object.entries(ACTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          </Field>
+          <Field label="Party"><Combo options={parties} value={n.party_id} onChange={(v) => setN({ ...n, party_id: v })} /></Field>
+          <Field label="Ledger"><Combo options={ledgers} value={n.account_id} onChange={(v) => setN({ ...n, account_id: v })} /></Field>
+          <Field label="GST %">
+            <Select value={n.gst_rate} onChange={(e) => setN({ ...n, gst_rate: Number(e.target.value) })}>{[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}</Select>
+          </Field>
+        </div>
+        <div className="mt-3 flex justify-end"><Button variant="primary" onClick={add}><Wand2 size={15} /> Add rule</Button></div>
+      </Card>
+      {data.length > 0 && (
+        <Table>
+          <thead><tr><th>Narration contains</th><th>Direction</th><th>Post as</th><th>Party</th><th>Ledger</th><th>GST</th><th /></tr></thead>
+          <tbody>
+            {data.map((r) => (
+              <tr key={r.id}>
+                <td className="font-mono text-xs">{r.pattern}</td>
+                <td>{r.direction === 'any' ? 'Any' : r.direction === 'in' ? 'In' : 'Out'}</td>
+                <td>{ACTION_LABEL[r.action] ?? r.action}</td>
+                <td>{r.party_name}</td>
+                <td>{r.account_name}</td>
+                <td>{r.action === 'EXPENSE' ? `${r.gst_rate}%${r.gst_rate && !r.itc ? ' (no ITC)' : ''}` : ''}</td>
+                <td><Button size="sm" variant="ghost" onClick={() => del(r.id)}>Delete</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </div>
+  );
+}
+
+interface Pending {
+  id: number;
+  doc_type: string;
+  doc_no: string;
+  doc_date: string;
+  party_name: string | null;
+  party_ref: string | null;
+  amount: number;
+}
+
+function Reconciliation({ bank }: { bank: number }) {
+  const qc = useQueryClient();
+  const [asOf, setAsOf] = useState(today());
+  const { data } = useQuery({
+    queryKey: ['brs', bank, asOf],
+    queryFn: () =>
+      api.get<{
+        bookBalance: number;
+        statementBalance: number | null;
+        statementDate: string | null;
+        depositsNotCredited: Pending[];
+        paymentsNotPresented: Pending[];
+        notInBooks: Txn[];
+        computedBankBalance: number;
+        difference: number | null;
+      }>(`/api/bank/reconciliation?bank=${bank}&as_of=${asOf}`),
+  });
+  const clear = async (id: number) => {
+    const d = window.prompt('Date it cleared in the bank (YYYY-MM-DD)', asOf);
+    if (!d) return;
+    await api.post(`/api/documents/${id}/cleared`, { date: d });
+    await qc.invalidateQueries({ queryKey: ['brs'] });
+  };
+  if (!data) return null;
+  const list = (title: string, rows: Pending[], sign: string) =>
+    rows.length > 0 && (
+      <Card title={`${sign} ${title} (${rows.length})`}>
+        <Table>
+          <thead><tr><th>Date</th><th>Voucher</th><th>Party</th><th>Ref</th><th className="!text-right">Amount</th><th /></tr></thead>
+          <tbody>
+            {rows.map((v) => (
+              <tr key={v.id}>
+                <td>{fmtDate(v.doc_date)}</td>
+                <td><Link className="text-brand-600" to={`/docs/${v.doc_type}/${v.id}`}>{v.doc_no}</Link></td>
+                <td>{v.party_name}</td>
+                <td className="text-slate-500">{v.party_ref}</td>
+                <td className="num">{inr(Math.abs(v.amount))}</td>
+                <td><Button size="sm" variant="ghost" onClick={() => clear(v.id)}>Mark cleared</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </Card>
+    );
+  const sumAbs = (r: Pending[]) => r.reduce((a, v) => a + Math.abs(v.amount), 0);
+  const nib = data.notInBooks.reduce((a, t) => a + t.deposit - t.withdrawal, 0);
+  return (
+    <div className="space-y-3">
+      <div className="flex items-end gap-3">
+        <Field label="As on"><Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></Field>
+        {data.difference === 0 && <Alert tone="ok">Reconciled: books and bank agree.</Alert>}
+        {data.difference !== null && data.difference !== 0 && <Alert tone="warn">Unexplained difference of ₹{inr(data.difference)}. Check for lines posted to the wrong date or amount.</Alert>}
+      </div>
+      <Card title="Bank reconciliation statement">
+        <div className="max-w-xl space-y-1 text-sm">
+          <Line label="Balance as per books" v={data.bookBalance} />
+          <Line label="Less: deposits in books, not yet credited by bank" v={-sumAbs(data.depositsNotCredited)} />
+          <Line label="Add: payments in books, not yet debited by bank" v={sumAbs(data.paymentsNotPresented)} />
+          <Line label="Add / less: statement lines not yet in books (to do or ignored)" v={nib} />
+          <div className="border-t pt-1"><Line label="Balance as per bank (calculated)" v={data.computedBankBalance} bold /></div>
+          <Line label={`Balance as per statement${data.statementDate ? ` on ${fmtDate(data.statementDate)}` : ''}`} v={data.statementBalance ?? 0} />
+        </div>
+      </Card>
+      {list('Deposits not yet credited', data.depositsNotCredited, 'Less:')}
+      {list('Payments not yet presented', data.paymentsNotPresented, 'Add:')}
+      {data.notInBooks.length > 0 && (
+        <Card title={`Statement lines not in books (${data.notInBooks.length})`}>
+          <Table>
+            <thead><tr><th>Date</th><th>Narration</th><th className="!text-right">Withdrawal</th><th className="!text-right">Deposit</th><th>Status</th></tr></thead>
+            <tbody>
+              {data.notInBooks.map((t) => (
+                <tr key={t.id}>
+                  <td>{fmtDate(t.txn_date)}</td>
+                  <td className="max-w-md truncate">{t.narration}</td>
+                  <td className="num">{t.withdrawal ? inr(t.withdrawal) : ''}</td>
+                  <td className="num">{t.deposit ? inr(t.deposit) : ''}</td>
+                  <td className="text-xs">{t.status === 'ignored' ? `Ignored${t.note ? `: ${t.note}` : ''}` : 'To do'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function Line({ label, v, bold }: { label: string; v: number; bold?: boolean }) {
+  return (
+    <div className={cx('flex justify-between gap-6', bold && 'font-semibold')}>
+      <span className={bold ? '' : 'text-slate-600'}>{label}</span>
+      <span className="num">{v < 0 ? `(${inr(-v)})` : inr(v || 0)}</span>
+    </div>
+  );
+}
+

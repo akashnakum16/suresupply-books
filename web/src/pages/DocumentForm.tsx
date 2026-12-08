@@ -1,0 +1,708 @@
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft } from 'lucide-react';
+import { api, inr, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
+import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
+import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { DocFiles } from '../money/Files';
+import { Combo } from '../components/Combo';
+import { toast } from '../components/Feedback';
+import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
+import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
+
+/** Line as edited on screen: rate in rupees. */
+type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string };
+
+let keySeq = 0;
+const newKey = () => `k${++keySeq}`;
+
+const blankLine = (): UiLine => ({ key: newKey(), item_id: null, account_id: null, description: '', hsn: '', uom: '', qty: 1, rate: 0, discount_pct: 0, gst_rate: 18, lot_no: '', direction: 1, skip_stock: 0 });
+
+function blankDoc(type: string, stateCode: string): Doc {
+  return {
+    doc_type: type,
+    doc_date: today(),
+    party_id: null,
+    party_ref: '',
+    place_of_supply: stateCode,
+    // Challans for samples / approval usually carry value without tax (CGST Rule 55).
+    gst_mode: type === 'OUTWARD_CHALLAN' ? 'non_gst' : 'gst',
+    itc_eligible: 1,
+    reason: '',
+    return_expected: 0,
+    return_due: '',
+    affects_stock: null,
+    ship_to: '',
+    terms: '',
+    validity: '',
+    transporter: '',
+    vehicle_no: '',
+    lr_no: '',
+    eway_no: '',
+    freight: 0,
+    notes: '',
+    lines: [],
+  };
+}
+
+function calcLine(l: UiLine, inter: boolean, mode: string) {
+  const taxable = Math.round(l.qty * l.rate * 100 * (1 - (l.discount_pct || 0) / 100));
+  let cgst = 0, sgst = 0, igst = 0;
+  if (mode === 'gst' || mode === 'rcm') {
+    const tax = Math.round((taxable * (l.gst_rate || 0)) / 100);
+    if (inter) igst = tax;
+    else {
+      cgst = Math.round(tax / 2);
+      sgst = tax - cgst;
+    }
+  }
+  return { taxable, cgst, sgst, igst, total: mode === 'rcm' ? taxable : taxable + cgst + sgst + igst };
+}
+
+/** The same shape payload() produces, for comparing a recovery copy with the loaded form. */
+function recoveryPayload(d: { doc: Doc; lines: UiLine[] }, type: string) {
+  return {
+    ...d.doc,
+    doc_type: type,
+    freight: d.doc.freight,
+    lines: d.lines.filter((l) => l.item_id || l.account_id || l.description).map(({ key: _k, ...l }) => ({ ...l, rate: Math.round(l.rate * 10000) / 100 })),
+  };
+}
+
+export default function DocumentForm() {
+  const { type = '', id } = useParams();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const meta = useMeta();
+  const settings = useSettings();
+  const parties = useParties();
+  const items = useItems();
+  const accounts = useAccounts();
+  const info = meta.data?.docTypes[type];
+  const companyState = settings.data?.state_code ?? '24';
+
+  const existing = useQuery({ queryKey: ['document', id], queryFn: () => api.get<Doc>(`/api/documents/${id}`), enabled: !!id });
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [lines, setLines] = useState<UiLine[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Unsaved-changes tracking: `baseline` is the form as loaded or last saved.
+  const [baseline, setBaseline] = useState<string | null>(null);
+  const [serverBase, setServerBase] = useState('');
+  const [recovery, setRecovery] = useState<RecoveryCopy<{ doc: Doc; lines: UiLine[] }> | null>(null);
+  const takeBaseline = useRef(false);
+  const loadedDoc = useRef<Doc | null>(null);
+  const formKey = `${type}:${id ?? 'new'}`;
+  const loadedKey = useRef('');
+
+  useEffect(() => {
+    if (id && existing.data) {
+      loadedDoc.current = existing.data;
+      setDoc(existing.data);
+      setLines(existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100 })));
+      setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
+      takeBaseline.current = true;
+      loadedKey.current = formKey;
+    } else if (!id && settings.data && loadedKey.current !== formKey) {
+      // Only once per screen: a settings refresh must not wipe a half-typed new document.
+      loadedDoc.current = blankDoc(type, companyState);
+      setDoc(loadedDoc.current);
+      setLines([blankLine()]);
+      setServerBase('new');
+      takeBaseline.current = true;
+      loadedKey.current = formKey;
+    }
+  }, [id, existing.data, settings.data, type, companyState, formKey]);
+
+  const editable = !doc?.status || doc.status === 'draft';
+  const priced = info?.priced ?? true;
+  const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
+  const ledgerLines = type === 'PURCHASE_BILL' || type === 'MISC_INWARD';
+
+  const partyOptions = useMemo(
+    () =>
+      (parties.data ?? [])
+        .filter((p) => !info || info.party === 'any' || info.party === 'none' || (info.party === 'customer' ? p.is_customer : p.is_vendor))
+        .map((p) => ({ value: p.id, label: p.name, sub: [p.code, p.gstin, p.state].filter(Boolean).join(' · ') })),
+    [parties.data, info],
+  );
+  const itemOptions = useMemo(
+    () => (items.data ?? []).filter((i) => (type === 'MISC_INWARD' ? i.type !== 'stock' : type === 'GRN' ? i.type === 'stock' : true)).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.type === 'service' ? 'Service' : 'Stock'} · HSN ${i.hsn ?? '-'} · ${i.gst_rate}%`, search: `${i.code} ${i.name} ${i.hsn ?? ''}` })),
+    [items.data, type],
+  );
+  const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset'), [accounts.data]);
+
+  const inter = doc?.gst_mode === 'export' || (!!doc?.place_of_supply && doc.place_of_supply.padStart(2, '0') !== companyState.padStart(2, '0'));
+  const computed = lines.map((l) => (priced ? calcLine(l, inter, doc?.gst_mode ?? 'gst') : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }));
+  const totals = computed.reduce((a, c) => ({ taxable: a.taxable + c.taxable, cgst: a.cgst + c.cgst, sgst: a.sgst + c.sgst, igst: a.igst + c.igst, total: a.total + c.total }), { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 });
+  // Mirrors computeTotals in server/src/engine/tax.ts: freight is taxed at the GST rate of the
+  // principal line (largest taxable value) and is part of the taxable value.
+  const freight = Math.round((doc?.freight ?? 0));
+  if (priced && freight) {
+    const principal = lines[computed.reduce((best, c, i) => (c.taxable > computed[best].taxable ? i : best), 0)];
+    const f = calcLine({ ...principal, qty: 1, rate: freight / 100, discount_pct: 0, gst_rate: principal?.gst_rate ?? 0 } as UiLine, inter, doc?.gst_mode ?? 'gst');
+    totals.taxable += f.taxable;
+    totals.cgst += f.cgst;
+    totals.sgst += f.sgst;
+    totals.igst += f.igst;
+    totals.total += f.total;
+  }
+  const preRound = totals.total;
+  const vendorRoundOff = type === 'PURCHASE_BILL' || type === 'VENDOR_DEBIT_NOTE';
+  const roundTo = info?.side === 'sales' && settings.data?.round_off_invoices === 'Y';
+  const enteredRoundOff = vendorRoundOff ? Math.round(doc?.round_off ?? 0) : 0;
+  const roundOffBad = Math.abs(enteredRoundOff) > 500;
+  const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound + enteredRoundOff) : (doc?.total ?? 0);
+
+  const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
+  const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  const pickParty = (pid: number | null) => {
+    const p = parties.data?.find((x) => x.id === pid);
+    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, ship_to: d.ship_to || p?.ship_to || '' } : d));
+  };
+  const pickItem = (key: string, iid: number | null) => {
+    const it = items.data?.find((x) => x.id === iid);
+    setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom: it?.uom ?? '', gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+  };
+
+  const payload = useCallback(() => {
+    if (!doc) return null;
+    return {
+      ...doc,
+      doc_type: type,
+      freight: doc.freight,
+      lines: lines
+        .filter((l) => l.item_id || l.account_id || l.description)
+        .map(({ key: _k, ...l }) => ({ ...l, rate: Math.round(l.rate * 10000) / 100 })),
+    };
+  }, [doc, lines, type]);
+
+  const snapshot = JSON.stringify(payload());
+  const dirty = editable && baseline !== null && snapshot !== baseline;
+  useEffect(() => {
+    // Wait for the render that shows the freshly loaded document before taking the baseline.
+    if (!takeBaseline.current || !doc || doc !== loadedDoc.current) return;
+    takeBaseline.current = false;
+    setBaseline(snapshot);
+    const r = editable ? recoverable<{ doc: Doc; lines: UiLine[] }>(formKey, serverBase, snapshot, (d) => JSON.stringify(recoveryPayload(d, type))) : null;
+    setRecovery(r);
+  });
+  // Recovery copy: kept while there are unsaved changes, offered back if the app closes or crashes.
+  useDebouncedWrite(dirty && !recovery, () => writeRecovery(formKey, { doc, lines }, serverBase), [snapshot]);
+  const label = `${info?.label ?? 'Document'} ${doc?.doc_no || '(new)'}`;
+  const guard = useUnsavedChanges({
+    id: `doc:${formKey}`,
+    label,
+    dirty,
+    onSave: () => save(false),
+    onDiscard: () => clearRecovery(formKey),
+  });
+
+  const refresh = async (newId?: number) => {
+    await qc.invalidateQueries({ queryKey: ['documents'] });
+    await qc.invalidateQueries({ queryKey: ['dashboard'] });
+    if (newId && String(newId) !== id) {
+      guard.allowNextNavigation();
+      nav(`/docs/${type}/${newId}`, { replace: true });
+    }
+    else await existing.refetch();
+  };
+
+  const [busyLabel, setBusyLabel] = useState('');
+  /** Runs an action; returns true if it finished without an error. */
+  const run = async (fn: () => Promise<void>, what = ''): Promise<boolean> => {
+    setBusy(true);
+    setBusyLabel(what);
+    setError('');
+    setNotice(null);
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      toast(<><b>Not saved.</b> {(e as Error).message}</>, 'error');
+      return false;
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
+  };
+
+  const save = (andPost = false) =>
+    run(async () => {
+      const body = payload();
+      if (!body) return;
+      const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      // The draft is safely stored from here on, even if posting fails below.
+      clearRecovery(formKey);
+      clearRecovery(`${type}:${res.id}`);
+      setBaseline(snapshot);
+      saveStore.markSaved(label);
+      if (andPost) {
+        try {
+          const r = await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`);
+          const text = r.warnings.length ? 'Saved and posted, with warnings: ' + r.warnings.join('; ') : 'Saved and posted to the books.';
+          setNotice({ tone: r.warnings.length ? 'warn' : 'ok', text });
+          toast(text, r.warnings.length ? 'warn' : 'ok');
+        } catch (e) {
+          await refresh(res.id);
+          throw new Error(`Saved as a draft, but not posted: ${(e as Error).message}`);
+        }
+      } else {
+        const text = `Draft saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It is not in the books until you post it.`;
+        setNotice({ tone: 'ok', text });
+        toast('Draft saved.');
+      }
+      await refresh(res.id);
+    }, andPost ? 'Posting…' : 'Saving…');
+
+  const action = (path: string, confirmText?: string, body?: unknown) =>
+    run(async () => {
+      if (confirmText && !window.confirm(confirmText)) return;
+      await api.post(`/api/documents/${id}/${path}`, body);
+      await refresh();
+    });
+
+  const convert = (to: string) =>
+    run(async () => {
+      const r = await api.post<{ id: number }>(`/api/documents/${id}/convert`, { to, date: today() });
+      await qc.invalidateQueries({ queryKey: ['documents'] });
+      toast(`${meta.data?.docTypes[to]?.label ?? 'Document'} created as a draft.`);
+      guard.allowNextNavigation();
+      nav(`/docs/${to}/${r.id}`);
+    });
+
+  const del = () =>
+    run(async () => {
+      if (!window.confirm('Delete this draft?')) return;
+      await api.del(`/api/documents/${id}`);
+      clearRecovery(formKey);
+      await qc.invalidateQueries({ queryKey: ['documents'] });
+      toast('Draft deleted.', 'info');
+      guard.allowNextNavigation();
+      nav(`/docs/${type}`);
+    });
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (!editable || busy || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save(false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        save(true);
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
+
+  if (!info || !doc) return <div className="text-slate-500">Loading…</div>;
+
+  const targets = Object.entries(meta.data!.docTypes).filter(([, t]) => t.from.includes(type));
+  // Friendlier button names where the next step is a decision (approved / came back).
+  const targetLabel = (t: string, label: string) =>
+    type === 'OUTWARD_CHALLAN' ? (t === 'SALES_INVOICE' ? 'Approved: make Tax Invoice' : t === 'MATERIAL_IN' ? 'Goods came back' : label) : type === 'MISC_INWARD' && t === 'PURCHASE_BILL' ? 'Enter vendor bill' : label;
+  const purpose = meta.data!.challanPurposes.find((p) => p.name === doc.reason);
+  const inwardCat = meta.data!.inwardCategories.find((c) => c.name === doc.reason);
+  const fulfil = new Map<number, Record<string, number>>();
+  for (const f of doc.fulfilment ?? []) {
+    const m = fulfil.get(f.line_id) ?? {};
+    m[f.doc_type] = f.qty;
+    fulfil.set(f.line_id, m);
+  }
+  const allSkip = lines.length > 0 && lines.every((l) => l.skip_stock);
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={doc.doc_no ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
+        badge={<Pill tone={doc.status ?? 'draft'}>{doc.status ?? 'draft'}</Pill>}
+        subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'Ctrl+S saves a draft. Ctrl+Enter posts it.' : undefined}
+        actions={
+          <>
+            {id && (
+              <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>
+                <Printer size={15} /> Print / PDF
+              </Button>
+            )}
+            {doc.status === 'posted' && <Button disabled={busy} onClick={() => action('amend', 'Reopen this document as a draft to correct it? Its ledger and stock entries are removed until you post again.')}><Undo2 size={15} /> Amend</Button>}
+            {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={() => { const r = window.prompt('Reason for cancelling?'); if (r !== null) action('cancel', undefined, { reason: r }); }}><Ban size={15} /> Cancel</Button>}
+            {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
+          </>
+        }
+      />
+      {type === 'MISC_INWARD' && !id && (
+        <Alert tone="info">Use this for material that is not a stock item: QC equipment, tools, consumables, spares, office items, assets. It does not change stock. When the vendor bill comes, open this note and click "Enter vendor bill". For items you sell or make, use Material Inward (GRN).</Alert>
+      )}
+      {type === 'OUTWARD_CHALLAN' && !id && (
+        <Alert tone="info">Use this challan to send goods out without a sale: samples, goods on approval, demo, repair or calibration, or local use. Returnable goods stay in your stock as "with others" until they come back or you invoice them. For goods sold against a customer PO, use a Delivery Challan; for job work at a vendor, use Material Out.</Alert>
+      )}
+      {recovery && (
+        <Alert tone="warn">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <b>Unsaved changes recovered.</b> This form had changes from {new Date(recovery.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} that were never saved.
+            </span>
+            <span className="flex gap-2">
+              <Button size="sm" variant="primary" onClick={() => { setDoc(recovery.data.doc); setLines(recovery.data.lines.map((l) => ({ ...l, key: newKey() }))); setRecovery(null); toast('Recovered changes restored. Save to keep them.', 'info'); }}>Restore them</Button>
+              <Button size="sm" variant="ghost" onClick={() => { clearRecovery(formKey); setRecovery(null); }}>Discard</Button>
+            </span>
+          </div>
+        </Alert>
+      )}
+      {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {dirty && !notice && !error && <p className="text-xs text-amber-700">Unsaved changes. Press Save draft (Ctrl+S) to keep them.</p>}
+
+      {doc.status !== 'draft' && doc.status && targets.length > 0 && doc.status === 'posted' && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
+          <ArrowRightLeft size={16} className="text-brand-600" />
+          <span className="text-slate-700">Create next document:</span>
+          {targets.map(([t, ti]) => (
+            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{targetLabel(t, ti.label)}</Button>
+          ))}
+        </div>
+      )}
+
+      <Card>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          {info.party !== 'none' && (
+            <Field label={info.party === 'vendor' ? 'Vendor' : info.party === 'any' ? 'Party (customer or vendor)' : 'Customer'} className="col-span-2" tour="doc-party">
+              <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} />
+            </Field>
+          )}
+          <Field label="Date">
+            <Input type="date" value={doc.doc_date} disabled={!editable} onChange={(e) => set('doc_date', e.target.value)} />
+          </Field>
+          <Field label={`${info.label} No`} hint={!doc.doc_no ? 'Leave blank to number automatically' : undefined}>
+            <Input value={doc.doc_no ?? ''} disabled={!editable} onChange={(e) => set('doc_no', e.target.value)} placeholder="Auto" />
+          </Field>
+          <Field label={info.partyRefLabel ?? 'Reference'}>
+            <Input value={doc.party_ref ?? ''} disabled={!editable} onChange={(e) => set('party_ref', e.target.value)} />
+          </Field>
+          {doc.against_no && (
+            <Field label="Created from">
+              <Link className="block py-1.5 text-sm text-brand-600" to={`/docs/${doc.against_type}/${doc.against_id}`}>{meta.data!.docTypes[doc.against_type!]?.label} {doc.against_no}</Link>
+            </Field>
+          )}
+          {priced && (
+            <>
+              <Field label="Place of supply">
+                <Select value={doc.place_of_supply ?? ''} disabled={!editable} onChange={(e) => set('place_of_supply', e.target.value)}>
+                  {Object.entries(meta.data!.states).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
+                </Select>
+              </Field>
+              <Field tour="doc-gst" label="GST type" className="col-span-2" hint={doc.gst_mode === 'gst' ? (inter ? 'Inter-state: IGST' : 'Intra-state: CGST + SGST') : doc.gst_mode === 'non_gst' ? 'Unregistered party, cash memo: no tax, no ITC' : doc.gst_mode === 'rcm' ? 'Reverse charge: you pay the GST' : doc.gst_mode === 'export' ? 'Export / SEZ: IGST or LUT' : 'Exempt or nil-rated goods'}>
+                <Tabs
+                  tabs={[['gst', 'GST'], ['non_gst', 'Non-GST'], ...(info.side === 'purchase' ? [['rcm', 'RCM'] as const] : []), ...(info.side === 'sales' ? [['export', 'Export'] as const] : []), ['exempt', 'Exempt']]}
+                  value={doc.gst_mode as 'gst'}
+                  disabled={!editable}
+                  onChange={(v) => set('gst_mode', v)}
+                />
+              </Field>
+            </>
+          )}
+          {(type === 'PURCHASE_BILL' || type === 'VENDOR_DEBIT_NOTE') && (
+            <Field label="Input tax credit">
+              <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={!!doc.itc_eligible} disabled={!editable} onChange={(e) => set('itc_eligible', e.target.checked ? 1 : 0)} /> Claim ITC on this bill</label>
+            </Field>
+          )}
+          {(type === 'PURCHASE_BILL' || type === 'SALES_INVOICE') && (
+            <Field label="Stock" className="col-span-2" tour="doc-stock">
+              <label className="flex items-center gap-2 py-1.5 text-sm">
+                <input type="checkbox" checked={allSkip} disabled={!editable} onChange={(e) => setLines((ls) => ls.map((l) => ({ ...l, skip_stock: e.target.checked ? 1 : 0 })))} />
+                {type === 'PURCHASE_BILL' ? 'Goods already received on a Material Inward (GRN)' : 'Goods already sent on a Delivery Challan'}
+              </label>
+            </Field>
+          )}
+          {(type === 'CREDIT_NOTE' || type === 'VENDOR_DEBIT_NOTE') && (
+            <>
+              <Field label="Reason">
+                <Select value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)}>
+                  <option value=""></option>
+                  {meta.data!.dnReasons.map((r) => <option key={r}>{r}</option>)}
+                </Select>
+              </Field>
+              <Field label="Stock">
+                <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={doc.affects_stock === 1} disabled={!editable} onChange={(e) => set('affects_stock', e.target.checked ? 1 : 0)} /> {type === 'CREDIT_NOTE' ? 'Goods came back into stock' : 'Goods returned / short (reduce stock)'}</label>
+              </Field>
+            </>
+          )}
+          {type === 'MATERIAL_OUT' && (
+            <>
+              <Field label="Movement type">
+                <Select
+                  value={doc.reason ?? ''}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const mt = meta.data!.movementTypes.find((m) => m.name === e.target.value);
+                    setDoc((d) => (d ? { ...d, reason: e.target.value, return_expected: mt?.returnExpected ? 1 : 0 } : d));
+                  }}
+                >
+                  <option value=""></option>
+                  {meta.data!.movementTypes.map((m) => <option key={m.name} title={m.meaning}>{m.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Returnable">
+                <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={!!doc.return_expected} disabled={!editable} onChange={(e) => set('return_expected', e.target.checked ? 1 : 0)} /> Material will come back</label>
+              </Field>
+              {!!doc.return_expected && (
+                <Field label="Expected back by">
+                  <Input type="date" value={doc.return_due ?? ''} disabled={!editable} onChange={(e) => set('return_due', e.target.value)} />
+                </Field>
+              )}
+            </>
+          )}
+          {type === 'MISC_INWARD' && (
+            <Field label="Category" className="col-span-2" hint={inwardCat?.meaning}>
+              <Select value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)}>
+                <option value=""></option>
+                {meta.data!.inwardCategories.map((c) => <option key={c.name} title={c.meaning}>{c.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {type === 'OUTWARD_CHALLAN' && (
+            <>
+              <Field label="Purpose" className="col-span-2" hint={purpose?.meaning}>
+                <Select
+                  value={doc.reason ?? ''}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const p = meta.data!.challanPurposes.find((x) => x.name === e.target.value);
+                    setDoc((d) => (d ? { ...d, reason: e.target.value, return_expected: p?.returnExpected ? 1 : 0, return_due: '' } : d));
+                  }}
+                >
+                  <option value=""></option>
+                  {meta.data!.challanPurposes.map((p) => <option key={p.name} title={p.meaning}>{p.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Returnable">
+                <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={!!doc.return_expected} disabled={!editable} onChange={(e) => set('return_expected', e.target.checked ? 1 : 0)} /> Goods will come back or be invoiced</label>
+              </Field>
+              {!!doc.return_expected && (
+                <Field label="Expected back by" hint={!doc.return_due ? 'Blank = set from the purpose' : undefined}>
+                  <Input type="date" value={doc.return_due ?? ''} disabled={!editable} onChange={(e) => set('return_due', e.target.value)} />
+                </Field>
+              )}
+            </>
+          )}
+          {(type === 'MATERIAL_IN' || type === 'CUSTOMER_RETURN') && (
+            <Field label="Reason" className="col-span-2">
+              <Input value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)} />
+            </Field>
+          )}
+          {type === 'STOCK_ADJUSTMENT' && (
+            <Field label="Reason" className="col-span-2">
+              <Select value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)}>
+                <option value=""></option>
+                {meta.data!.adjReasons.map((r) => <option key={r}>{r}</option>)}
+              </Select>
+            </Field>
+          )}
+        </div>
+      </Card>
+
+      <Card tour="doc-lines" title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
+        <div className="-mx-[18px] -mb-[18px] overflow-x-auto">
+          <table className="w-full text-[13px] [&_td]:px-2 [&_td]:py-2 [&_td:first-child]:pl-[18px] [&_th]:px-2 [&_th]:py-2.5 [&_th:first-child]:pl-[18px] [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600">
+            <thead className="border-y border-slate-100 bg-slate-50">
+              <tr>
+                <th className="w-8">#</th>
+                <th className="min-w-72">Item {ledgerLines && '/ ledger head'}{(type === 'OUTWARD_CHALLAN' || type === 'MISC_INWARD') && ' (or just type a description)'}</th>
+                <th className="w-24">HSN</th>
+                {type === 'STOCK_ADJUSTMENT' && <th className="w-24">In / Out</th>}
+                <th className="w-28 !text-right">Qty</th>
+                <th className="w-16">UOM</th>
+                {(priced || type === 'STOCK_ADJUSTMENT') && <th className="w-28 !text-right">Rate ₹</th>}
+                {priced && <th className="w-16 !text-right">Disc %</th>}
+                {priced && <th className="w-16 !text-right">GST %</th>}
+                {priced && <th className="w-28 !text-right">Taxable ₹</th>}
+                {priced && <th className="w-28 !text-right">Total ₹</th>}
+                {isStockType && <th className="w-44">Lot no</th>}
+                {!editable && targets.length > 0 && <th className="w-40">Carried forward</th>}
+                {editable && <th className="w-8"></th>}
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const c = computed[i];
+                const f = l.id ? fulfil.get(l.id) : undefined;
+                return (
+                  <tr key={l.key} className="border-t border-slate-100 align-top">
+                    <td className="pt-4 text-slate-500">{i + 1}</td>
+                    <td>
+                      <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" />
+                      {ledgerLines && !l.item_id && (
+                        <Select className="mt-1" value={l.account_id ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { account_id: e.target.value ? Number(e.target.value) : null })}>
+                          <option value="">or pick an expense ledger head…</option>
+                          {expenseAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.l2 ? ` (${a.l2})` : ''}</option>)}
+                        </Select>
+                      )}
+                      <input className="mt-1 w-full border-0 bg-transparent px-1 text-xs text-slate-500 outline-none" value={l.description ?? ''} disabled={!editable} placeholder="Description" onChange={(e) => setLine(l.key, { description: e.target.value })} />
+                      {(l.against_doc_no || l.skip_stock === 1) && (
+                        <div className="px-1 text-[11px] text-slate-400">
+                          {l.against_doc_no && <>Against {l.against_doc_no}. </>}
+                          {l.skip_stock === 1 && 'Stock already moved by GRN / challan.'}
+                        </div>
+                      )}
+                    </td>
+                    <td><Input value={l.hsn ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { hsn: e.target.value })} /></td>
+                    {type === 'STOCK_ADJUSTMENT' && (
+                      <td>
+                        <Select value={l.direction ?? 1} disabled={!editable} onChange={(e) => setLine(l.key, { direction: Number(e.target.value) })}>
+                          <option value={1}>In (+)</option>
+                          <option value={-1}>Out (−)</option>
+                        </Select>
+                      </td>
+                    )}
+                    <td><Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setLine(l.key, { qty: Number(e.target.value) })} /></td>
+                    <td><Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} /></td>
+                    {(priced || type === 'STOCK_ADJUSTMENT') && <td><Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} /></td>}
+                    {priced && <td><Input type="number" step="any" className="text-right" value={l.discount_pct} disabled={!editable} onChange={(e) => setLine(l.key, { discount_pct: Number(e.target.value) })} /></td>}
+                    {priced && <td><Input type="number" step="any" className="text-right" value={l.gst_rate} disabled={!editable || doc.gst_mode === 'non_gst' || doc.gst_mode === 'exempt'} onChange={(e) => setLine(l.key, { gst_rate: Number(e.target.value) })} /></td>}
+                    {priced && <td className="pt-4 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
+                    {priced && <td className="pt-4 text-right font-semibold tabular-nums">{inr(editable ? c.total : l.total)}</td>}
+                    {isStockType && <td><Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} /></td>}
+                    {!editable && targets.length > 0 && (
+                      <td className="pt-3 text-xs text-slate-500">
+                        {f ? Object.entries(f).map(([t, q]) => <div key={t}>{meta.data!.docTypes[t]?.label}: {fmtQty(q)}</div>) : '—'}
+                      </td>
+                    )}
+                    {editable && (
+                      <td className="pt-2">
+                        <button className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                          <Trash2 size={15} />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card title="Notes & delivery" className="md:col-span-2">
+          <div className="grid grid-cols-2 gap-3">
+            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN') && (
+              <Field label="Ship to" className="col-span-2"><Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} /></Field>
+            )}
+            {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT' || type === 'OUTWARD_CHALLAN') && (
+              <>
+                <Field label="Transporter"><Input value={doc.transporter ?? ''} disabled={!editable} onChange={(e) => set('transporter', e.target.value)} /></Field>
+                <Field label="Vehicle no"><Input value={doc.vehicle_no ?? ''} disabled={!editable} onChange={(e) => set('vehicle_no', e.target.value)} /></Field>
+                <Field label="LR / Docket no"><Input value={doc.lr_no ?? ''} disabled={!editable} onChange={(e) => set('lr_no', e.target.value)} /></Field>
+                <Field label="E-way bill no"><Input value={doc.eway_no ?? ''} disabled={!editable} onChange={(e) => set('eway_no', e.target.value)} /></Field>
+              </>
+            )}
+            {type === 'QUOTATION' && <Field label="Validity"><Input value={doc.validity ?? ''} disabled={!editable} onChange={(e) => set('validity', e.target.value)} placeholder="30 days" /></Field>}
+            {priced && <Field label="Terms" className="col-span-2"><Input value={doc.terms ?? ''} disabled={!editable} onChange={(e) => set('terms', e.target.value)} placeholder="Payment / delivery terms" /></Field>}
+            <Field label="Internal notes" className="col-span-2">
+              <textarea className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50" rows={3} value={doc.notes ?? ''} disabled={!editable} onChange={(e) => set('notes', e.target.value)} />
+            </Field>
+          </div>
+        </Card>
+        {priced ? (
+          <Card title="Totals" tour="doc-totals">
+            <dl className="space-y-2 text-[13px]">
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-500" title="Freight is taxed at the GST rate of the line with the largest value">Freight ₹ <span className="text-xs text-slate-400">(taxed)</span></dt>
+                <dd><Input type="number" step="any" className="!w-28 text-right" value={(doc.freight ?? 0) / 100} disabled={!editable} onChange={(e) => set('freight', Math.round(Number(e.target.value) * 100))} /></dd>
+              </div>
+              <Row label={freight ? 'Taxable value (incl. freight)' : 'Taxable value'} v={editable ? totals.taxable : doc.taxable!} />
+              {inter ? <Row label="IGST" v={editable ? totals.igst : doc.igst!} /> : (
+                <>
+                  <Row label="CGST" v={editable ? totals.cgst : doc.cgst!} />
+                  <Row label="SGST" v={editable ? totals.sgst : doc.sgst!} />
+                </>
+              )}
+              {vendorRoundOff ? (
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">Round-off ₹ <span className="text-xs text-slate-400">(max ±5)</span></dt>
+                  <dd>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      aria-invalid={roundOffBad}
+                      className={`!w-28 text-right ${roundOffBad ? '!border-red-500' : ''}`}
+                      value={(doc.round_off ?? 0) / 100}
+                      disabled={!editable}
+                      onChange={(e) => set('round_off', Math.round(Number(e.target.value) * 100))}
+                    />
+                  </dd>
+                </div>
+              ) : (editable ? grand - preRound : doc.round_off) ? <Row label="Round off" v={editable ? grand - preRound : doc.round_off!} /> : null}
+              {roundOffBad && editable && <p className="text-xs text-red-600">Round-off must be within ±₹5.</p>}
+              <div className="flex justify-between border-t border-line pt-2.5 text-lg font-bold"><dt>Total</dt><dd className="tabular-nums">₹{inr(grand)}</dd></div>
+              {doc.gst_mode === 'rcm' && <p className="text-xs text-amber-700">Reverse charge: you pay the GST to the government; it is not added to the bill.</p>}
+            </dl>
+          </Card>
+        ) : (
+          <Card title="Summary">
+            <p className="text-sm text-slate-600">{lines.length} line(s), total quantity {fmtQty(lines.reduce((a, l) => a + (l.qty || 0), 0))}</p>
+          </Card>
+        )}
+      </div>
+
+      {doc.linked && doc.linked.length > 0 && (
+        <Card title="Linked documents">
+          <Table>
+            <tbody>
+              {doc.linked.map((d) => (
+                <tr key={d.id}>
+                  <td>{meta.data!.docTypes[d.doc_type]?.label}</td>
+                  <td><Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.id}`}>{d.doc_no}</Link></td>
+                  <td>{fmtDate(d.doc_date)}</td>
+                  <td className="num">{inr(d.total)}</td>
+                  <td><Pill tone={d.status}>{d.status}</Pill></td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {doc.settledBy && doc.settledBy.length > 0 && (
+        <Card title="Payments against this document">
+          <Table>
+            <tbody>
+              {doc.settledBy.map((d) => (
+                <tr key={d.from_doc_id}>
+                  <td>{meta.data!.docTypes[d.doc_type]?.label}</td>
+                  <td><Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.from_doc_id}`}>{d.doc_no}</Link></td>
+                  <td>{fmtDate(d.doc_date)}</td>
+                  <td className="num">{inr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {id && doc.status && doc.status !== 'draft' && <DocFiles documentId={Number(id)} />}
+
+      {editable && (
+        <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">
+          {priced && <span className="mr-auto text-[13px] text-slate-600">Total <b className="text-base text-ink tabular-nums">₹{inr(grand)}</b></span>}
+          <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft · Ctrl+S</Button>
+          <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save and post · Ctrl+Enter</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, v }: { label: string; v: number }) {
+  return (
+    <div className="flex justify-between">
+      <dt className="text-slate-600">{label}</dt>
+      <dd className="tabular-nums">{inr(v)}</dd>
+    </div>
+  );
+}
