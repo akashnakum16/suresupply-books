@@ -10,6 +10,7 @@ import Items from './pages/Items';
 import Accounts from './pages/Accounts';
 import Stock from './pages/Stock';
 import Reports from './pages/Reports';
+import Registers from './pages/Registers';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
 import Returnables from './pages/Returnables';
@@ -29,6 +30,7 @@ const PAGES: [string, ReactNode][] = [
   ['/stock', <Stock />],
   ['/returnables', <Returnables />],
   ['/reports', <Reports />],
+  ['/registers', <Registers />],
   ['/settings', <SettingsPage />],
   ['/import', <ImportPage />],
   ['/help', <HelpCenter />],

@@ -37,12 +37,13 @@ export default function Items() {
 
   return (
     <div>
-      <PageHeader title="Items & Services" subtitle={`${data.filter((i) => i.type === 'stock').length} stock items, ${data.filter((i) => i.type === 'service').length} services`} actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus size={16} /> New item</Button>} />
+      <PageHeader title="Items & Services" subtitle={`${data.filter((i) => i.type === 'stock').length} stock items, ${data.filter((i) => i.type === 'non_stock').length} non-stock (assets & consumables), ${data.filter((i) => i.type === 'service').length} services`} actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus size={16} /> New item</Button>} />
       <div className="mb-3 flex gap-2">
         <Input className="!w-72" placeholder="Search code, name, HSN, category" value={q} onChange={(e) => setQ(e.target.value)} />
         <Select className="!w-40" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           <option value="stock">Stock items</option>
+          <option value="non_stock">Non-stock (assets & consumables)</option>
           <option value="service">Services</option>
         </Select>
       </div>
@@ -57,8 +58,8 @@ export default function Items() {
               <td>{i.hsn}</td>
               <td>{i.uom}</td>
               <td className="num">{i.gst_rate}</td>
-              <td><Pill tone={i.type === 'stock' ? 'info' : 'soft'}>{i.type === 'stock' ? 'Stock' : 'Service'}</Pill></td>
-              <td className="text-slate-500">{i.purchase_account_id ? acctName.get(i.purchase_account_id) : 'Purchases - Goods'}</td>
+              <td><Pill tone={i.type === 'stock' ? 'info' : 'soft'}>{i.type === 'stock' ? 'Stock' : i.type === 'non_stock' ? 'Non-stock' : 'Service'}</Pill></td>
+              <td className="text-slate-500">{i.purchase_account_id ? acctName.get(i.purchase_account_id) : i.type === 'non_stock' ? 'Miscellaneous Expenses' : 'Purchases - Goods'}</td>
               <td className="num">{i.reorder_level || ''}</td>
             </tr>
           ))}
@@ -73,6 +74,7 @@ export default function Items() {
           <Field label="Type">
             <Select {...f('type')}>
               <option value="stock">Stock (tracked in inventory)</option>
+              <option value="non_stock">Non-stock: asset or consumable we keep but don't sell (printer, QC tool, gloves)</option>
               <option value="service">Service (not tracked)</option>
             </Select>
           </Field>
@@ -84,9 +86,9 @@ export default function Items() {
             <Select {...f('gst_rate')}>{[0, 0.25, 3, 5, 12, 18, 28, 40].map((g) => <option key={g} value={g}>{g}%</option>)}</Select>
           </Field>
           <Field label="Reorder level"><Input type="number" {...f('reorder_level')} /></Field>
-          <Field label="Purchase ledger head" className="col-span-2">
+          <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Pick Fixed Assets for a printer, computer or QC equipment; an expense head for consumables. Never Purchases - Goods.' : undefined}>
             <Select value={edit?.purchase_account_id ?? ''} onChange={(e) => setEdit((x) => ({ ...x, purchase_account_id: e.target.value ? Number(e.target.value) : null }))}>
-              <option value="">Purchases - Goods (default)</option>
+              <option value="">{edit?.type === 'non_stock' ? 'Miscellaneous Expenses (default)' : 'Purchases - Goods (default)'}</option>
               {(accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
           </Field>

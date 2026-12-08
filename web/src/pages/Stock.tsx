@@ -15,6 +15,7 @@ interface Summary {
   out_qty: number;
   in_hand: number;
   at_vendor: number;
+  with_others: number;
   on_order: number;
   avg_cost: number;
   value: number;
@@ -24,9 +25,10 @@ interface Summary {
 const TABS = [
   ['summary', 'Stock summary'],
   ['lots', 'Lots & tracing'],
-  ['returnables', 'Pending at vendors'],
+  ['returnables', 'Returnables pending'],
   ['challans', 'Challans not invoiced'],
   ['grn', 'Inward not billed'],
+  ['inward', 'Non-stock inward not billed'],
   ['so', 'Open customer POs'],
   ['po', 'Open purchase orders'],
 ] as const;
@@ -42,7 +44,8 @@ export default function Stock() {
       <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === 'summary' && <SummaryTab />}
       {tab === 'lots' && <LotsTab />}
-      {tab === 'returnables' && <SimpleTab url="/api/stock/returnables" cols={[['doc_no', 'Challan', 'MATERIAL_OUT'], ['doc_date', 'Date'], ['party_name', 'Vendor'], ['reason', 'Movement'], ['description', 'Item'], ['sent', 'Sent'], ['returned', 'Back'], ['pending', 'Pending'], ['return_due', 'Due']]} />}
+      {tab === 'returnables' && <SimpleTab url="/api/stock/returnables" cols={[['doc_no', 'Challan', '@doc_type'], ['doc_date', 'Date'], ['party_name', 'Party'], ['reason', 'Purpose'], ['description', 'Item'], ['sent', 'Sent'], ['returned', 'Back'], ['invoiced', 'Invoiced'], ['pending', 'Pending'], ['return_due', 'Due']]} />}
+      {tab === 'inward' && <SimpleTab url="/api/stock/unbilled-inward" cols={[['doc_no', 'Inward note', 'MISC_INWARD'], ['doc_date', 'Date'], ['party_name', 'Vendor'], ['reason', 'Category'], ['description', 'Material'], ['received', 'Received'], ['billed', 'Billed'], ['pending', 'Not billed']]} />}
       {tab === 'challans' && <SimpleTab url="/api/stock/uninvoiced-challans" cols={[['party_name', 'Customer'], ['item_code', 'Item code'], ['item_name', 'Item'], ['moved', 'Dispatched'], ['billed', 'Invoiced'], ['pending', 'Not invoiced'], ['last_date', 'Last challan']]} />}
       {tab === 'grn' && <SimpleTab url="/api/stock/unbilled-grn" cols={[['party_name', 'Vendor'], ['item_code', 'Item code'], ['item_name', 'Item'], ['moved', 'Received'], ['billed', 'Billed'], ['pending', 'Not billed'], ['last_date', 'Last GRN']]} />}
       {tab === 'so' && <SimpleTab url="/api/orders/open?type=SALES_ORDER" pendingOnly cols={[['doc_no', 'Customer PO', 'SALES_ORDER'], ['doc_date', 'Date'], ['party_name', 'Customer'], ['description', 'Item'], ['ordered', 'Ordered'], ['done_a', 'Dispatched'], ['done_b', 'Invoiced'], ['pending', 'Pending']]} />}
@@ -68,7 +71,7 @@ function SummaryTab() {
       </div>
       <Table>
         <thead>
-          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
+          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th><th className="!text-right" title="Out on returnable challan: on approval, demo, returnable sample">With others</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -80,6 +83,7 @@ function SummaryTab() {
               <td className="num">{qty(r.out_qty)}</td>
               <td className="num font-semibold">{qty(r.in_hand)}</td>
               <td className="num">{r.at_vendor ? qty(r.at_vendor) : ''}</td>
+              <td className="num">{r.with_others ? qty(r.with_others) : ''}</td>
               <td className="num">{r.on_order ? qty(r.on_order) : ''}</td>
               <td className="num">{inr(r.avg_cost)}</td>
               <td className="num">{inr(r.value)}</td>
@@ -102,14 +106,14 @@ function ItemLedger({ itemId }: { itemId: number }) {
   });
   return (
     <Table className="max-h-[60vh]">
-      <thead><tr><th>Date</th><th>Document</th><th>Party</th><th>Where</th><th>Lot</th><th className="!text-right">Qty</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th></tr></thead>
+      <thead><tr><th>Date</th><th>Document</th><th>Party</th><th>Where</th><th>Lot</th><th className="!text-right">Qty</th><th className="!text-right">In hand</th><th className="!text-right">At vendor / others</th></tr></thead>
       <tbody>
         {data?.rows.map((r) => (
           <tr key={r.id} className={r.is_reversal ? 'text-slate-400 line-through' : ''}>
             <td className="whitespace-nowrap">{fmtDate(r.entry_date)}</td>
             <td><Link className="text-brand-600" to={`/docs/${r.doc_type}/${r.document_id}`}>{r.doc_no}</Link></td>
             <td>{r.party_name}</td>
-            <td>{r.location === 'MAIN' ? 'Store' : 'Vendor'}</td>
+            <td>{r.location === 'MAIN' ? 'Store' : r.location === 'OUT' ? 'With others' : 'Vendor'}</td>
             <td className="text-xs">{r.lot_no}</td>
             <td className={cx('num', r.qty < 0 ? 'text-red-600' : 'text-emerald-700')}>{r.qty > 0 ? '+' : ''}{qty(r.qty)}</td>
             <td className="num">{qty(r.balance_main)}</td>
@@ -161,7 +165,10 @@ function SimpleTab({ url, cols, pendingOnly }: { url: string; cols: ([string, st
           <tr key={i}>
             {cols.map(([k, , link]) => {
               const v = r[k];
-              if (link) return <td key={k}><Link className="text-brand-600" to={`/docs/${link}/${r.document_id}`}>{String(v)}</Link></td>;
+              if (link) {
+                const t = link.startsWith('@') ? String(r[link.slice(1)]) : link;
+                return <td key={k}><Link className={cx('text-brand-600', r.overdue ? 'font-semibold text-red-600' : '')} to={`/docs/${t}/${r.document_id}`}>{String(v)}</Link></td>;
+              }
               if (typeof v === 'number') return <td key={k} className="num">{qty(v)}</td>;
               if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return <td key={k} className="whitespace-nowrap">{fmtDate(v)}</td>;
               return <td key={k}>{v as string}</td>;

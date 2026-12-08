@@ -1,6 +1,6 @@
 import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
-import { pendingReturnables, stockSummary } from './stock.js';
+import { pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
 
 export function trialBalance(db: DB, from?: string, to?: string) {
   const args: Record<string, string> = {};
@@ -150,13 +150,18 @@ export function controlChecks(db: DB) {
   const uninvoicedChallans = pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE').length;
   const unbilledGrn = pendingCoverage(db, 'GRN', 'PURCHASE_BILL').length;
   const today = new Date().toISOString().slice(0, 10);
-  const overdueReturnables = pendingReturnables(db).filter((r) => r.return_due && r.return_due < today).length;
+  const returnables = pendingReturnables(db, today);
+  const overdueReturnables = returnables.filter((r) => r.doc_type === 'MATERIAL_OUT' && r.overdue).length;
+  const overdueChallans = returnables.filter((r) => r.doc_type === 'OUTWARD_CHALLAN' && r.overdue).length;
+  const unbilledInward = unbilledInwardNotes(db).length;
   return [
     { key: 'negative_stock', label: 'Items at negative stock', count: negative, level: 'hard' },
     { key: 'drafts', label: 'Draft documents not posted', count: drafts, level: 'soft' },
     { key: 'uninvoiced_challans', label: 'Delivery challans not fully invoiced', count: uninvoicedChallans, level: 'soft' },
     { key: 'unbilled_grn', label: 'Material inward not yet billed', count: unbilledGrn, level: 'soft' },
     { key: 'overdue_returnables', label: 'Returnable material overdue from vendors', count: overdueReturnables, level: 'soft' },
+    { key: 'overdue_outward_challans', label: 'Outward challans past due (approval / returnable samples)', count: overdueChallans, level: 'soft' },
+    { key: 'unbilled_inward_notes', label: 'Non-stock inward notes not yet billed', count: unbilledInward, level: 'soft' },
   ];
 }
 

@@ -22,7 +22,8 @@ function blankDoc(type: string, stateCode: string): Doc {
     party_id: null,
     party_ref: '',
     place_of_supply: stateCode,
-    gst_mode: 'gst',
+    // Challans for samples / approval usually carry value without tax (CGST Rule 55).
+    gst_mode: type === 'OUTWARD_CHALLAN' ? 'non_gst' : 'gst',
     itc_eligible: 1,
     reason: '',
     return_expected: 0,
@@ -86,7 +87,8 @@ export default function DocumentForm() {
 
   const editable = !doc?.status || doc.status === 'draft';
   const priced = info?.priced ?? true;
-  const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN'].includes(type);
+  const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
+  const ledgerLines = type === 'PURCHASE_BILL' || type === 'MISC_INWARD';
 
   const partyOptions = useMemo(
     () =>
@@ -96,8 +98,8 @@ export default function DocumentForm() {
     [parties.data, info],
   );
   const itemOptions = useMemo(
-    () => (items.data ?? []).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.type === 'service' ? 'Service' : 'Stock'} · HSN ${i.hsn ?? '-'} · ${i.gst_rate}%`, search: `${i.code} ${i.name} ${i.hsn ?? ''}` })),
-    [items.data],
+    () => (items.data ?? []).filter((i) => (type === 'MISC_INWARD' ? i.type !== 'stock' : type === 'GRN' ? i.type === 'stock' : true)).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.type === 'service' ? 'Service' : 'Stock'} · HSN ${i.hsn ?? '-'} · ${i.gst_rate}%`, search: `${i.code} ${i.name} ${i.hsn ?? ''}` })),
+    [items.data, type],
   );
   const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset'), [accounts.data]);
 
@@ -224,6 +226,11 @@ export default function DocumentForm() {
   if (!info || !doc) return <div className="text-slate-500">Loading…</div>;
 
   const targets = Object.entries(meta.data!.docTypes).filter(([, t]) => t.from.includes(type));
+  // Friendlier button names where the next step is a decision (approved / came back).
+  const targetLabel = (t: string, label: string) =>
+    type === 'OUTWARD_CHALLAN' ? (t === 'SALES_INVOICE' ? 'Approved: make Tax Invoice' : t === 'MATERIAL_IN' ? 'Goods came back' : label) : type === 'MISC_INWARD' && t === 'PURCHASE_BILL' ? 'Enter vendor bill' : label;
+  const purpose = meta.data!.challanPurposes.find((p) => p.name === doc.reason);
+  const inwardCat = meta.data!.inwardCategories.find((c) => c.name === doc.reason);
   const fulfil = new Map<number, Record<string, number>>();
   for (const f of doc.fulfilment ?? []) {
     const m = fulfil.get(f.line_id) ?? {};
@@ -251,6 +258,12 @@ export default function DocumentForm() {
           </>
         }
       />
+      {type === 'MISC_INWARD' && !id && (
+        <Alert tone="info">Use this for material that is not a stock item: QC equipment, tools, consumables, spares, office items, assets. It does not change stock. When the vendor bill comes, open this note and click "Enter vendor bill". For items you sell or make, use Material Inward (GRN).</Alert>
+      )}
+      {type === 'OUTWARD_CHALLAN' && !id && (
+        <Alert tone="info">Use this challan to send goods out without a sale: samples, goods on approval, demo, repair or calibration, or local use. Returnable goods stay in your stock as "with others" until they come back or you invoice them. For goods sold against a customer PO, use a Delivery Challan; for job work at a vendor, use Material Out.</Alert>
+      )}
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
@@ -259,7 +272,7 @@ export default function DocumentForm() {
           <ArrowRightLeft size={16} className="text-brand-600" />
           <span className="text-slate-700">Create next document:</span>
           {targets.map(([t, ti]) => (
-            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{ti.label}</Button>
+            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{targetLabel(t, ti.label)}</Button>
           ))}
         </div>
       )}
@@ -267,7 +280,7 @@ export default function DocumentForm() {
       <Card>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {info.party !== 'none' && (
-            <Field label={info.party === 'vendor' ? 'Vendor' : 'Customer'} className="col-span-2" tour="doc-party">
+            <Field label={info.party === 'vendor' ? 'Vendor' : info.party === 'any' ? 'Party (customer or vendor)' : 'Customer'} className="col-span-2" tour="doc-party">
               <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} />
             </Field>
           )}
@@ -353,6 +366,39 @@ export default function DocumentForm() {
               )}
             </>
           )}
+          {type === 'MISC_INWARD' && (
+            <Field label="Category" className="col-span-2" hint={inwardCat?.meaning}>
+              <Select value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)}>
+                <option value=""></option>
+                {meta.data!.inwardCategories.map((c) => <option key={c.name} title={c.meaning}>{c.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {type === 'OUTWARD_CHALLAN' && (
+            <>
+              <Field label="Purpose" className="col-span-2" hint={purpose?.meaning}>
+                <Select
+                  value={doc.reason ?? ''}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const p = meta.data!.challanPurposes.find((x) => x.name === e.target.value);
+                    setDoc((d) => (d ? { ...d, reason: e.target.value, return_expected: p?.returnExpected ? 1 : 0, return_due: '' } : d));
+                  }}
+                >
+                  <option value=""></option>
+                  {meta.data!.challanPurposes.map((p) => <option key={p.name} title={p.meaning}>{p.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Returnable">
+                <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={!!doc.return_expected} disabled={!editable} onChange={(e) => set('return_expected', e.target.checked ? 1 : 0)} /> Goods will come back or be invoiced</label>
+              </Field>
+              {!!doc.return_expected && (
+                <Field label="Expected back by" hint={!doc.return_due ? 'Blank = set from the purpose' : undefined}>
+                  <Input type="date" value={doc.return_due ?? ''} disabled={!editable} onChange={(e) => set('return_due', e.target.value)} />
+                </Field>
+              )}
+            </>
+          )}
           {(type === 'MATERIAL_IN' || type === 'CUSTOMER_RETURN') && (
             <Field label="Reason" className="col-span-2">
               <Input value={doc.reason ?? ''} disabled={!editable} onChange={(e) => set('reason', e.target.value)} />
@@ -375,7 +421,7 @@ export default function DocumentForm() {
             <thead className="border-y border-slate-100 bg-slate-50">
               <tr>
                 <th className="w-8">#</th>
-                <th className="min-w-72">Item {type === 'PURCHASE_BILL' && '/ ledger head'}</th>
+                <th className="min-w-72">Item {ledgerLines && '/ ledger head'}{(type === 'OUTWARD_CHALLAN' || type === 'MISC_INWARD') && ' (or just type a description)'}</th>
                 <th className="w-24">HSN</th>
                 {type === 'STOCK_ADJUSTMENT' && <th className="w-24">In / Out</th>}
                 <th className="w-28 !text-right">Qty</th>
@@ -399,7 +445,7 @@ export default function DocumentForm() {
                     <td className="pt-4 text-slate-500">{i + 1}</td>
                     <td>
                       <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" />
-                      {type === 'PURCHASE_BILL' && !l.item_id && (
+                      {ledgerLines && !l.item_id && (
                         <Select className="mt-1" value={l.account_id ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { account_id: e.target.value ? Number(e.target.value) : null })}>
                           <option value="">or pick an expense ledger head…</option>
                           {expenseAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.l2 ? ` (${a.l2})` : ''}</option>)}
@@ -453,10 +499,10 @@ export default function DocumentForm() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
           <div className="grid grid-cols-2 gap-3">
-            {info.side === 'sales' && priced && (
+            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN') && (
               <Field label="Ship to" className="col-span-2"><Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} /></Field>
             )}
-            {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT') && (
+            {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT' || type === 'OUTWARD_CHALLAN') && (
               <>
                 <Field label="Transporter"><Input value={doc.transporter ?? ''} disabled={!editable} onChange={(e) => set('transporter', e.target.value)} /></Field>
                 <Field label="Vehicle no"><Input value={doc.vehicle_no ?? ''} disabled={!editable} onChange={(e) => set('vehicle_no', e.target.value)} /></Field>

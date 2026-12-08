@@ -53,6 +53,7 @@ export const MODULES: NavModule[] = [
       { to: '/docs/MISC_INWARD', label: 'Inward Notes (Non-stock)' },
       { to: '/docs/PURCHASE_BILL', label: 'Purchase Bills' },
       { to: '/docs/VENDOR_DEBIT_NOTE', label: 'Debit Notes' },
+      { to: '/registers', label: 'Purchase Registers' },
       { to: '/gst/2b', label: 'GSTR-2B Matching' },
     ],
   },
