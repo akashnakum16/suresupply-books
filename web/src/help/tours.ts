@@ -21,7 +21,7 @@ export const TOURS: Tour[] = [
     title: 'Find your way around',
     steps: [
       { route: '/', title: 'Welcome to SureSupply Books', body: 'A one-minute tour of where things are. Use Next, or press Esc to stop at any time.' },
-      { target: 'nav', title: 'Everything is in the left menu', body: 'Sales, Purchases, Stock, Masters and Books. Each entry opens a register of that document type.' },
+      { target: 'nav', title: 'Everything is in the left menu', body: 'One entry per area: Sales, Purchases, Goods in and out, Stock, Money, GST, Reports, Masters and Settings. Click an area to open it; its screens are listed under it.' },
       { target: 'search', title: 'Find anything', body: 'Type a document number, party, item or reference and press Enter. Shortcut: Ctrl+K.' },
       { target: 'new', title: 'Start any document', body: 'Quotations, invoices, POs, GRNs, bills, challans and adjustments, plus Import from Excel. Shortcut: Alt+N.' },
       { target: 'checks', title: 'Are the books clean?', body: 'Red means something must be fixed before you issue documents or file GST. Amber means something to review. Click it for details.' },

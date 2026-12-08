@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, inr, qty, fmtDate } from '../api';
-import { Input, Modal, PageHeader, Pill, Table, cx } from '../components/ui';
+import { Input, Modal, PageHeader, Pill, Table, Tabs, cx } from '../components/ui';
 
 interface Summary {
   item_id: number;
@@ -32,17 +32,14 @@ const TABS = [
 ] as const;
 
 export default function Stock() {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('summary');
+  const [sp, setSp] = useSearchParams();
+  type Tab = (typeof TABS)[number][0];
+  const tab = (TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'summary') as Tab;
+  const setTab = (k: Tab) => setSp(k === 'summary' ? {} : { tab: k }, { replace: true });
   return (
     <div>
       <PageHeader title="Stock & Lots" subtitle="Live stock from every inward, dispatch, return and adjustment." />
-      <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
-        {TABS.map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
-            {l}
-          </button>
-        ))}
-      </div>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === 'summary' && <SummaryTab />}
       {tab === 'lots' && <LotsTab />}
       {tab === 'returnables' && <SimpleTab url="/api/stock/returnables" cols={[['doc_no', 'Challan', 'MATERIAL_OUT'], ['doc_date', 'Date'], ['party_name', 'Vendor'], ['reason', 'Movement'], ['description', 'Item'], ['sent', 'Sent'], ['returned', 'Back'], ['pending', 'Pending'], ['return_due', 'Due']]} />}

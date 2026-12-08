@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, inr, fmtDate } from '../api';
 import { useParties, useSettings } from '../hooks';
-import { Card, Input, PageHeader, Select, Table, cx } from '../components/ui';
+import { Card, Input, PageHeader, Select, Table, Tabs, cx } from '../components/ui';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
@@ -32,11 +32,7 @@ export default function Reports() {
           </div>
         }
       />
-      <div className="mb-4 flex gap-1 border-b border-slate-200">
-        {TABS.map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>{l}</button>
-        ))}
-      </div>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === 'pnl' && f && <Pnl from={f} to={t} />}
       {tab === 'tb' && <TrialBalance from={f} to={t} />}
       {tab === 'parties' && <PartyBalances />}

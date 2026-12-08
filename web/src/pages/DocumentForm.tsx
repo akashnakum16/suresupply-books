@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft } from 'lucide-react';
 import { api, inr, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
-import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table } from '../components/ui';
+import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { Combo } from '../components/Combo';
 
 /** Line as edited on screen: rate in rupees. */
@@ -235,18 +235,11 @@ export default function DocumentForm() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={
-          <span className="flex items-center gap-3">
-            {doc.doc_no ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
-            {doc.status && <Pill tone={doc.status}>{doc.status}</Pill>}
-          </span>
-        }
-        subtitle={<Link to={`/docs/${type}`} className="text-brand-600">← All {info.label}s</Link>}
+        title={doc.doc_no ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
+        badge={<Pill tone={doc.status ?? 'draft'}>{doc.status ?? 'draft'}</Pill>}
+        subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'Ctrl+S saves a draft. Ctrl+Enter posts it.' : undefined}
         actions={
           <>
-            {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft <kbd className="ml-1 hidden lg:inline">Ctrl S</kbd></Button>}
-            {editable && <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post <kbd className="ml-1 hidden border-brand-500 bg-brand-700 text-brand-100 lg:inline">Ctrl ↵</kbd></Button>}
-            {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && (
               <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>
                 <Printer size={15} /> Print / PDF
@@ -254,6 +247,7 @@ export default function DocumentForm() {
             )}
             {doc.status === 'posted' && <Button disabled={busy} onClick={() => action('amend', 'Reopen this document as a draft to correct it? Its ledger and stock entries are removed until you post again.')}><Undo2 size={15} /> Amend</Button>}
             {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={() => { const r = window.prompt('Reason for cancelling?'); if (r !== null) action('cancel', undefined, { reason: r }); }}><Ban size={15} /> Cancel</Button>}
+            {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
           </>
         }
       />
@@ -298,14 +292,13 @@ export default function DocumentForm() {
                   {Object.entries(meta.data!.states).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
                 </Select>
               </Field>
-              <Field tour="doc-gst" label="GST type" hint={inter ? 'Inter-state: IGST' : 'Intra-state: CGST + SGST'}>
-                <Select value={doc.gst_mode} disabled={!editable} onChange={(e) => set('gst_mode', e.target.value)}>
-                  <option value="gst">GST bill</option>
-                  <option value="non_gst">Non-GST bill</option>
-                  {info.side === 'purchase' && <option value="rcm">Reverse charge (RCM)</option>}
-                  {info.side === 'sales' && <option value="export">Export / SEZ (IGST)</option>}
-                  <option value="exempt">Exempt / Nil rated</option>
-                </Select>
+              <Field tour="doc-gst" label="GST type" className="col-span-2" hint={doc.gst_mode === 'gst' ? (inter ? 'Inter-state: IGST' : 'Intra-state: CGST + SGST') : doc.gst_mode === 'non_gst' ? 'Unregistered party, cash memo: no tax, no ITC' : doc.gst_mode === 'rcm' ? 'Reverse charge: you pay the GST' : doc.gst_mode === 'export' ? 'Export / SEZ: IGST or LUT' : 'Exempt or nil-rated goods'}>
+                <Tabs
+                  tabs={[['gst', 'GST'], ['non_gst', 'Non-GST'], ...(info.side === 'purchase' ? [['rcm', 'RCM'] as const] : []), ...(info.side === 'sales' ? [['export', 'Export'] as const] : []), ['exempt', 'Exempt']]}
+                  value={doc.gst_mode as 'gst'}
+                  disabled={!editable}
+                  onChange={(v) => set('gst_mode', v)}
+                />
               </Field>
             </>
           )}
@@ -377,9 +370,9 @@ export default function DocumentForm() {
       </Card>
 
       <Card tour="doc-lines" title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
-        <div className="-m-4 overflow-x-auto">
-          <table className="w-full text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-slate-500">
-            <thead className="bg-slate-50">
+        <div className="-mx-[18px] -mb-[18px] overflow-x-auto">
+          <table className="w-full text-[13px] [&_td]:px-2 [&_td]:py-2 [&_td:first-child]:pl-[18px] [&_th]:px-2 [&_th]:py-2.5 [&_th:first-child]:pl-[18px] [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600">
+            <thead className="border-y border-slate-100 bg-slate-50">
               <tr>
                 <th className="w-8">#</th>
                 <th className="min-w-72">Item {type === 'PURCHASE_BILL' && '/ ledger head'}</th>
@@ -403,7 +396,7 @@ export default function DocumentForm() {
                 const f = l.id ? fulfil.get(l.id) : undefined;
                 return (
                   <tr key={l.key} className="border-t border-slate-100 align-top">
-                    <td className="pt-3 text-slate-400">{i + 1}</td>
+                    <td className="pt-4 text-slate-500">{i + 1}</td>
                     <td>
                       <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" />
                       {type === 'PURCHASE_BILL' && !l.item_id && (
@@ -434,8 +427,8 @@ export default function DocumentForm() {
                     {(priced || type === 'STOCK_ADJUSTMENT') && <td><Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} /></td>}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.discount_pct} disabled={!editable} onChange={(e) => setLine(l.key, { discount_pct: Number(e.target.value) })} /></td>}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.gst_rate} disabled={!editable || doc.gst_mode === 'non_gst' || doc.gst_mode === 'exempt'} onChange={(e) => setLine(l.key, { gst_rate: Number(e.target.value) })} /></td>}
-                    {priced && <td className="pt-3 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
-                    {priced && <td className="pt-3 text-right tabular-nums">{inr(editable ? c.total : l.total)}</td>}
+                    {priced && <td className="pt-4 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
+                    {priced && <td className="pt-4 text-right font-semibold tabular-nums">{inr(editable ? c.total : l.total)}</td>}
                     {isStockType && <td><Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} /></td>}
                     {!editable && targets.length > 0 && (
                       <td className="pt-3 text-xs text-slate-500">
@@ -474,13 +467,13 @@ export default function DocumentForm() {
             {type === 'QUOTATION' && <Field label="Validity"><Input value={doc.validity ?? ''} disabled={!editable} onChange={(e) => set('validity', e.target.value)} placeholder="30 days" /></Field>}
             {priced && <Field label="Terms" className="col-span-2"><Input value={doc.terms ?? ''} disabled={!editable} onChange={(e) => set('terms', e.target.value)} placeholder="Payment / delivery terms" /></Field>}
             <Field label="Internal notes" className="col-span-2">
-              <textarea className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm disabled:bg-slate-100" rows={2} value={doc.notes ?? ''} disabled={!editable} onChange={(e) => set('notes', e.target.value)} />
+              <textarea className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50" rows={3} value={doc.notes ?? ''} disabled={!editable} onChange={(e) => set('notes', e.target.value)} />
             </Field>
           </div>
         </Card>
         {priced ? (
           <Card title="Totals" tour="doc-totals">
-            <dl className="space-y-1.5 text-sm">
+            <dl className="space-y-2 text-[13px]">
               <div className="flex items-center justify-between">
                 <dt className="text-slate-500" title="Freight is taxed at the GST rate of the line with the largest value">Freight ₹ <span className="text-xs text-slate-400">(taxed)</span></dt>
                 <dd><Input type="number" step="any" className="!w-28 text-right" value={(doc.freight ?? 0) / 100} disabled={!editable} onChange={(e) => set('freight', Math.round(Number(e.target.value) * 100))} /></dd>
@@ -509,7 +502,7 @@ export default function DocumentForm() {
                 </div>
               ) : (editable ? grand - preRound : doc.round_off) ? <Row label="Round off" v={editable ? grand - preRound : doc.round_off!} /> : null}
               {roundOffBad && editable && <p className="text-xs text-red-600">Round-off must be within ±₹5.</p>}
-              <div className="flex justify-between border-t pt-2 text-base font-semibold"><dt>Total</dt><dd className="tabular-nums">₹ {inr(grand)}</dd></div>
+              <div className="flex justify-between border-t border-line pt-2.5 text-lg font-bold"><dt>Total</dt><dd className="tabular-nums">₹{inr(grand)}</dd></div>
               {doc.gst_mode === 'rcm' && <p className="text-xs text-amber-700">Reverse charge: you pay the GST to the government; it is not added to the bill.</p>}
             </dl>
           </Card>
@@ -537,6 +530,14 @@ export default function DocumentForm() {
           </Table>
         </Card>
       )}
+
+      {editable && (
+        <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">
+          {priced && <span className="mr-auto text-[13px] text-slate-600">Total <b className="text-base text-ink tabular-nums">₹{inr(grand)}</b></span>}
+          <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft · Ctrl+S</Button>
+          <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save and post · Ctrl+Enter</Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -544,7 +545,7 @@ export default function DocumentForm() {
 function Row({ label, v }: { label: string; v: number }) {
   return (
     <div className="flex justify-between">
-      <dt className="text-slate-500">{label}</dt>
+      <dt className="text-slate-600">{label}</dt>
       <dd className="tabular-nums">{inr(v)}</dd>
     </div>
   );

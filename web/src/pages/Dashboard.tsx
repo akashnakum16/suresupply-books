@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { FileSpreadsheet, Settings as Cog, X } from 'lucide-react';
-import { useParties } from '../hooks';
+import { useParties, useSettings } from '../hooks';
 import { Link } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, inr, inrShort, qty, fmtDate } from '../api';
-import { Card, Kpi, PageHeader, Pill, Table, Button } from '../components/ui';
+import { Card, Kpi, Button, cx } from '../components/ui';
 
 interface Dash {
   today: string;
@@ -26,10 +25,99 @@ interface Dash {
 const CHECK_LINK: Record<string, string> = {
   negative_stock: '/stock',
   drafts: '/docs/ALL?status=draft',
-  uninvoiced_challans: '/stock',
-  unbilled_grn: '/stock',
-  overdue_returnables: '/stock',
+  uninvoiced_challans: '/stock?tab=challans',
+  unbilled_grn: '/stock?tab=grn',
+  overdue_returnables: '/returnables',
 };
+
+interface Ageing {
+  totals: Record<string, number> & { outstanding: number };
+  buckets: { key: string; label: string }[];
+  parties: { party_id: number; name: string; outstanding: number; overdue: number; bills: { doc_no: string }[] }[];
+}
+interface PartyBal { id: number; name: string; is_customer: number; balance: number }
+
+const AGE_COLORS = ['#0F766E', '#2DD4BF', '#F59E0B', '#EA580C', '#B91C1C'];
+
+/** Who owes you: ageing buckets when the ageing report is available, else plain balances. */
+function Receivables({ total }: { total: number }) {
+  const ageing = useQuery({ queryKey: ['ageing', 'receivable'], queryFn: () => api.get<Ageing>('/api/reports/ageing?side=receivable'), retry: false });
+  const bal = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<PartyBal[]>('/api/reports/party-balances'), enabled: ageing.isError });
+  const a = ageing.data;
+  const owes = a
+    ? a.parties.slice(0, 5).map((p) => ({ name: p.name, sub: p.bills.length === 1 ? p.bills[0].doc_no : `${p.bills.length} invoices`, amt: p.outstanding, late: p.overdue > 0 }))
+    : (bal.data ?? []).filter((p) => p.balance > 0).sort((x, y) => y.balance - x.balance).slice(0, 5).map((p) => ({ name: p.name, sub: '', amt: p.balance, late: false }));
+  const sum = a?.totals.outstanding || total || 1;
+  return (
+    <Card title={a ? 'Receivables by age' : 'Who owes you'} actions={<Link to="/reports" className="text-brand-600 hover:text-brand-700">Reports</Link>}>
+      {a && (
+        <>
+          <div className="flex h-3 overflow-hidden rounded-full bg-slate-100">
+            {a.buckets.map((b, i) => <div key={b.key} style={{ width: `${(100 * (a.totals[b.key] ?? 0)) / sum}%`, background: AGE_COLORS[i] }} title={`${b.label}: ₹${inr(a.totals[b.key] ?? 0, 0)}`} />)}
+          </div>
+          <div className="mt-3 grid grid-cols-5 gap-2 text-xs text-slate-600">
+            {a.buckets.map((b, i) => (
+              <span key={b.key}>
+                {b.label.replace(' days', ' d').replace('Over 180 d', '180+ d')}
+                <br />
+                <b className={cx('tabular-nums', i >= 3 && (a.totals[b.key] ?? 0) > 0 ? 'text-red-700' : 'text-ink')}>{inrShort(a.totals[b.key] ?? 0)}</b>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="mt-2 flex flex-col">
+        {owes.map((o) => (
+          <div key={o.name} className="flex justify-between gap-3 border-t border-slate-100 py-[9px] text-[13px]">
+            <span className="min-w-0 truncate">{o.name}{o.sub && <span className="text-slate-500"> · {o.sub}</span>}</span>
+            <span className={cx('font-semibold tabular-nums', o.late ? 'text-red-700' : 'text-ink')}>₹{inr(o.amt, 0)}</span>
+          </div>
+        ))}
+        {!owes.length && <p className="py-2 text-[13px] text-slate-500">Nobody owes you anything.</p>}
+      </div>
+    </Card>
+  );
+}
+
+/** Monthly bars drawn like the mockup (teal sales, slate purchases). */
+function MonthBars({ data }: { data: Dash['monthly'] }) {
+  const max = Math.max(1, ...data.flatMap((m) => [m.sales, m.purchases]));
+  const h = (v: number) => `${Math.max(1.5, (Math.max(0, v) / max) * 100)}%`;
+  return (
+    <Card
+      title="Sales and purchases by month (taxable)"
+      actions={
+        <div className="flex gap-3 text-xs text-slate-600">
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-brand-600" />Sales</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-slate-400" />Purchases</span>
+        </div>
+      }
+    >
+      <div role="img" aria-label="Bar chart of monthly sales and purchases" className="flex h-[180px] items-end gap-2.5 border-b border-line pt-2">
+        {data.map((m) => (
+          <div key={m.month} className="flex h-full flex-1 items-end justify-center gap-[3px]" title={`${monthLabel(m.month)}\nSales ₹${inr(m.sales, 0)}\nPurchases ₹${inr(m.purchases, 0)}`}>
+            <div className="w-2/5 max-w-4 rounded-t-[3px] bg-brand-600" style={{ height: h(m.sales) }} />
+            <div className="w-2/5 max-w-4 rounded-t-[3px] bg-slate-400" style={{ height: h(m.purchases) }} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-1.5 flex gap-2.5">
+        {data.map((m) => <span key={m.month} className="flex-1 text-center text-[11px] text-slate-500">{monthLabel(m.month).slice(0, 3)}</span>)}
+      </div>
+    </Card>
+  );
+}
+
+function ListRow({ to, left, sub, right, tone }: { to?: string; left: React.ReactNode; sub?: React.ReactNode; right: React.ReactNode; tone?: 'bad' | 'warn' }) {
+  const body = (
+    <>
+      <span className="min-w-0">{left}{sub && <><br /><span className="text-slate-500">{sub}</span></>}</span>
+      <span className={cx('shrink-0 font-semibold tabular-nums', tone === 'bad' ? 'text-red-700' : tone === 'warn' ? 'text-amber-700' : 'text-ink')}>{right}</span>
+    </>
+  );
+  const cls = 'flex justify-between gap-3 border-t border-slate-100 py-2 text-[13px]';
+  return to ? <Link to={to} className={cx(cls, 'text-ink hover:text-brand-700')}>{body}</Link> : <div className={cls}>{body}</div>;
+}
 
 const monthLabel = (m: string) => {
   const [y, mm] = m.split('-');
@@ -61,9 +149,15 @@ function Welcome({ onSkip }: { onSkip: () => void }) {
   );
 }
 
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+
 export default function Dashboard() {
   const { data } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dash>('/api/dashboard') });
   const parties = useParties();
+  const settings = useSettings();
   const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(WELCOME_KEY) === '1');
   const [bannerDismissed, setBannerDismissed] = useState(() => localStorage.getItem(BANNER_KEY) === '1');
   const empty = parties.data !== undefined && parties.data.length === 0;
@@ -71,21 +165,17 @@ export default function Dashboard() {
     return <Welcome onSkip={() => { localStorage.setItem(WELCOME_KEY, '1'); setWelcomeDismissed(true); }} />;
   if (!data) return <div className="text-slate-500">Loading…</div>;
   const hard = data.checks.filter((c) => c.level === 'hard' && c.count > 0);
-  const chart = data.monthly.map((m) => ({ month: monthLabel(m.month), Sales: m.sales / 100, Purchases: m.purchases / 100 }));
+  const hardCount = hard.reduce((a, c) => a + c.count, 0);
+  const firstName = settings.data?.signatory?.trim().split(/\s+/)[0];
+  const weekday = new Date(data.today).toLocaleDateString('en-IN', { weekday: 'long' });
+  const waiting = data.checks.filter((c) => c.level !== 'hard');
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Dashboard"
-        subtitle={`As of ${fmtDate(data.today)}`}
-        actions={
-          <>
-            <Link to="/docs/SALES_INVOICE/new"><Button variant="primary">New Tax Invoice</Button></Link>
-            <Link to="/docs/PURCHASE_BILL/new"><Button>New Purchase Bill</Button></Link>
-            <Link to="/docs/GRN/new"><Button>Material Inward</Button></Link>
-          </>
-        }
-      />
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-[22px] font-bold">{greeting()}{firstName ? `, ${firstName}` : ''}</h1>
+        <span className="text-[13px] text-slate-500">{weekday}, {fmtDate(data.today)} · figures FY to date</span>
+      </div>
 
       {empty && !bannerDismissed && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
@@ -96,100 +186,74 @@ export default function Dashboard() {
         </div>
       )}
 
-      <section
-        aria-label="Checks"
-        className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 ${hard.length ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}
-      >
-        <div className="min-w-60 flex-1">
-          <div className={`text-sm font-semibold ${hard.length ? 'text-red-700' : 'text-emerald-700'}`}>
-            {hard.length ? `${hard.reduce((a, c) => a + c.count, 0)} issue(s) to fix before issuing or filing` : 'Books are clean. Safe to issue documents and file GST.'}
-          </div>
-          <div className="text-xs text-slate-600">The same hard and soft checks as the v16 Control Panel. Click one to see the records.</div>
+      <section aria-label="Checks" className={cx('flex flex-wrap items-center gap-4 rounded-xl border px-[18px] py-3.5', hardCount ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50')}>
+        <div className="flex min-w-64 flex-1 flex-col gap-0.5">
+          <strong className={cx('text-[15px]', hardCount ? 'text-red-700' : 'text-emerald-800')}>
+            {hardCount ? `${hardCount} ${hardCount === 1 ? 'issue' : 'issues'} to fix before issuing or filing` : 'Books are clean. Safe to issue documents and file GST.'}
+          </strong>
+          <span className={cx('text-[13px]', hardCount ? 'text-red-900' : 'text-emerald-900')}>Same checks as the v16 Control Panel, each linked to the records.</span>
         </div>
         <div className="flex flex-wrap gap-2">
           {data.checks.filter((c) => c.count > 0).map((c) => (
             <Link
               key={c.key}
               to={CHECK_LINK[c.key] ?? '/'}
-              className={`rounded-full border bg-white px-3 py-1 text-xs font-medium ${c.level === 'hard' ? 'border-red-200 text-red-700' : 'border-amber-200 text-amber-800'}`}
+              className={cx('rounded-full border bg-white px-2.5 py-1.5 text-[13px]', c.level === 'hard' ? 'border-red-200 text-red-700' : 'border-amber-200 text-amber-800')}
             >
-              {c.count} · {c.label}
+              {c.count} {c.label.charAt(0).toLowerCase() + c.label.slice(1)}
             </Link>
           ))}
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-tour="kpis">
-        <Kpi label="Sales this month" value={inrShort(data.month.sales)} sub={`${data.month.invoices} invoice(s) · This FY, net of credit notes: ${inrShort(data.fy.sales)}`} />
-        <Kpi label="Purchases this month" value={inrShort(data.month.purchases)} sub={`This FY, net of debit notes: ${inrShort(data.fy.purchases)}`} />
-        <Kpi label="Receivable" value={inrShort(data.receivable)} sub="Before receipts (banking arrives in phase 2)" />
-        <Kpi label="Payable" value={inrShort(data.payable)} sub="Before payments (banking arrives in phase 2)" />
-        <Kpi label="Stock value" value={inrShort(data.stockValue)} sub="Weighted average cost" />
-        <Kpi label="Output GST (month)" value={inrShort(data.gst.output)} />
-        <Kpi label="Input GST credit (month)" value={inrShort(data.gst.input)} />
-        <Kpi label="Net GST payable (month)" value={inrShort(Math.max(0, data.gst.payable))} sub={data.gst.payable < 0 ? `Credit carried: ${inrShort(-data.gst.payable)}` : undefined} tone={data.gst.payable > 0 ? 'down' : undefined} />
+      <section aria-label="Key numbers" data-tour="kpis" className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3.5">
+        <Kpi label="Sales (taxable)" value={inrShort(data.fy.sales)} sub={`This month ${inrShort(data.month.sales)} · ${data.month.invoices} ${data.month.invoices === 1 ? 'invoice' : 'invoices'}`} to="/docs/SALES_INVOICE" />
+        <Kpi label="Purchases (taxable)" value={inrShort(data.fy.purchases)} sub={`This month ${inrShort(data.month.purchases)}`} to="/docs/PURCHASE_BILL" />
+        <Kpi label="Receivable" value={inrShort(data.receivable)} sub="Customers owe you" />
+        <Kpi label="Payable" value={inrShort(data.payable)} sub="You owe vendors" subTone={data.payable > data.receivable ? 'warn' : undefined} />
+        <Kpi label="Stock value" value={inrShort(data.stockValue)} sub="At weighted average cost" to="/stock" />
+        <Kpi
+          label="GST payable (month)"
+          value={inrShort(Math.max(0, data.gst.payable))}
+          sub={data.gst.payable < 0 ? `ITC carried forward ${inrShort(-data.gst.payable)}` : `Output ${inrShort(data.gst.output)} − ITC ${inrShort(data.gst.input)}`}
+          subTone={data.gst.payable < 0 ? 'good' : undefined}
+        />
+      </section>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-3.5">
+        <MonthBars data={data.monthly} />
+        <Receivables total={data.receivable} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Sales vs purchases this FY (taxable, ₹)" className="lg:col-span-2">
-          <div className="h-64">
-            <ResponsiveContainer>
-              <BarChart data={chart}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => (v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : `${Math.round(v / 1000)}k`)} />
-                <Tooltip formatter={(v) => `₹${Number(v).toLocaleString('en-IN')}`} />
-                <Legend />
-                <Bar dataKey="Sales" fill="#0f766e" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Purchases" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3.5">
+        <Card title="At vendors (returnable)" actions={<Link to="/returnables" className="text-brand-600 hover:text-brand-700">View all</Link>}>
+          {data.pendingReturnables.slice(0, 4).map((r) => {
+            const out = Math.round((Date.parse(data.today) - Date.parse(r.doc_date)) / 864e5);
+            const late = r.return_due ? r.return_due < data.today : out > 60;
+            return (
+              <ListRow
+                key={`${r.doc_no}-${r.description}`}
+                to={`/docs/MATERIAL_OUT/${r.document_id}`}
+                left={`${r.doc_no} · ${r.party_name}`}
+                sub={`${qty(r.pending)} ${r.description}`}
+                right={r.return_due && r.return_due >= data.today ? `Due ${fmtDate(r.return_due)}` : `${out} d out`}
+                tone={late ? 'bad' : 'warn'}
+              />
+            );
+          })}
+          {!data.pendingReturnables.length && <p className="text-[13px] text-slate-500">Nothing out at vendors.</p>}
         </Card>
-        <Card title="Control checks">
-          <ul className="space-y-2 text-sm">
-            {data.checks.map((c) => (
-              <li key={c.key} className="flex items-center justify-between">
-                <span className="text-slate-700">{c.label}</span>
-                <Pill tone={c.count === 0 ? 'ok' : c.level}>{c.count}</Pill>
-              </li>
-            ))}
-          </ul>
+        <Card title="Low and negative stock" actions={<Link to="/stock" className="text-brand-600 hover:text-brand-700">Stock</Link>}>
+          {data.lowStock.slice(0, 4).map((s) => (
+            <ListRow key={s.code} left={`${s.code} · ${s.name}`} right={`${qty(s.in_hand)} ${s.uom}`} tone={s.in_hand < 0 ? 'bad' : 'warn'} />
+          ))}
+          {!data.lowStock.length && <p className="text-[13px] text-slate-500">Nothing below its reorder level.</p>}
         </Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Top customers this FY">
-          <ul className="space-y-1.5 text-sm">
-            {data.topCustomers.map((c) => (
-              <li key={c.name} className="flex justify-between gap-2"><span className="truncate">{c.name}</span><span className="tabular-nums">₹{inr(c.taxable, 0)}</span></li>
-            ))}
-            {!data.topCustomers.length && <li className="text-slate-400">No sales yet</li>}
-          </ul>
-        </Card>
-        <Card title="Low or negative stock" actions={<Link to="/stock" className="text-xs text-brand-600">All stock</Link>}>
-          <Table>
-            <tbody>
-              {data.lowStock.map((s) => (
-                <tr key={s.code}><td>{s.name}<div className="text-xs text-slate-400">{s.code}</div></td><td className="num">{qty(s.in_hand)} {s.uom}</td><td><Pill tone={s.status}>{s.status}</Pill></td></tr>
-              ))}
-              {!data.lowStock.length && <tr><td className="text-slate-400">Nothing below reorder level</td></tr>}
-            </tbody>
-          </Table>
-        </Card>
-        <Card title="Pending at vendors (returnable)">
-          <Table>
-            <tbody>
-              {data.pendingReturnables.map((r) => (
-                <tr key={`${r.doc_no}-${r.description}`}>
-                  <td><Link className="text-brand-600" to={`/docs/MATERIAL_OUT/${r.document_id}`}>{r.doc_no}</Link><div className="text-xs text-slate-400">{r.party_name}</div></td>
-                  <td>{r.description}</td>
-                  <td className="num">{qty(r.pending)}</td>
-                </tr>
-              ))}
-              {!data.pendingReturnables.length && <tr><td className="text-slate-400">Nothing pending</td></tr>}
-            </tbody>
-          </Table>
+        <Card title="Waiting for you">
+          {waiting.map((c) => (
+            <ListRow key={c.key} to={CHECK_LINK[c.key] ?? '/'} left={c.label} right={c.count} tone={c.count && c.key === 'overdue_returnables' ? 'warn' : undefined} />
+          ))}
+          {data.topCustomers[0] && <ListRow to="/reports" left="Top customer this FY" sub={data.topCustomers[0].name} right={`₹${inr(data.topCustomers[0].taxable, 0)}`} />}
         </Card>
       </div>
     </div>

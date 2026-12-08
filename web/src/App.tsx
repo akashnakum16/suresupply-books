@@ -1,10 +1,7 @@
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  LayoutDashboard, FileText, ShoppingCart, Truck, Receipt, Undo2, PackageOpen, ClipboardList, PackageCheck, FileMinus,
-  Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2, Plus, AlertTriangle, CheckCircle2, Keyboard, LifeBuoy, CircleHelp,
-} from 'lucide-react';
+import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, Upload, ChevronRight } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
 import DocumentForm from './pages/DocumentForm';
@@ -15,65 +12,40 @@ import Stock from './pages/Stock';
 import Reports from './pages/Reports';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
-import { useSettings } from './hooks';
-import { cx, Modal } from './components/ui';
+import Returnables from './pages/Returnables';
+import { useMeta, useSettings } from './hooks';
+import { cx, Modal, Empty, PageHeader } from './components/ui';
 import { api, fmtDate } from './api';
 import { HelpProvider, useHelp } from './help/HelpProvider';
 import HelpCenter from './help/HelpCenter';
+import { MODULES, locate, pageMatches } from './nav';
 
-type NavItem = { to: string; label: string; icon: typeof FileText };
-const NAV: { group: string; items: NavItem[] }[] = [
-  { group: '', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard }] },
-  {
-    group: 'Sales',
-    items: [
-      { to: '/docs/QUOTATION', label: 'Quotations', icon: FileText },
-      { to: '/docs/PROFORMA', label: 'Proforma Invoices', icon: FileCheck2 },
-      { to: '/docs/SALES_ORDER', label: 'Customer POs', icon: ClipboardList },
-      { to: '/docs/DELIVERY_CHALLAN', label: 'Delivery Challans', icon: Truck },
-      { to: '/docs/SALES_INVOICE', label: 'Tax Invoices', icon: Receipt },
-      { to: '/docs/CREDIT_NOTE', label: 'Credit Notes', icon: FileMinus },
-      { to: '/docs/CUSTOMER_RETURN', label: 'Customer Returns', icon: Undo2 },
-    ],
-  },
-  {
-    group: 'Purchases',
-    items: [
-      { to: '/docs/PURCHASE_ORDER', label: 'Purchase Orders', icon: ShoppingCart },
-      { to: '/docs/GRN', label: 'Material Inward (GRN)', icon: PackageCheck },
-      { to: '/docs/PURCHASE_BILL', label: 'Purchase Bills', icon: Receipt },
-      { to: '/docs/VENDOR_DEBIT_NOTE', label: 'Debit Notes', icon: FileMinus },
-    ],
-  },
-  {
-    group: 'Stock',
-    items: [
-      { to: '/stock', label: 'Stock & Lots', icon: Boxes },
-      { to: '/docs/MATERIAL_OUT', label: 'Material Out (Job-work)', icon: ArrowUpFromLine },
-      { to: '/docs/MATERIAL_IN', label: 'Material Back', icon: ArrowDownToLine },
-      { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments', icon: SlidersHorizontal },
-    ],
-  },
-  {
-    group: 'Masters',
-    items: [
-      { to: '/parties', label: 'Customers & Vendors', icon: Users },
-      { to: '/items', label: 'Items & Services', icon: Package },
-      { to: '/accounts', label: 'Chart of Accounts', icon: BookOpen },
-    ],
-  },
-  {
-    group: 'Books',
-    items: [
-      { to: '/import', label: 'Import from Excel', icon: Upload },
-      { to: '/reports', label: 'Reports', icon: BarChart3 },
-      { to: '/settings', label: 'Settings', icon: Cog },
-      { to: '/help', label: 'Help & tutorials', icon: LifeBuoy },
-    ],
-  },
+/** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
+const PAGES: [string, ReactNode][] = [
+  ['/', <Dashboard />],
+  ['/parties', <Parties />],
+  ['/items', <Items />],
+  ['/accounts', <Accounts />],
+  ['/stock', <Stock />],
+  ['/returnables', <Returnables />],
+  ['/reports', <Reports />],
+  ['/settings', <SettingsPage />],
+  ['/import', <ImportPage />],
+  ['/help', <HelpCenter />],
+  ['/help/:id', <HelpCenter />],
 ];
+const ROUTED = new Set(PAGES.map(([p]) => p));
 
-/** Documents offered by the "+ New" menu, grouped like the sidebar. */
+/** Can this build open the screen at `to`? */
+function useCanOpen() {
+  const meta = useMeta();
+  return (to: string) => {
+    const m = /^\/docs\/([A-Z_]+)$/.exec(to);
+    return m ? !!meta.data?.docTypes[m[1]] : ROUTED.has(to);
+  };
+}
+
+/** Documents offered by the "+ New" menu, grouped like the sidebar. Types this build lacks are hidden. */
 const NEW_MENU: { group: string; items: { type: string; label: string; key?: string }[] }[] = [
   { group: 'Sales', items: [
     { type: 'QUOTATION', label: 'Quotation' },
@@ -86,13 +58,22 @@ const NEW_MENU: { group: string; items: { type: string; label: string; key?: str
   { group: 'Purchases', items: [
     { type: 'PURCHASE_ORDER', label: 'Purchase Order' },
     { type: 'GRN', label: 'Material Inward (GRN)', key: 'Alt+G' },
+    { type: 'MISC_INWARD', label: 'Inward Note (Non-stock)' },
     { type: 'PURCHASE_BILL', label: 'Purchase Bill', key: 'Alt+P' },
     { type: 'VENDOR_DEBIT_NOTE', label: 'Vendor Debit Note' },
   ] },
-  { group: 'Stock', items: [
+  { group: 'Goods and stock', items: [
+    { type: 'OUTWARD_CHALLAN', label: 'Outward Challan' },
     { type: 'MATERIAL_OUT', label: 'Returnable Material Out' },
     { type: 'MATERIAL_IN', label: 'Material Back' },
     { type: 'STOCK_ADJUSTMENT', label: 'Stock Adjustment' },
+  ] },
+  { group: 'Money', items: [
+    { type: 'RECEIPT', label: 'Receipt' },
+    { type: 'PAYMENT', label: 'Payment' },
+    { type: 'EXPENSE', label: 'Expense' },
+    { type: 'CONTRA', label: 'Contra' },
+    { type: 'JOURNAL', label: 'Journal' },
   ] },
 ];
 
@@ -122,24 +103,25 @@ function QuickSearch() {
         e.preventDefault();
         if (q.trim()) nav(`/docs/ALL?q=${encodeURIComponent(q.trim())}`);
       }}
-      className="relative min-w-0 flex-1 max-w-xl"
+      className="flex h-10 min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-[10px] border border-line bg-slate-100 px-3 text-slate-500 focus-within:border-brand-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-100"
     >
-      <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <Search size={16} className="shrink-0" />
       <input
         id="quick-search"
         aria-label="Search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search doc no, party, item or reference"
-        className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-16 text-sm outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-100"
+        placeholder="Search invoice, bill, party, item or reference…"
+        className="min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-500"
       />
-      <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">Ctrl K</kbd>
+      <kbd className="pointer-events-none shrink-0">Ctrl K</kbd>
     </form>
   );
 }
 
 function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const meta = useMeta();
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
@@ -152,28 +134,29 @@ function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => vo
       window.removeEventListener('keydown', esc);
     };
   }, [open, setOpen]);
+  const groups = NEW_MENU.map((g) => ({ ...g, items: g.items.filter((i) => meta.data?.docTypes[i.type]) })).filter((g) => g.items.length);
   return (
     <div className="relative" ref={ref} data-tour="new">
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700"
+        className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
       >
-        <Plus size={16} /> New
+        <Plus size={16} strokeWidth={2.5} /> New
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-2 grid w-[560px] max-w-[90vw] grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
-          {NEW_MENU.map((g) => (
+        <div role="menu" className={cx('absolute right-0 z-40 mt-2 grid max-w-[92vw] gap-5 rounded-xl border border-line bg-white p-4 shadow-xl', groups.length > 3 ? 'w-[760px] grid-cols-4' : 'w-[580px] grid-cols-3')}>
+          {groups.map((g) => (
             <div key={g.group}>
-              <div className="pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
+              <div className="pb-1.5 text-xs font-semibold text-slate-500">{g.group}</div>
               {g.items.map((i) => (
                 <Link
                   key={i.type}
                   role="menuitem"
                   to={`/docs/${i.type}/new`}
                   onClick={() => setOpen(false)}
-                  className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-brand-50 hover:text-brand-700 focus:bg-brand-50"
+                  className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-brand-50 hover:text-brand-700 focus:bg-brand-50"
                 >
                   {i.label}
                   {i.key && <kbd>{i.key}</kbd>}
@@ -185,7 +168,7 @@ function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => vo
             role="menuitem"
             to="/import"
             onClick={() => setOpen(false)}
-            className="col-span-3 flex items-center gap-2 rounded-md border-t border-slate-100 px-2 pt-3 text-sm text-slate-700 hover:text-brand-700"
+            className="col-span-full flex items-center gap-2 border-t border-slate-100 px-2 pt-3 text-sm text-slate-600 hover:text-brand-700"
           >
             <Upload size={15} /> Import from Excel workbook (v16)
           </Link>
@@ -201,9 +184,9 @@ function ChecksButton() {
   const hard = data.filter((c) => c.level === 'hard').reduce((a, c) => a + c.count, 0);
   const soft = data.filter((c) => c.level !== 'hard').reduce((a, c) => a + c.count, 0);
   const tone = hard ? 'border-red-200 bg-red-50 text-red-700' : soft ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  const text = hard ? `${hard} to fix` : soft ? `${soft} to review` : 'Books clean';
+  const text = hard ? `${hard} ${hard === 1 ? 'issue' : 'issues'}` : soft ? `${soft} to review` : 'Books clean';
   return (
-    <Link to="/" data-tour="checks" title={data.filter((c) => c.count).map((c) => `${c.label}: ${c.count}`).join('\n') || 'All checks pass'} className={cx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium', tone)}>
+    <Link to="/" data-tour="checks" title={data.filter((c) => c.count).map((c) => `${c.label}: ${c.count}`).join('\n') || 'All checks pass'} className={cx('inline-flex h-10 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-semibold', tone)}>
       {hard || soft ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
       {text}
     </Link>
@@ -226,10 +209,80 @@ function HelpButton() {
       onClick={() => openHelp()}
       aria-label="Help for this screen (F1)"
       title="Help for this screen (F1)"
-      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-brand-700"
+      className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-white text-slate-600 hover:bg-slate-50 hover:text-brand-700"
     >
       <CircleHelp size={18} />
     </button>
+  );
+}
+
+/** Left menu, as in the mockup: one row per module; the open module lists its screens. */
+function Sidebar({ onShortcuts, fyLabel }: { onShortcuts: () => void; fyLabel: string }) {
+  const settings = useSettings();
+  const { pathname } = useLocation();
+  const canOpen = useCanOpen();
+  const company = settings.data?.company_name?.trim();
+  const current = locate(pathname, canOpen).module;
+  const modules = MODULES.map((m) => ({ ...m, pages: m.pages.filter((p) => canOpen(p.to)) })).filter((m) => m.pages.length);
+  return (
+    <aside className="flex w-[232px] shrink-0 flex-col overflow-y-auto bg-[#0F172A] px-3 py-[18px] text-slate-300" aria-label="Main menu" data-tour="nav">
+      <div className="flex items-center gap-2.5 px-2 pb-[18px] pt-1">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">SB</div>
+        <div className="flex min-w-0 flex-col">
+          <span className="text-sm font-semibold text-white">SureSupply Books</span>
+          <span className="truncate text-[11px] capitalize text-slate-400" title={company}>{company?.toLowerCase() || 'Set up your company'}</span>
+        </div>
+      </div>
+      <nav className="flex flex-1 flex-col gap-1">
+        {modules.map((m) => {
+          const active = current?.key === m.key;
+          const home = m.home && canOpen(m.home) ? m.home : m.pages[0].to;
+          return (
+            <div key={m.key}>
+              <Link
+                to={home}
+                aria-current={active ? 'page' : undefined}
+                className={cx('flex items-center gap-3 rounded-lg px-2.5 py-[9px] text-sm', active ? 'bg-brand-800 font-semibold text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white')}
+              >
+                <m.icon size={18} strokeWidth={1.8} />
+                <span className="flex-1">{m.label}</span>
+                {m.pages.length > 1 && <ChevronRight size={14} className={cx('text-slate-500 transition', active && 'rotate-90 text-slate-300')} />}
+              </Link>
+              {active && m.pages.length > 1 && (
+                <div className="mb-1 ml-[19px] mt-1 flex flex-col border-l border-slate-700 pl-2">
+                  {m.pages.map((p) => {
+                    const on = pageMatches(p.to, pathname);
+                    return (
+                      <NavLink key={p.to} to={p.to} end className={cx('rounded-md px-2.5 py-1.5 text-[13px]', on ? 'bg-slate-800 font-medium text-white' : 'text-slate-400 hover:text-white')}>
+                        {p.label}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="mt-4 flex flex-col gap-1 border-t border-slate-800 px-2 pt-3 text-[11px] text-slate-400">
+        <button onClick={onShortcuts} className="flex items-center gap-2 py-1 text-left hover:text-white">
+          <Keyboard size={14} /> Keyboard shortcuts <kbd className="ml-auto border-slate-700 bg-slate-800 text-slate-300">Ctrl /</kbd>
+        </button>
+        <span>
+          {fyLabel || 'SureSupply Books'}
+          {settings.data?.books_locked_upto ? ` · locked to ${fmtDate(settings.data.books_locked_upto)}` : ''}
+        </span>
+      </div>
+    </aside>
+  );
+}
+
+function NotInThisBuild() {
+  return (
+    <div>
+      <PageHeader title="Not in this version yet" />
+      <Empty>This screen arrives with a later update. Use the menu on the left to carry on.</Empty>
+    </div>
   );
 }
 
@@ -238,6 +291,12 @@ function Shell() {
   const nav = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [pathname]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -263,53 +322,20 @@ function Shell() {
     return () => window.removeEventListener('keydown', h);
   }, [nav]);
 
-  const company = settings.data?.company_name?.trim();
-  const initials = (company || 'SureSupply Books').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   const fyStart = settings.data?.fy_start;
   const fyLabel = fyStart ? `FY ${fyStart.slice(0, 4)}-${String(Number(fyStart.slice(0, 4)) + 1).slice(2)}` : '';
+  const monthLabel = new Date().toLocaleString('en-IN', { month: 'short' });
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto bg-slate-900 text-slate-300" aria-label="Main menu" data-tour="nav">
-        <div className="flex items-center gap-2.5 px-4 py-4">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">{initials}</div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-white">SureSupply Books</div>
-            <div className="truncate text-xs text-slate-400">{company}</div>
-          </div>
-        </div>
-        <nav className="flex-1 space-y-4 px-2 pb-4">
-          {NAV.map((g) => (
-            <div key={g.group}>
-              {g.group && <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</div>}
-              {g.items.map((i) => (
-                <NavLink
-                  key={i.to}
-                  to={i.to}
-                  end={i.to === '/'}
-                  className={({ isActive }) =>
-                    cx('flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm', isActive ? 'bg-brand-800 font-medium text-white' : 'hover:bg-slate-800 hover:text-white')
-                  }
-                >
-                  <i.icon size={16} />
-                  {i.label}
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <button onClick={() => setHelpOpen(true)} className="mx-2 mb-3 flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-400 hover:bg-slate-800 hover:text-white">
-          <Keyboard size={14} /> Keyboard shortcuts <kbd className="ml-auto border-slate-700 bg-slate-800 text-slate-300">Ctrl /</kbd>
-        </button>
-      </aside>
+      <Sidebar onShortcuts={() => setHelpOpen(true)} fyLabel={fyLabel} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
+        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-white px-7 py-3.5">
           <QuickSearch />
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2.5">
             {fyLabel && (
-              <span className="hidden h-9 items-center rounded-lg border border-slate-200 px-3 text-xs text-slate-600 md:inline-flex" title={settings.data?.books_locked_upto ? `Books locked up to ${fmtDate(settings.data.books_locked_upto)}` : 'Books not locked'}>
-                {fyLabel}
-                {settings.data?.books_locked_upto ? ` · locked to ${fmtDate(settings.data.books_locked_upto)}` : ''}
+              <span className="hidden h-10 items-center rounded-[10px] border border-line bg-white px-3 text-[13px] text-slate-700 md:inline-flex" title={settings.data?.books_locked_upto ? `Books locked up to ${fmtDate(settings.data.books_locked_upto)}` : 'Books not locked'}>
+                {fyLabel} · {monthLabel}
               </span>
             )}
             <ChecksButton />
@@ -317,22 +343,16 @@ function Shell() {
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-6">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/docs/:type" element={<DocumentList />} />
-            <Route path="/docs/:type/new" element={<DocumentForm />} />
-            <Route path="/docs/:type/:id" element={<DocumentForm />} />
-            <Route path="/parties" element={<Parties />} />
-            <Route path="/items" element={<Items />} />
-            <Route path="/accounts" element={<Accounts />} />
-            <Route path="/stock" element={<Stock />} />
-            <Route path="/reports" element={<Reports />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/import" element={<ImportPage />} />
-            <Route path="/help" element={<HelpCenter />} />
-            <Route path="/help/:id" element={<HelpCenter />} />
-          </Routes>
+        <main ref={mainRef} className="flex-1 overflow-auto">
+          <div className="mx-auto w-full max-w-[1320px] px-7 pb-10 pt-6">
+            <Routes>
+              {PAGES.map(([path, el]) => <Route key={path} path={path} element={el} />)}
+              <Route path="/docs/:type" element={<DocumentList />} />
+              <Route path="/docs/:type/new" element={<DocumentForm />} />
+              <Route path="/docs/:type/:id" element={<DocumentForm />} />
+              <Route path="*" element={<NotInThisBuild />} />
+            </Routes>
+          </div>
         </main>
       </div>
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Keyboard shortcuts">

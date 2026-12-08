@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { api, inr, fmtDate } from '../api';
+import { api, inr, inrShort, fmtDate } from '../api';
 import { useMeta } from '../hooks';
-import { Button, Empty, Input, PageHeader, Pill, Select, Table } from '../components/ui';
+import { Button, Empty, Input, PageHeader, Pill, Select, Stat, Table } from '../components/ui';
 
 interface Row {
   id: number;
@@ -40,15 +40,26 @@ export default function DocumentList() {
     else n.delete(k);
     setSp(n, { replace: true });
   };
+  const navTo = useNavigate();
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const posted = data.filter((r) => r.status === 'posted');
   const sum = (k: 'taxable' | 'total') => data.filter((r) => r.status === 'posted').reduce((a, r) => a + r[k], 0);
 
   return (
     <div>
       <PageHeader
         title={info ? info.label + 's' : 'Search results'}
-        subtitle={info ? `${data.length} document(s)` : `Matching "${q}"`}
+        subtitle={info ? undefined : `Matching "${q}"`}
         actions={info && <Link to={`/docs/${type}/new`}><Button variant="primary"><Plus size={16} /> New {info.label}</Button></Link>}
       />
+      {info && data.length > 0 && !q && !status && !from && !to && (
+        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
+          <Stat label={`${info.label}s`} value={data.length} />
+          <Stat label="Drafts not posted" value={data.filter((r) => r.status === 'draft').length} tone={data.some((r) => r.status === 'draft') ? 'bad' : undefined} />
+          <Stat label="This month" value={priced ? inrShort(posted.filter((r) => r.doc_date.startsWith(thisMonth)).reduce((a, r) => a + r.total, 0)) : posted.filter((r) => r.doc_date.startsWith(thisMonth)).length} />
+          {priced && <Stat label="All posted (incl. GST)" value={inrShort(sum('total'))} />}
+        </div>
+      )}
       <div className="mb-3 flex flex-wrap gap-2">
         <Input className="!w-64" placeholder="Search no, party, ref" value={q} onChange={(e) => set('q', e.target.value)} />
         <Select className="!w-36" value={status} onChange={(e) => set('status', e.target.value)}>
@@ -83,12 +94,12 @@ export default function DocumentList() {
           </thead>
           <tbody>
             {data.map((r) => (
-              <tr key={r.id}>
-                <td><Link className="font-medium text-brand-600 hover:underline" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link></td>
+              <tr key={r.id} className="cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navTo(`/docs/${r.doc_type}/${r.id}`); }}>
+                <td><Link className="font-mono text-xs font-medium text-brand-700 hover:underline" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link></td>
                 <td className="whitespace-nowrap">{fmtDate(r.doc_date)}</td>
                 {!info && <td>{meta.data?.docTypes[r.doc_type]?.label}</td>}
-                <td>{r.party_name}</td>
-                <td className="text-slate-500">{r.party_ref}</td>
+                <td className="max-w-64"><div className="truncate" title={r.party_name ?? ''}>{r.party_name}</div></td>
+                <td className="max-w-48 text-slate-500"><div className="truncate" title={r.party_ref ?? ''}>{r.party_ref}</div></td>
                 {!priced && <td className="text-slate-500">{r.reason}</td>}
                 <td className="num">{r.line_count}</td>
                 {priced && <td className="num">{inr(r.taxable)}</td>}
@@ -101,7 +112,7 @@ export default function DocumentList() {
           {priced && info && (
             <tfoot>
               <tr className="border-t bg-slate-50 font-semibold">
-                <td colSpan={5} className="text-right text-xs uppercase text-slate-500">Posted total</td>
+                <td colSpan={5} className="text-right text-xs text-slate-500">Posted total</td>
                 <td className="num">{inr(sum('taxable'))}</td>
                 <td></td>
                 <td className="num">{inr(sum('total'))}</td>

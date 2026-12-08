@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 
 /* Design tokens from the UI doc (SureSupply Books: UI and UX design).
    "brand" is the teal accent; change these to re-theme the whole app. */
@@ -11,13 +13,18 @@
   --color-brand-700: #115e59;
   --color-brand-800: #134e4a;
   --color-canvas: #f6f7f9;
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --color-line: #e3e7ed;
+  --color-ink: #0f172a;
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 html, body, #root { height: 100%; }
-body { font-feature-settings: "tnum" 1; background: var(--color-canvas); color: #0f172a; }
+body { background: var(--color-canvas); color: #0f172a; }
 .num { font-variant-numeric: tabular-nums; text-align: right; }
 input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
-kbd { font-family: var(--font-mono); font-size: 11px; border: 1px solid #e2e8f0; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: #fff; color: #475569; }
+@layer base {
+  kbd { font-family: var(--font-mono); font-size: 11px; border: 1px solid var(--color-line); border-radius: 4px; padding: 1px 6px; background: #fff; color: #475569; }
+}
+body { font-family: var(--font-sans); }

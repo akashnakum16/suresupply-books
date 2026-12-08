@@ -54,7 +54,7 @@ export const ARTICLES: Article[] = [
       { p: 'SureSupply Books keeps your sales, purchases and stock in one place. Everything you enter is a **document** (quotation, invoice, GRN, bill and so on), and posting a document updates your accounts and stock automatically.' },
       { h: 'The screen' },
       { list: [
-        '**Left menu:** every register, grouped as Sales, Purchases, Stock, Masters and Books.',
+        '**Left menu:** one entry per area (Sales, Purchases, Goods in and out, Stock, Money, GST, Reports, Masters, Settings). Click an area to open it; its screens are listed under it.',
         '**Search (Ctrl+K):** type a document number, party, item or reference and press Enter.',
         '**+ New (Alt+N):** start any document from one menu.',
         '**Checks button:** red means something must be fixed, amber means something to review, green means the books are clean.',
@@ -424,16 +424,16 @@ export const ARTICLES: Article[] = [
     title: 'Job-work and returnable material to vendors',
     category: 'Goods and stock',
     summary: 'Send material out for machining, rework or repair, and receive it back.',
-    routes: ['/docs/MATERIAL_OUT', '/docs/MATERIAL_IN'],
+    routes: ['/docs/MATERIAL_OUT', '/docs/MATERIAL_IN', '/returnables'],
     body: [
       { steps: [
-        '+ New › Returnable Material Out. Pick the vendor and the **movement type** (job-work, rework, repair, sample…). Each type says whether it is expected back.',
+        'Goods in and out › **Pending Returnables** › **Returnable challan** (or + New › Returnable Material Out). Pick the vendor and the **movement type** (job-work, rework, repair, sample…). Each type says whether it is expected back.',
         'Add items and quantities and set **Expected back by**.',
         'Post and print the challan to send with the material.',
-        'When it returns, open the out challan and **Create next document › Material Back from Vendor**. Enter what actually came back.',
+        'When it returns, click **Receive back** on its card in Pending Returnables (or open the challan › **Create next document › Material Back**). Enter what actually came back.',
         "If some will never come back (scrapped or lost), record a **Stock Adjustment** for the shortfall with the reason and the challan number.",
       ] },
-      { tip: 'Stock › **Pending at vendors** shows everything still out, with due dates. Overdue items appear in the checks.' },
+      { tip: '**Goods in and out › Pending Returnables** shows everything still out as a board: overdue, due soon, and out. Overdue items also appear in the checks.' },
     ],
   },
   {
@@ -445,7 +445,7 @@ export const ARTICLES: Article[] = [
     body: [
       { p: 'An **Outward Challan** sends goods out without selling them: samples, goods on approval, demo, repair or calibration, or local use. It goes to any party, customer or vendor.' },
       { steps: [
-        'Sidebar › Stock › **Outward Challans** › New.',
+        'Sidebar › Goods in and out › **Outward Challans** › New.',
         'Pick the party and the **Purpose**. The purpose decides whether the goods are returnable, and sets a due date (6 months for goods on approval).',
         'Add lines. Pick stock items, or type a description for anything else.',
         'Add transporter and vehicle if needed. Save & post, then Print / PDF to send with the goods.',
@@ -457,7 +457,7 @@ export const ARTICLES: Article[] = [
         '**Will never come back** (used up, lost): record a [Stock Adjustment](help:stock-adjustment) with the challan number.',
       ] },
       { p: 'Returnable goods stay in your stock value as "with others" until they come back or are invoiced.' },
-      { tip: 'Stock › **Returnables pending** lists every open challan with due dates. Overdue ones appear in the checks.' },
+      { tip: '**Goods in and out › Pending Returnables** shows every open challan with due dates. Overdue ones appear in the checks.' },
       { warn: 'Goods sold against a customer PO go on a [Delivery Challan](help:delivery-challan). Job-work at a vendor goes on [Material Out](help:returnables).' },
     ],
   },
