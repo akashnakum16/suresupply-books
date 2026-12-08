@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, inr, fmtDate } from '../api';
 import { useParties, useSettings } from '../hooks';
 import { Card, Input, PageHeader, Select, Table, cx } from '../components/ui';
+import { OutstandingBills, StatementPrint } from '../money/PartyExtras';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
@@ -23,7 +24,6 @@ export default function Reports() {
     <div>
       <PageHeader
         title="Reports"
-        subtitle="Receipts, payments and expenses arrive with banking in phase 2. Until then, balances show billing only."
         actions={
           <div className="flex items-center gap-2 text-sm">
             <Input type="date" className="!w-40" value={f} onChange={(e) => setFrom(e.target.value)} />
@@ -164,6 +164,8 @@ export function PartyLedger({ partyId }: { partyId: number }) {
   const { data } = useQuery({ queryKey: ['party-ledger', partyId], queryFn: () => api.get<{ opening: number; closing: number; rows: { entry_date: string; doc_type: string; doc_no: string; document_id: number; party_ref: string; narration: string; debit: number; credit: number; balance: number }[] }>(`/api/reports/party-ledger/${partyId}`) });
   if (!data) return null;
   return (
+    <div className="space-y-3">
+      <StatementPrint partyId={partyId} />
     <Table className="max-h-[60vh]">
       <thead><tr><th>Date</th><th>Document</th><th>Ref</th><th className="!text-right">Debit</th><th className="!text-right">Credit</th><th className="!text-right">Balance</th></tr></thead>
       <tbody>
@@ -181,5 +183,7 @@ export function PartyLedger({ partyId }: { partyId: number }) {
         <tr className="font-semibold"><td colSpan={5}>Closing balance</td><td className="num">{bal(data.closing)}</td></tr>
       </tbody>
     </Table>
+      <OutstandingBills partyId={partyId} />
+    </div>
   );
 }

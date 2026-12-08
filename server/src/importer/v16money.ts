@@ -354,7 +354,10 @@ function expenseDoc(headId: (name: unknown) => number, base: Partial<DocIn>, row
       qty: 1,
       rate: gst ? Math.round(num(x['Basic']) * 100) : Math.round(num(x['Total']) * 100) || Math.round(num(x['Basic']) * 100),
       gst_rate: gst,
-      description: [str(x['Payee / Vendor']), str(x['Description']), str(x['Tagged Inv / PO No (COGS)']) ? `COGS: ${str(x['Tagged Inv / PO No (COGS)'])}` : ''].filter(Boolean).join(' · ').slice(0, 200) || null,
+      description: [str(x['Payee / Vendor']), str(x['Description']), str(x['Tagged Inv / PO No (COGS)']) ? `COGS: ${str(x['Tagged Inv / PO No (COGS)'])}` : '']
+        .filter((t, i, all) => t && !all.some((o, j) => j !== i && o && o.length >= t.length && o.toLowerCase().startsWith(t.toLowerCase()) && (o.length > t.length || j < i)))
+        .join(' · ')
+        .slice(0, 200) || null,
     };
   });
   const itc = gstRows.some((x) => num(x['ITC ₹ (GST Credit)']) > 0);

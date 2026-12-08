@@ -45,8 +45,8 @@ export const today = () => new Date().toISOString().slice(0, 10);
 
 export interface DocTypeInfo {
   label: string;
-  side: 'sales' | 'purchase' | 'stock';
-  party: 'customer' | 'vendor' | 'any' | 'none';
+  side: 'sales' | 'purchase' | 'stock' | 'money';
+  party: 'customer' | 'vendor' | 'any' | 'none' | 'optional';
   priced: boolean;
   gl: boolean;
   stock: number;
@@ -177,4 +177,5 @@ export interface Doc {
   lines: DocLine[];
   linked?: { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; total: number }[];
   fulfilment?: { line_id: number; doc_type: string; qty: number }[];
+  settledBy?: { from_doc_id: number; amount: number; doc_type: string; doc_no: string; doc_date: string; status: string }[];
 }

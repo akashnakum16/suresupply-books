@@ -35,7 +35,7 @@ function createWindow() {
     minHeight: 700,
     title: 'SureSupply Books',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true },
+    webPreferences: { contextIsolation: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   mainWindow.loadURL(baseUrl);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

@@ -3,10 +3,15 @@ import { useEffect, useState } from 'react';
 import {
   LayoutDashboard, FileText, ShoppingCart, Truck, Receipt, Undo2, PackageOpen, ClipboardList, PackageCheck, FileMinus,
   Boxes, ArrowUpFromLine, ArrowDownToLine, SlidersHorizontal, Users, Package, BookOpen, BarChart3, Settings as Cog, Upload, Search, FileCheck2,
+  Landmark, HandCoins, Wallet, ArrowLeftRight, NotebookPen, BookText, FileSpreadsheet, FolderArchive,
 } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
-import DocumentForm from './pages/DocumentForm';
+import { DocFormRoute } from './money/VoucherForm';
+import Banking from './money/Banking';
+import Books from './money/Books';
+import GstReturns from './money/GstReturns';
+import FilesPage from './money/Files';
 import Parties from './pages/Parties';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
@@ -42,6 +47,18 @@ const NAV: { group: string; items: NavItem[] }[] = [
     ],
   },
   {
+    group: 'Money',
+    items: [
+      { to: '/banking', label: 'Banking', icon: Landmark },
+      { to: '/docs/RECEIPT', label: 'Receipts', icon: HandCoins },
+      { to: '/docs/PAYMENT', label: 'Payments', icon: Wallet },
+      { to: '/docs/EXPENSE', label: 'Expenses', icon: Receipt },
+      { to: '/docs/CONTRA', label: 'Contra', icon: ArrowLeftRight },
+      { to: '/docs/JOURNAL', label: 'Journals', icon: NotebookPen },
+      { to: '/books', label: 'Cash & Bank Books', icon: BookText },
+    ],
+  },
+  {
     group: 'Stock',
     items: [
       { to: '/stock', label: 'Stock & Lots', icon: Boxes },
@@ -62,6 +79,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Books',
     items: [
       { to: '/reports', label: 'Reports', icon: BarChart3 },
+      { to: '/gst-returns', label: 'GST Returns', icon: FileSpreadsheet },
+      { to: '/files', label: 'Generated Files', icon: FolderArchive },
       { to: '/settings', label: 'Settings', icon: Cog },
       { to: '/import', label: 'Import from Excel', icon: Upload },
     ],
@@ -143,8 +162,12 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/docs/:type" element={<DocumentList />} />
-            <Route path="/docs/:type/new" element={<DocumentForm />} />
-            <Route path="/docs/:type/:id" element={<DocumentForm />} />
+            <Route path="/docs/:type/new" element={<DocFormRoute />} />
+            <Route path="/docs/:type/:id" element={<DocFormRoute />} />
+            <Route path="/banking" element={<Banking />} />
+            <Route path="/books" element={<Books />} />
+            <Route path="/gst-returns" element={<GstReturns />} />
+            <Route path="/files" element={<FilesPage />} />
             <Route path="/parties" element={<Parties />} />
             <Route path="/items" element={<Items />} />
             <Route path="/accounts" element={<Accounts />} />
