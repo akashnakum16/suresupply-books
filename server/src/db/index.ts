@@ -78,6 +78,10 @@ function ensureV5Schema(db: DB) {
   const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
   if (!pc.includes('is_employee')) db.exec('ALTER TABLE parties ADD COLUMN is_employee INTEGER NOT NULL DEFAULT 0');
   if (!pc.includes('bank_details')) db.exec('ALTER TABLE parties ADD COLUMN bank_details TEXT');
+  // Vendor type: partner (manufacturing partner, full details), supplier (regular), casual (any shop; name is enough).
+  if (!pc.includes('vendor_class')) db.exec("ALTER TABLE parties ADD COLUMN vendor_class TEXT NOT NULL DEFAULT 'supplier'");
+  const dc = (db.prepare('PRAGMA table_info(documents)').all() as { name: string }[]).map((c) => c.name);
+  if (!dc.includes('payee')) db.exec('ALTER TABLE documents ADD COLUMN payee TEXT');
   const dl = (db.prepare('PRAGMA table_info(document_lines)').all() as { name: string }[]).map((c) => c.name);
   if (!dl.includes('breakup')) db.exec('ALTER TABLE document_lines ADD COLUMN breakup TEXT');
   ensureFilesTable(db);

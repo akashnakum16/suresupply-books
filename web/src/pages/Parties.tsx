@@ -18,6 +18,12 @@ import { ContactsBook, type Contact } from '../components/ContactsBook';
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
 /** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
+const VENDOR_CLASS: Record<string, { label: string; hint: string }> = {
+  partner: { label: 'Manufacturing partner', hint: 'Makes or processes parts for you. Keep full details: GSTIN, addresses, contacts, bank. Shows on POs, GRNs, job work and costing.' },
+  supplier: { label: 'Regular supplier', hint: 'Raw material, tools or services you buy often. GSTIN and billing address are enough.' },
+  casual: { label: 'Casual seller', hint: 'A local shop or one-off seller. The name is enough; add a GSTIN only if the bill has one (for input tax).' },
+};
+
 function GstinResult({ r, selfId, desktopPortal }: { r: GstinInfo; selfId?: number; desktopPortal: boolean }) {
   const dup = r.existing && r.existing.id !== selfId;
   return (
@@ -122,6 +128,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       setMergeErr((e as Error).message);
     }
   };
+  const [vclass, setVclass] = useState('');
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit) || addrDirty;
@@ -133,7 +140,8 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const rows = data.filter(
     (p) =>
       (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''} ${p.address ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
-      (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)),
+      (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)) &&
+      (!vclass || (p.is_vendor && (p.vendor_class ?? 'supplier') === vclass)),
   );
 
   const next = useQuery({ queryKey: ['parties', 'next-codes'], queryFn: () => api.get<{ customer: string; vendor: string }>('/api/parties/next-codes') });
@@ -196,6 +204,12 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       />
       <div className="mb-3 flex gap-2">
         <Input className="!w-72" placeholder="Search name, code, GSTIN, city" value={q} onChange={(e) => setQ(e.target.value)} />
+        {role === 'vendor' && (
+          <Select className="!w-56" value={vclass} onChange={(e) => setVclass(e.target.value)}>
+            <option value="">All vendors</option>
+            {Object.entries(VENDOR_CLASS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </Select>
+        )}
         {!role && (
           <Select className="!w-40" value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">All</option>
@@ -214,7 +228,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
             return (
               <tr key={p.id} className={p.active ? '' : 'opacity-50'}>
                 <td className="whitespace-nowrap font-mono text-xs text-slate-500">{role === 'customer' ? (p.customer_code ? `C-${p.customer_code}` : '') : role === 'vendor' ? (p.vendor_code ? `V-${p.vendor_code}` : '') : partyCodes(p)}</td>
-                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => void open(p)}>{p.name}</button>{role && p.is_customer && p.is_vendor ? <span className="ml-1.5 text-[11px] text-slate-400">also {role === 'customer' ? 'vendor' : 'customer'}</span> : null}</td>
+                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => void open(p)}>{p.name}</button>{role && p.is_customer && p.is_vendor ? <span className="ml-1.5 text-[11px] text-slate-400">also {role === 'customer' ? 'vendor' : 'customer'}</span> : null}{p.is_vendor && p.vendor_class && p.vendor_class !== 'supplier' ? <span className="ml-1.5"><Pill tone={p.vendor_class === 'partner' ? 'info' : 'soft'}>{VENDOR_CLASS[p.vendor_class].label}</Pill></span> : null}</td>
                 {!role && <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>}
                 <td className="font-mono text-xs">{p.gstin}</td>
                 <td>{p.state}</td>
@@ -270,6 +284,15 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           <Field label="Vendor code" hint="Own series: V-001, V-002…">
             <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
           </Field>
+          {!!edit?.is_vendor && (
+            <Field label="Vendor type" className="col-span-3" hint={VENDOR_CLASS[edit?.vendor_class ?? 'supplier'].hint}>
+              <div className="flex flex-wrap gap-4 py-1.5 text-sm">
+                {Object.entries(VENDOR_CLASS).map(([k, v]) => (
+                  <label key={k} className="flex items-center gap-1.5"><input type="radio" name="vendor-class" checked={(edit?.vendor_class ?? 'supplier') === k} onChange={() => setEdit((x) => ({ ...x, vendor_class: k as Party['vendor_class'] }))} /> {v.label}</label>
+                ))}
+              </div>
+            </Field>
+          )}
           <Field label="GSTIN" hint="Type it and press Fetch details">
             <div className="flex gap-1.5">
               <Input {...f('gstin')} className="uppercase" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void fetchGstin(); } }} />

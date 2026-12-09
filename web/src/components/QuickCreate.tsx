@@ -54,12 +54,12 @@ export function useQuickLedger(defaultKind = 'expense') {
 }
 
 /** Returns a function that adds a customer or vendor by name (codes are given automatically). */
-export function useQuickParty(role: 'customer' | 'vendor') {
+export function useQuickParty(role: 'customer' | 'vendor', vendorClass?: 'casual') {
   const qc = useQueryClient();
   return async (typed: string): Promise<number | null> => {
     const k = await ask({
       title: `Add ${role} “${typed}”?`,
-      body: `A new ${role} is created with the next ${role} code. Add the GSTIN, address book and other details later in Masters.`,
+      body: vendorClass === 'casual' ? `Added as a casual seller (a shop or one-off supplier): the name is enough. Mark them a manufacturing partner later in Masters if you start buying regularly.` : `A new ${role} is created with the next ${role} code. Add the GSTIN, address book and other details later in Masters.`,
       buttons: [
         { key: 'cancel', label: 'Cancel' },
         { key: 'ok', label: `Add ${role}`, variant: 'primary' },
@@ -67,7 +67,7 @@ export function useQuickParty(role: 'customer' | 'vendor') {
     });
     if (k !== 'ok') return null;
     try {
-      const r = await api.post<{ id: number }>('/api/parties', { name: typed.trim(), is_customer: role === 'customer' ? 1 : 0, is_vendor: role === 'vendor' ? 1 : 0, active: 1 });
+      const r = await api.post<{ id: number }>('/api/parties', { name: typed.trim(), is_customer: role === 'customer' ? 1 : 0, is_vendor: role === 'vendor' ? 1 : 0, active: 1, ...(vendorClass ? { vendor_class: vendorClass } : {}) });
       await qc.invalidateQueries({ queryKey: ['parties'] });
       toast(`Added ${typed.trim()}.`);
       return r.id;

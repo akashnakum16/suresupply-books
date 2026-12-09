@@ -5,6 +5,7 @@ import { saveDocument, postDocument, convertDocument, getDocument } from '../ser
 import { importStatement, mapRows } from '../server/src/engine/bank.js';
 import { suggestLots } from '../server/src/engine/lots.js';
 import { qcDecide } from '../server/src/engine/qc.js';
+import { saveEmployee } from '../server/src/engine/employees.js';
 
 const CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /** Adds the check character to a 14-character GSTIN body. */
@@ -123,6 +124,17 @@ export function seed(db: DB) {
   db.prepare("INSERT INTO accounts(name,kind,l1,l2,in_pnl) VALUES ('Bank Charges','expense','Financial Costs','Bank Charges',1)").run();
   doc({ doc_type: 'EXPENSE', doc_date: '2026-11-05', bank_account_id: bank, party_ref: 'RENT-NOV', notes: 'Factory rent November', lines: [{ account_id: rent, qty: 1, rate: rs(15000), gst_rate: 0 }] });
   doc({ doc_type: 'EXPENSE', doc_date: '2026-11-08', bank_account_id: cash, party_ref: 'PGVCL-NOV', notes: 'Electricity bill', lines: [{ account_id: power, qty: 1, rate: rs(4200), gst_rate: 0 }] });
+
+  // Expense "Paid to": an employee (paid direct, and one not yet paid) and a one-off payee by name.
+  const ravi = saveEmployee(db, { name: 'Ravi Parmar (sample)', mobile: '00000 00000' });
+  const travel = Number(db.prepare("INSERT INTO accounts(name,kind,l1,l2,in_pnl) VALUES ('Travel & Conveyance','expense','Admin & General','Travel',1)").run().lastInsertRowid);
+  doc({ doc_type: 'EXPENSE', doc_date: '2026-11-30', party_id: ravi, bank_account_id: bank, gst_mode: 'non_gst', party_ref: 'SAL-NOV', notes: 'November salary', lines: [{ account_id: travel, qty: 1, rate: rs(18000), description: 'Salary (sample)' }] });
+  doc({ doc_type: 'EXPENSE', doc_date: '2026-12-04', party_id: ravi, gst_mode: 'non_gst', notes: 'Site visit travel, to be reimbursed', lines: [{ account_id: travel, qty: 1, rate: rs(650), description: 'Auto and bus fare' }] });
+  doc({ doc_type: 'EXPENSE', doc_date: '2026-12-05', payee: 'Shree Hardware Stores', bank_account_id: cash, gst_mode: 'non_gst', notes: 'Hardware for shop floor', lines: [{ account_id: power, qty: 1, rate: rs(340), description: 'Fuses and tape' }] });
+  // Vendor types: a manufacturing partner and a casual seller (the rest stay regular suppliers).
+  db.prepare("UPDATE parties SET vendor_class = 'partner' WHERE id IN (?, ?)").run(om, patel);
+  const lal = P('V06', 'Lal Electricals (counter sale)', 0, 1, '', 'Gujarat', '24', 'Grain Market, Jamnagar', '', 'Cash');
+  db.prepare("UPDATE parties SET vendor_class = 'casual', gstin = NULL, pan = NULL WHERE id = ?").run(lal);
 
   // Stock movements: job-work out (pending return) and an on-approval outward challan.
   doc({ doc_type: 'MATERIAL_OUT', doc_date: '2026-11-20', party_id: om, reason: 'Job-work Transfer', return_expected: true, return_due: '2026-12-15', lines: [{ item_id: ssbar, qty: 40, rate: 0 }] });

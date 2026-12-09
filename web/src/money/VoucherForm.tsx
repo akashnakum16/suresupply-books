@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
-import { useAccounts, useMeta } from '../hooks';
+import { useAccounts, useMeta, useParties } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table } from '../components/ui';
 import { Combo } from '../components/Combo';
 import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
@@ -52,6 +52,7 @@ interface SavedDoc {
   status: 'draft' | 'posted' | 'cancelled';
   party_id: number | null;
   party_name: string | null;
+  payee?: string | null;
   bank_account_id: number | null;
   party_ref: string | null;
   reason: string | null;
@@ -96,7 +97,21 @@ export default function VoucherForm() {
   const paidFromOptions = useAccountOptions((a) => ['asset', 'liability', 'equity'].includes(a.kind));
   const bankOptions = useMemo(() => (banks.data ?? []).map((b) => ({ value: b.id, label: b.name, sub: b.l2 ?? '' })), [banks.data]);
   const quickLedger = useQuickLedger(type === 'EXPENSE' ? 'expense' : type === 'RECEIPT' ? 'income' : 'expense');
-  const quickParty = useQuickParty(type === 'RECEIPT' ? 'customer' : 'vendor');
+  const quickParty = useQuickParty(type === 'RECEIPT' ? 'customer' : 'vendor', type === 'EXPENSE' ? 'casual' : undefined);
+  const parties = useParties();
+  const employeeOptions = useMemo(
+    () => (parties.data ?? []).filter((p) => p.is_employee && p.active).map((p) => ({ value: p.id, label: p.name, sub: p.code })),
+    [parties.data],
+  );
+  const vendorOptions = useMemo(() => {
+    const emp = new Set(employeeOptions.map((e) => e.value));
+    const cls = Object.fromEntries((parties.data ?? []).map((p) => [p.id, p.vendor_class]));
+    const tag = { partner: 'Manufacturing partner', supplier: '', casual: 'Casual seller' } as Record<string, string>;
+    return partyOptions.filter((o) => !emp.has(o.value)).map((o) => ({ ...o, sub: [tag[cls[o.value] ?? ''], o.sub].filter(Boolean).join(' · ') }));
+  }, [partyOptions, employeeOptions, parties.data]);
+  // Expense vouchers: who was paid. A vendor, an employee, or anyone else by name only.
+  const [payeeKind, setPayeeKind] = useState<'vendor' | 'employee' | 'other'>('vendor');
+  const [payee, setPayee] = useState('');
 
   const existing = useQuery({ queryKey: ['document', id], queryFn: () => api.get<SavedDoc>(`/api/documents/${id}`), enabled: !!id });
   const doc = existing.data;
@@ -125,11 +140,18 @@ export default function VoucherForm() {
     if (!id && bankId === null && banks.data?.length) setBankId(banks.data.find((b) => b.l2 === 'Bank')?.id ?? banks.data[0].id);
   }, [banks.data, id, bankId]);
 
+  // Saved expense voucher: which kind of payee (needs the party list).
+  useEffect(() => {
+    if (!doc || doc.doc_type !== 'EXPENSE') return;
+    setPayeeKind(doc.payee && !doc.party_id ? 'other' : (parties.data ?? []).find((p) => p.id === doc.party_id)?.is_employee ? 'employee' : 'vendor');
+  }, [doc, parties.data]);
+
   // Load a saved voucher.
   useEffect(() => {
     if (!doc) return;
     setDate(doc.doc_date);
     setPartyId(doc.party_id);
+    setPayee(doc.payee ?? '');
     setBankId(doc.bank_account_id);
     setUnpaid(doc.doc_type === 'EXPENSE' && !doc.bank_account_id);
     setRef(doc.party_ref ?? '');
@@ -186,7 +208,8 @@ export default function VoucherForm() {
     return {
       doc_type: type,
       doc_date: date,
-      party_id: info?.party === 'none' ? null : partyId,
+      party_id: info?.party === 'none' || (type === 'EXPENSE' && payeeKind === 'other') ? null : partyId,
+      payee: type === 'EXPENSE' && payeeKind === 'other' ? payee.trim() || null : null,
       bank_account_id: type === 'JOURNAL' || (type === 'EXPENSE' && unpaid) ? null : bankId,
       party_ref: ref || null,
       reason: mode || null,
@@ -299,7 +322,7 @@ export default function VoucherForm() {
             </Field>
           )}
           {type === 'EXPENSE' && (
-            <Field label="Paid from" hint={unpaid ? 'Not paid yet: the vendor is owed (shows in payables)' : 'Bank, cash, or the owner if paid personally'}>
+            <Field label="Paid from" hint={unpaid ? (payeeKind === 'employee' ? 'Not paid yet: added to what you owe this employee' : 'Not paid yet: the vendor is owed (shows in payables)') : 'Bank, cash, or the owner if paid personally'}>
               {unpaid ? (
                 <div className="flex items-center gap-2 text-sm">
                   <span className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-amber-800">On credit (unpaid)</span>
@@ -313,7 +336,25 @@ export default function VoucherForm() {
               )}
             </Field>
           )}
-          {info.party !== 'none' && (
+          {type === 'EXPENSE' && (
+            <Field label="Paid to" className="col-span-2" hint={payeeKind === 'employee' ? 'Salary, reimbursement or advance to this person. Shows on their Employee Money statement.' : payeeKind === 'other' ? 'A shop or person you won\'t deal with again: just the name, no master needed.' : 'Vendors and casual sellers from Masters.'}>
+              <div className="flex gap-1">
+                <Select className="!w-36 shrink-0" value={payeeKind} disabled={!editable} onChange={(e) => { setPayeeKind(e.target.value as typeof payeeKind); setPartyId(null); setPayee(''); }}>
+                  <option value="vendor">Vendor</option>
+                  <option value="employee">Employee</option>
+                  <option value="other">Anyone else</option>
+                </Select>
+                {payeeKind === 'other' ? (
+                  <Input className="min-w-0 flex-1" value={payee} onChange={(e) => setPayee(e.target.value)} disabled={!editable} placeholder="e.g. Shree Hardware, auto driver, tea stall" />
+                ) : payeeKind === 'employee' ? (
+                  <Combo className="min-w-0 flex-1" options={employeeOptions} value={partyId} onChange={setPartyId} disabled={!editable} placeholder="Pick the employee" manage={{ to: '/employees', label: 'Employee Money' }} />
+                ) : (
+                  <Combo className="min-w-0 flex-1" options={vendorOptions} value={partyId} onChange={setPartyId} disabled={!editable} placeholder="Type name, code or GSTIN (optional)" onCreate={quickParty} createLabel="Add as casual seller" manage={{ to: '/vendors', label: 'Edit vendors' }} />
+                )}
+              </div>
+            </Field>
+          )}
+          {info.party !== 'none' && type !== 'EXPENSE' && (
             <Field label={partyLabel} className="col-span-2">
               <Combo options={partyOptions} value={partyId} onChange={(v) => { setPartyId(v); setAllocs([]); setManual(false); }} disabled={!editable} placeholder="Type name, code or GSTIN" onCreate={quickParty} createLabel="Add party" manage={{ to: type === 'RECEIPT' ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
