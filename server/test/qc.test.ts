@@ -1,0 +1,50 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openDb, type DB } from '../src/db/index.js';
+import { saveDocument, postDocument, cancelDocument } from '../src/engine/documents.js';
+import { qcBoard, qcDecide, rejectedAction } from '../src/engine/qc.js';
+import { stockSummary } from '../src/engine/stock.js';
+
+let db: DB;
+let vendor: number, customer: number, item: number;
+beforeEach(() => {
+  db = openDb(':memory:');
+  db.prepare("UPDATE settings SET value = 'Y' WHERE key = 'qc_on_inward'").run();
+  vendor = Number(db.prepare("INSERT INTO parties(code,vendor_code,name,is_vendor,state_code) VALUES ('V19','019','Varahi',1,'24')").run().lastInsertRowid);
+  customer = Number(db.prepare("INSERT INTO parties(code,customer_code,name,is_customer,state_code) VALUES ('C1','001','OBEN',1,'24')").run().lastInsertRowid);
+  item = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('R01','Front Rim Spacer','Nos',18,'stock')").run().lastInsertRowid);
+});
+const post = (o: Parameters<typeof saveDocument>[1]) => { const id = saveDocument(db, o); postDocument(db, id); return id; };
+const row = () => stockSummary(db).find((r) => r.item_id === item)!;
+
+describe('inward quality check', () => {
+  it('goods wait under inspection, then accepted ones can be sold and rejected ones returned or scrapped', () => {
+    const grn = post({ doc_type: 'GRN', doc_date: '2026-12-01', party_id: vendor, lines: [{ item_id: item, qty: 100, rate: 5000 }] });
+    expect(row()).toMatchObject({ in_hand: 0, in_qc: 100, value: 500000 });
+    // Can't sell what QC hasn't passed.
+    const inv = saveDocument(db, { doc_type: 'SALES_INVOICE', doc_date: '2026-12-03', party_id: customer, lines: [{ item_id: item, qty: 10, rate: 9000 }] });
+    expect(() => postDocument(db, inv)).toThrow(/100 are still under inspection/);
+    const b = qcBoard(db);
+    expect(b.pending).toHaveLength(1);
+    const lot = b.pending[0];
+    expect(() => qcDecide(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-02', accept: 95, reject: 5 })).toThrow(/reason/);
+    expect(() => qcDecide(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-02', accept: 99, reject: 5, reason: 'Burr' })).toThrow(/Only 100/);
+    qcDecide(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-02', accept: 95, reject: 5, reason: 'Burr on ID' });
+    expect(row()).toMatchObject({ in_hand: 95, in_qc: 0, rejected: 5, value: 500000, avg_cost: 5000 });
+    postDocument(db, inv);
+    rejectedAction(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-04', action: 'return', qty: 3 });
+    rejectedAction(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-04', action: 'rework', qty: 1 });
+    rejectedAction(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-04', action: 'scrap', qty: 1 });
+    expect(row()).toMatchObject({ in_hand: 86, rejected: 0 });
+    expect(qcBoard(db).history.map((h) => (h as { action: string }).action).sort()).toEqual(['accept', 'reject', 'return', 'rework', 'scrap']);
+    // Cancelling the GRN takes everything back out, wherever it went.
+    cancelDocument(db, inv);
+    cancelDocument(db, grn);
+    expect(row()).toMatchObject({ in_hand: 0, in_qc: 0, rejected: 0 });
+  });
+
+  it('is off unless switched on: goods go straight to the store', () => {
+    db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
+    post({ doc_type: 'GRN', doc_date: '2026-12-01', party_id: vendor, lines: [{ item_id: item, qty: 10, rate: 5000 }] });
+    expect(row()).toMatchObject({ in_hand: 10, in_qc: 0 });
+  });
+});

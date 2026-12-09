@@ -798,6 +798,22 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'quality-check',
+    title: 'Quality check, rejections and stages of stock',
+    category: 'Goods and stock',
+    summary: 'Inspect goods before they enter the store; return, scrap or rework rejections; see stock by stage.',
+    routes: ['/qc'],
+    body: [
+      { p: 'Turn inspection on in [Quality Check](/qc) under Stock. From then on, stock items on a GRN or a purchase bill go to **Under inspection** first. They count in your stock value but can\'t be sold or issued until QC accepts them.' },
+      { list: [
+        '**Accept / reject:** enter the accepted and rejected quantity for each lot. A rejection needs a reason; it goes on the debit note or return challan.',
+        '**Rejected stock:** *Returned to vendor* takes it out of stock (raise a Debit Note if the bill is already entered, or bill only the accepted quantity); *Scrap* writes it off; *Accept after rework* moves it into the store.',
+        '**Stages:** Under inspection (your WIP), Main store (raw material and finished goods, by item category), Rejected, At vendor (job work) and With others (returnable challans). All are your stock and all count in closing stock.',
+      ] },
+      { p: '**Registers vs money.** Material inward (GRN), outward challans and QC move **quantities**. The GRN keeps the PO rate only to value stock. GST and the amount payable come from the **purchase bill**, and on the sales side from the **tax invoice**. Inward and outward entries never post to the ledger, so nothing is counted twice when the bill or invoice comes.' },
+    ],
+  },
+  {
     id: 'employee-money',
     title: 'Employee money: advances, vouchers and reimbursements',
     category: 'Money and banking',

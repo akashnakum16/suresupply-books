@@ -1,0 +1,170 @@
+/**
+ * Inward quality check. Stock items received on a GRN (or a purchase bill that brings goods in)
+ * wait in "Under inspection" until QC accepts them into the main store. Rejected quantity waits in
+ * "Rejected" until it is sent back to the vendor, scrapped, or accepted after rework.
+ *
+ * Stages of inventory (all still the company's stock and in the closing stock value):
+ *   Under inspection (inwarded, not yet accepted, the "WIP" of a trading business) →
+ *   Main store (accepted: raw material or finished goods, by item category) →
+ *   Rejected (to return or scrap) / At vendor (job work) / With others (returnable challans).
+ *
+ * Moves between stages are stock entries on the original GRN line, at rate 0 so they never
+ * change the item's average cost.
+ */
+import type { DB } from '../db/index.js';
+import { audit, getSettings, locationId } from '../db/index.js';
+import { UserError } from './documents.js';
+import { avgCosts } from './stock.js';
+
+export function ensureQc(db: DB) {
+  const ins = db.prepare('INSERT OR IGNORE INTO locations(code,name,kind) VALUES (?,?,?)');
+  ins.run('QC', 'Under inspection (QC hold)', 'own');
+  ins.run('REJ', 'Rejected (to return or scrap)', 'own');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS qc_checks (
+      id          INTEGER PRIMARY KEY,
+      document_id INTEGER NOT NULL REFERENCES documents(id),
+      line_id     INTEGER NOT NULL REFERENCES document_lines(id),
+      item_id     INTEGER NOT NULL REFERENCES items(id),
+      lot_no      TEXT,
+      check_date  TEXT NOT NULL,
+      action      TEXT NOT NULL CHECK (action IN ('accept','reject','return','scrap','rework')),
+      qty         REAL NOT NULL,
+      reason      TEXT,
+      note        TEXT,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_qc_line ON qc_checks(line_id);
+  `);
+  db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('qc_on_inward','N')").run();
+}
+
+/** New stock inwards go to QC hold first when switched on (Stock › Quality Check). */
+export function qcOnInward(db: DB) {
+  return (getSettings(db) as Record<string, string>).qc_on_inward === 'Y';
+}
+
+interface Held {
+  document_id: number;
+  doc_type: string;
+  doc_no: string;
+  doc_date: string;
+  party_ref: string | null;
+  party_name: string | null;
+  line_id: number;
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  uom: string | null;
+  lot_no: string | null;
+  qty: number;
+}
+
+function heldAt(db: DB, code: 'QC' | 'REJ'): Held[] {
+  const loc = locationId(db, code);
+  return (
+    db
+      .prepare(
+        `SELECT d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, d.party_ref, p.name AS party_name,
+                s.line_id, s.item_id, i.code AS item_code, i.name AS item_name, i.uom, s.lot_no, SUM(s.qty) AS qty
+           FROM stock_entries s JOIN documents d ON d.id = s.document_id JOIN items i ON i.id = s.item_id
+           LEFT JOIN parties p ON p.id = d.party_id
+          WHERE s.location_id = ? GROUP BY s.line_id, s.lot_no HAVING SUM(s.qty) > 0.0005 ORDER BY d.doc_date, d.id`,
+      )
+      .all(loc) as Held[]
+  ).map((r) => ({ ...r, qty: Math.round(r.qty * 1000) / 1000 }));
+}
+
+export function qcBoard(db: DB) {
+  const costs = avgCosts(db);
+  const stages = db
+    .prepare(
+      `SELECT l.code, l.name, COALESCE(SUM(s.qty),0) AS qty, s.item_id
+         FROM locations l LEFT JOIN stock_entries s ON s.location_id = l.id
+         LEFT JOIN items i ON i.id = s.item_id
+        WHERE i.type = 'stock' OR s.id IS NULL GROUP BY l.id, s.item_id`,
+    )
+    .all() as { code: string; name: string; qty: number; item_id: number | null }[];
+  const byLoc = new Map<string, { code: string; name: string; qty: number; value: number }>();
+  for (const r of stages) {
+    const s = byLoc.get(r.code) ?? { code: r.code, name: r.name, qty: 0, value: 0 };
+    if (r.item_id && r.qty > 0) {
+      s.qty += r.qty;
+      s.value += Math.round(r.qty * (costs.get(r.item_id) ?? 0));
+    }
+    byLoc.set(r.code, s);
+  }
+  const order = ['QC', 'MAIN', 'REJ', 'VENDOR', 'OUT'];
+  const history = db
+    .prepare(
+      `SELECT q.*, d.doc_no, i.code AS item_code, i.name AS item_name FROM qc_checks q
+         JOIN documents d ON d.id = q.document_id JOIN items i ON i.id = q.item_id
+        WHERE d.status = 'posted' ORDER BY q.check_date DESC, q.id DESC LIMIT 200`,
+    )
+    .all();
+  return {
+    enabled: qcOnInward(db),
+    stages: [...byLoc.values()].sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)).map((s) => ({ ...s, qty: Math.round(s.qty * 1000) / 1000 })),
+    pending: heldAt(db, 'QC'),
+    rejected: heldAt(db, 'REJ'),
+    history,
+  };
+}
+
+function move(db: DB, h: Held, date: string, from: string, to: string | null, qty: number) {
+  const ins = db.prepare('INSERT INTO stock_entries(document_id,line_id,entry_date,item_id,location_id,lot_no,qty,rate,party_id) VALUES (?,?,?,?,?,?,?,0,(SELECT party_id FROM documents WHERE id = ?))');
+  ins.run(h.document_id, h.line_id, date, h.item_id, locationId(db, from), h.lot_no, -qty, h.document_id);
+  if (to) ins.run(h.document_id, h.line_id, date, h.item_id, locationId(db, to), h.lot_no, qty, h.document_id);
+}
+
+function find(list: Held[], lineId: number, lot: string | null) {
+  return list.find((h) => h.line_id === lineId && (h.lot_no ?? null) === (lot ?? null));
+}
+
+/** QC result for goods under inspection: accepted into the main store, rejected to the rejected stock. */
+export function qcDecide(db: DB, x: { line_id: number; lot_no?: string | null; date: string; accept: number; reject: number; reason?: string | null; note?: string | null }) {
+  const h = find(heldAt(db, 'QC'), Number(x.line_id), x.lot_no ?? null);
+  if (!h) throw new UserError('Nothing of this lot is waiting for inspection');
+  const acc = Math.max(0, Number(x.accept) || 0);
+  const rej = Math.max(0, Number(x.reject) || 0);
+  if (acc + rej <= 0) throw new UserError('Enter the accepted and / or rejected quantity');
+  if (acc + rej > h.qty + 0.0005) throw new UserError(`Only ${h.qty} ${h.uom ?? ''} of ${h.item_name} is under inspection`);
+  if (rej > 0 && !String(x.reason ?? '').trim()) throw new UserError('Give the rejection reason (it goes on the debit note / return challan)');
+  if (x.date < h.doc_date) throw new UserError('QC date is before the inward date');
+  const ins = db.prepare('INSERT INTO qc_checks(document_id,line_id,item_id,lot_no,check_date,action,qty,reason,note) VALUES (?,?,?,?,?,?,?,?,?)');
+  db.transaction(() => {
+    if (acc) {
+      move(db, h, x.date, 'QC', 'MAIN', acc);
+      ins.run(h.document_id, h.line_id, h.item_id, h.lot_no, x.date, 'accept', acc, null, x.note ?? null);
+    }
+    if (rej) {
+      move(db, h, x.date, 'QC', 'REJ', rej);
+      ins.run(h.document_id, h.line_id, h.item_id, h.lot_no, x.date, 'reject', rej, x.reason ?? null, x.note ?? null);
+    }
+    audit(db, 'qc', 'document', h.document_id, { line: h.line_id, accept: acc, reject: rej });
+  })();
+  return { accepted: acc, rejected: rej };
+}
+
+/** What happens to rejected goods: sent back to the vendor, scrapped, or accepted after rework. */
+export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | null; date: string; action: 'return' | 'scrap' | 'rework'; qty: number; note?: string | null }) {
+  const h = find(heldAt(db, 'REJ'), Number(x.line_id), x.lot_no ?? null);
+  if (!h) throw new UserError('No rejected stock of this lot');
+  const q = Number(x.qty) || 0;
+  if (q <= 0 || q > h.qty + 0.0005) throw new UserError(`Enter a quantity up to ${h.qty}`);
+  if (!['return', 'scrap', 'rework'].includes(x.action)) throw new UserError('Pick return, scrap or rework');
+  db.transaction(() => {
+    move(db, h, x.date, 'REJ', x.action === 'rework' ? 'MAIN' : null, q);
+    db.prepare('INSERT INTO qc_checks(document_id,line_id,item_id,lot_no,check_date,action,qty,reason,note) VALUES (?,?,?,?,?,?,?,?,?)').run(
+      h.document_id, h.line_id, h.item_id, h.lot_no, x.date, x.action, q, null, x.note ?? null,
+    );
+    audit(db, 'qc_' + x.action, 'document', h.document_id, { line: h.line_id, qty: q });
+  })();
+  const next =
+    x.action === 'return'
+      ? 'If the bill for these goods is already entered, raise a Debit Note to the vendor for the returned quantity. If not, enter the bill for the accepted quantity only.'
+      : x.action === 'scrap'
+        ? 'Scrapped stock leaves the books at its cost; it shows as lower closing stock. If the vendor bears the loss, raise a Debit Note.'
+        : 'Accepted into the main store after rework.';
+  return { ok: true, next };
+}

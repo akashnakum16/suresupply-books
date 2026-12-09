@@ -124,7 +124,7 @@ function PartyDesk({ kind, partyId, name, onChange, onAuto }: { kind: Kind; part
           Pick one line on each side, check the amount, and press <b>Knock off</b>. Open {kind === 'receivable' ? 'invoices' : 'bills'}: <b>₹{inr(due)}</b> · money not set against anything: <b>₹{inr(spare)}</b>.
           {spare > due && <span className="text-amber-700"> More money than {kind === 'receivable' ? 'invoices: an invoice may be missing, or it is an advance.' : 'bills: a purchase bill may be missing. Ask the vendor for it.'}</span>}
         </p>
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid gap-4 2xl:grid-cols-2">
           <div>
             <div className="mb-1 text-xs font-semibold uppercase text-slate-500">{kind === 'receivable' ? 'Money received' : 'Money paid'} (not yet knocked off)</div>
             {free.length === 0 ? <Empty>None</Empty> : (

@@ -5,6 +5,7 @@ import { audit, systemAccount } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
 import { allAddresses, listAddresses, mergeParties } from '../engine/addresses.js';
+import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
 
 /** How an item is used. Stored as items.type plus the purchase ledger (fixed asset vs consumable). */
@@ -42,6 +43,10 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   // ---- address book ----
   app.get('/api/party-addresses', async () => allAddresses(db));
   app.get('/api/parties/:id/addresses', async (req) => listAddresses(db, Number((req.params as { id: string }).id)));
+  // Inward quality check.
+  app.get('/api/qc', async () => qcBoard(db));
+  app.post('/api/qc/decide', async (req) => qcDecide(db, req.body as Parameters<typeof qcDecide>[1]));
+  app.post('/api/qc/rejected', async (req) => rejectedAction(db, req.body as Parameters<typeof rejectedAction>[1]));
   // Bill / voucher scans attached to a document.
   app.get('/api/documents/:id/files', async (req) =>
     db.prepare('SELECT id, name, mime, size, created_at FROM document_files WHERE document_id = ? ORDER BY id').all(Number((req.params as { id: string }).id)),

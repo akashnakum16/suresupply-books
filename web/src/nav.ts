@@ -78,6 +78,7 @@ export const MODULES: NavModule[] = [
     icon: Boxes,
     pages: [
       { to: '/stock', label: 'Stock & Lots' },
+      { to: '/qc', label: 'Quality Check' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
     ],

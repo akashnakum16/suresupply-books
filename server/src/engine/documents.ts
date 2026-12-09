@@ -7,6 +7,7 @@ import { challanPurposes, inwardCategories } from './lists.js';
 const SALES_TYPES = Object.entries(DOC_TYPES).filter(([, t]) => t.side === 'sales').map(([k]) => `'${k}'`).join(',');
 const PARTY_CODE_SQL = `CASE WHEN d.doc_type IN (${SALES_TYPES}) THEN COALESCE(p.customer_code, p.vendor_code, p.code) ELSE COALESCE(p.vendor_code, p.customer_code, p.code) END`;
 import { autoAllocate, validateAllocations } from './allocations.js';
+import { qcOnInward } from './qc.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
@@ -712,10 +713,11 @@ function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boo
       if (r.entry_date >= date && bal < -0.0005) {
         const it = db.prepare('SELECT code, name FROM items WHERE id = ?').get(s.item_id) as { code: string; name: string };
         const code = (db.prepare('SELECT code FROM locations WHERE id = ?').get(s.location_id) as { code: string }).code;
-        const loc = code === 'MAIN' ? 'in stock' : code === 'OUT' ? 'out on that challan' : 'at vendor';
+        const loc = code === 'MAIN' ? 'in stock' : code === 'OUT' ? 'out on that challan' : code === 'QC' ? 'under inspection' : code === 'REJ' ? 'in rejected stock' : 'at vendor';
+        const held = code === 'MAIN' ? (db.prepare("SELECT COALESCE(SUM(qty),0) AS q FROM stock_entries WHERE item_id = ? AND location_id = (SELECT id FROM locations WHERE code = 'QC')").get(s.item_id) as { q: number }).q : 0;
         throw new UserError(
           `Not enough ${it.name} (${it.code}) ${loc} on ${r.entry_date}: short by ${Math.abs(Math.round(bal * 1000) / 1000)}. ` +
-            'Record the purchase or material inward first.',
+            (held > 0.0005 ? `${Math.round(held * 1000) / 1000} are still under inspection: accept them in Stock › Quality Check first.` : 'Record the purchase or material inward first.'),
         );
       }
     }
@@ -742,6 +744,8 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
   const main = locationId(db, 'MAIN');
   const vendor = locationId(db, 'VENDOR');
   const away = locationId(db, 'OUT');
+  // Goods bought in wait for inspection before they can be used or sold.
+  const inward = qcOnInward(db) ? locationId(db, 'QC') : main;
   const srcReturnable = (lineId: number | null) =>
     (db.prepare('SELECT d.return_expected FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?').get(lineId) as
       | { return_expected: number }
@@ -759,7 +763,7 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
     switch (doc.doc_type) {
       case 'GRN': {
         const lot = base.lot_no || nextLot(db, partyCode, it.code);
-        push(main, l.qty, l.taxable ? netRate : l.rate, lot);
+        push(inward, l.qty, l.taxable ? netRate : l.rate, lot);
         break;
       }
       case 'PURCHASE_BILL': {
@@ -769,7 +773,7 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
           .filter((c) => c.component_of === l.line_no)
           .reduce((a, c) => a + c.taxable + (doc.gst_mode === 'gst' && doc.itc_eligible !== 1 ? c.cgst + c.sgst + c.igst : 0), 0);
         const rate = comp && l.qty ? Math.round(((l.taxable + nonItcTax + comp) / l.qty) * 100) / 100 : netRate;
-        push(main, l.qty, rate, base.lot_no || nextLot(db, partyCode, it.code));
+        push(inward, l.qty, rate, base.lot_no || nextLot(db, partyCode, it.code));
         break;
       }
       case 'DELIVERY_CHALLAN':

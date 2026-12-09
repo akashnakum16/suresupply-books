@@ -68,12 +68,12 @@ export function knockOffDesk(db: DB, kind: BillKind) {
   // Things that must not be missed.
   const today = new Date().toISOString().slice(0, 10);
   const alerts: { kind: string; text: string; party_id?: number; doc_id?: number; amount: number }[] = [];
-  for (const c of money.filter((m) => m.unused > 0)) {
+  for (const c of money.filter((m) => m.unused >= 100)) { // paise rounding left over is not worth a warning
     const p = row(c.party_id);
     const age = Math.round((Date.parse(today) - Date.parse(c.doc_date)) / 864e5);
     if (kind === 'payable' && c.doc_type === 'PAYMENT' && p.due < c.unused && age > 15)
       alerts.push({ kind: 'no-bill', text: `${c.doc_no} paid ${p.name} on ${c.doc_date} with no purchase bill to knock off. Ask for the GST bill and enter it, or the input credit is lost.`, party_id: c.party_id, doc_id: c.id, amount: c.unused });
-    if (kind === 'receivable' && c.doc_type === 'RECEIPT' && p.due < c.unused)
+    if (kind === 'receivable' && c.doc_type === 'RECEIPT' && c.unused - Math.max(p.due, 0) >= 100)
       alerts.push({ kind: 'advance', text: `${c.doc_no} received from ${p.name} on ${c.doc_date} is more than their open invoices. An advance? Issue the invoice, or GST on advances may apply for services.`, party_id: c.party_id, doc_id: c.id, amount: c.unused - Math.max(p.due, 0) });
   }
   const unbooked = db
