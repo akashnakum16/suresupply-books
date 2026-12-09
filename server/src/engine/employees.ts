@@ -186,3 +186,30 @@ export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
   const res = postDocument(db, id);
   return { document_id: id, warnings: res.warnings };
 }
+
+/**
+ * Past expense vouchers paid from the bank whose statement text mentions this employee
+ * (e.g. "SENT TO AKASH"), not yet tagged with anyone: tag them so they show on the employee's statement.
+ * Only the "paid to" tag changes; amounts and ledgers stay as they are.
+ */
+export function linkEmployeeExpenses(db: DB, employeeId: number, match: string, apply: boolean) {
+  const who = db.prepare('SELECT id, name FROM parties WHERE id = ? AND is_employee = 1').get(employeeId) as { id: number; name: string } | undefined;
+  if (!who) throw new UserError('Pick the employee');
+  const m = String(match ?? '').trim();
+  if (m.length < 3) throw new UserError('Type at least 3 letters of how the bank writes the name, e.g. SENT TO AKASH');
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.doc_no, d.doc_date, d.total, COALESCE(t.narration, d.notes) AS narration
+         FROM documents d LEFT JOIN bank_txns t ON t.document_id = d.id
+        WHERE d.doc_type = 'EXPENSE' AND d.status != 'cancelled' AND d.party_id IS NULL AND d.bank_account_id IS NOT NULL
+          AND upper(COALESCE(t.narration, d.notes, '')) LIKE '%' || upper(?) || '%'
+        ORDER BY d.doc_date`,
+    )
+    .all(m) as { id: number; doc_no: string; doc_date: string; total: number; narration: string }[];
+  if (apply && rows.length) {
+    const up = db.prepare('UPDATE documents SET party_id = ?, payee = NULL WHERE id = ?');
+    db.transaction(() => rows.forEach((r) => up.run(who.id, r.id)))();
+    audit(db, 'update', 'documents', null, { linked_to_employee: who.name, match: m, vouchers: rows.map((r) => r.doc_no) });
+  }
+  return { employee: who.name, count: rows.length, total: rows.reduce((a, r) => a + r.total, 0), rows };
+}

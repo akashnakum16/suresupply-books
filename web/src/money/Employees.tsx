@@ -210,6 +210,7 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
         )}
         <div className="mt-3 flex justify-end"><Button variant="primary" disabled={busy} onClick={() => void post()}>Post</Button></div>
       </Card>
+      <LinkPastPayments emp={emp} />
       <Card title="Account">
         {!ledger.data?.length ? <Empty>No entries yet.</Empty> : (
           <Table className="max-h-96">
@@ -230,5 +231,46 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Tag past bank expense vouchers ("SENT TO AKASH …") with this employee so they show on the statement. */
+function LinkPastPayments({ emp }: { emp: Emp }) {
+  const qc = useQueryClient();
+  const [match, setMatch] = useState(`SENT TO ${emp.name.split(/\s+/)[0].toUpperCase()}`);
+  const [found, setFound] = useState<{ count: number; total: number; rows: { id: number; doc_no: string; doc_date: string; total: number; narration: string }[] } | null>(null);
+  const [err, setErr] = useState('');
+  const run = async (apply: boolean) => {
+    setErr('');
+    try {
+      const r = await api.post<NonNullable<typeof found>>(`/api/employees/${emp.id}/link-expenses`, { match, apply });
+      if (apply) {
+        toast(`${r.count} past payment${r.count === 1 ? '' : 's'} now show on ${emp.name}'s statement.`);
+        setFound(null);
+        await qc.invalidateQueries({ queryKey: ['employee-ledger', emp.id] });
+      } else setFound(r);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <Card title="Past bank payments to this person">
+      <p className="mb-2 text-sm text-slate-600">Expenses already booked from the bank (travel, trips, reimbursements) that were paid to {emp.name}. Type how the bank statement writes the name, check the list, then link them. Only the "paid to" tag changes; amounts and expense heads stay as they are.</p>
+      {err && <div className="mb-2"><Alert>{err}</Alert></div>}
+      <div className="flex gap-2">
+        <Input className="!w-72" value={match} onChange={(e) => { setMatch(e.target.value); setFound(null); }} placeholder="e.g. SENT TO AKASH" />
+        <Button onClick={() => void run(false)}>Find</Button>
+        {found && found.count > 0 && <Button variant="primary" onClick={() => void run(true)}>Link {found.count} to {emp.name}</Button>}
+      </div>
+      {found && (found.count === 0 ? <p className="mt-2 text-sm text-slate-500">Nothing found that isn't already tagged.</p> : (
+        <Table className="mt-2 max-h-64">
+          <thead><tr><th>Date</th><th>Voucher</th><th>Bank text</th><th className="!text-right">Amount</th></tr></thead>
+          <tbody>
+            {found.rows.map((r) => <tr key={r.id}><td>{fmtDate(r.doc_date)}</td><td>{r.doc_no}</td><td className="max-w-96 truncate" title={r.narration}>{r.narration}</td><td className="num">₹{inr(r.total)}</td></tr>)}
+            <tr className="font-semibold"><td colSpan={3}>{found.count} payments</td><td className="num">₹{inr(found.total)}</td></tr>
+          </tbody>
+        </Table>
+      ))}
+    </Card>
   );
 }

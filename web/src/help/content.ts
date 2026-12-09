@@ -839,6 +839,8 @@ export const ARTICLES: Article[] = [
         '**GST purchase bill paid by the employee:** enter the vendor\'s bill in Purchases as usual, so the GST inward is in GSTR-2B matching. Then use *Employee paid a vendor bill*: the bill is knocked off and the amount moves to the employee\'s account, to be reimbursed or set against their advance.',
         '**From the bank statement:** in Banking › To do, choose *Paid to employee* or *Employee returned unused advance* and pick the employee.',
       ] },
+      { p: '**Director or employee?** Only the people on the company\'s MCA record are directors (Settings › Company › Director(s)); their money goes on [Director\'s Money](/director). Family members who work in the business but are not directors are **employees**: add them here, and their reimbursements, trip money and advances go on their own account.' },
+      { p: '**Past bank payments:** reimbursements already booked as expenses from the bank (for example "SENT TO AKASH/RAJKOT TRIP") can be tagged to the person in one go. Open the employee, use **Past bank payments to this person**, type how the bank writes the name, check the list and click **Link**. They then show on the statement as "paid direct". In Banking, pick the employee in **Paid to** and tick **Learn** so new lines are tagged by themselves.' },
       { tip: 'Attach the voucher or bill scan to the document (open it from the account list) so every rupee has its paper.' },
     ],
   },
