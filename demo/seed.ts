@@ -3,6 +3,8 @@ import type { DB } from '../server/src/db/index.js';
 import { systemAccount } from '../server/src/db/index.js';
 import { saveDocument, postDocument, convertDocument, getDocument } from '../server/src/engine/documents.js';
 import { importStatement, mapRows } from '../server/src/engine/bank.js';
+import { suggestLots } from '../server/src/engine/lots.js';
+import { qcDecide } from '../server/src/engine/qc.js';
 
 const CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /** Adds the check character to a 14-character GSTIN body. */
@@ -39,6 +41,8 @@ export function seed(db: DB) {
     fy_start: '2026-04-01',
   };
   for (const [k, v] of Object.entries(s)) set.run(k, v);
+  // Older sample documents take the oldest lots automatically; picking is switched on again at the end.
+  set.run('lot_pick_required', 'N');
 
   const bank = systemAccount(db, 'BANK');
   db.prepare("UPDATE accounts SET name = 'Practice Bank - Current A/c', notes = 'Sample bank account' WHERE id = ?").run(bank);
@@ -120,6 +124,24 @@ export function seed(db: DB) {
   doc({ doc_type: 'MATERIAL_OUT', doc_date: '2026-11-20', party_id: om, reason: 'Job-work Transfer', return_expected: true, return_due: '2026-12-15', lines: [{ item_id: ssbar, qty: 40, rate: 0 }] });
   doc({ doc_type: 'OUTWARD_CHALLAN', doc_date: '2026-11-25', party_id: kaveri, reason: 'Sent on Approval', return_expected: true, return_due: '2027-05-24', lines: [{ item_id: bush, qty: 50, rate: rs(24) }] });
 
+  // Batch tracing: one valve-body delivery made from two vendors' lots, with QC on the way in.
+  const shakti = P('V05', 'Shakti Forgings', 0, 1, gstin('24JJJJJ8888J1Z'), 'Gujarat', '24', 'Udyognagar, Jamnagar', 'Mr. Desai (sample)', '30 days');
+  const valve = I('FG-301', 'Brass Valve Body 1 inch', 'Brass Parts', '84819090', 'Nos', 18, 'stock', 50);
+  set.run('qc_on_inward', 'Y');
+  const g1 = doc({ doc_type: 'GRN', doc_date: '2026-12-01', party_id: patel, party_ref: 'PBC/DC/402', lines: [{ item_id: valve, qty: 100, rate: rs(120), vendor_series: 'HEAT-PB-2611' }] });
+  const g2 = doc({ doc_type: 'GRN', doc_date: '2026-12-03', party_id: shakti, party_ref: 'SF/DC/77', lines: [{ item_id: valve, qty: 80, rate: rs(118), vendor_series: 'SER-SF-B7' }] });
+  const line = (id: number) => (getDocument(db, id) as { lines: { id: number; lot_no: string }[] }).lines[0];
+  qcDecide(db, { line_id: line(g1).id, lot_no: line(g1).lot_no, date: '2026-12-02', accept: 100, reject: 0 });
+  qcDecide(db, { line_id: line(g2).id, lot_no: line(g2).lot_no, date: '2026-12-04', accept: 60, reject: 20, reason: 'OD oversize' });
+  set.run('qc_on_inward', 'N');
+  const vb = convertDocument(db, g1, 'PURCHASE_BILL', '2026-12-04');
+  edit(vb, { party_ref: 'PBC/26-27/498' });
+  postDocument(db, vb, { silent: true });
+  const dc = saveDocument(db, { doc_type: 'DELIVERY_CHALLAN', doc_date: '2026-12-06', party_id: ganesh, party_ref: 'SGAP/PO/2271', lines: [{ item_id: valve, qty: 150, rate: rs(210), lots: suggestLots(db, valve, 150).picks }] });
+  postDocument(db, dc, { silent: true });
+  const vinv = convertDocument(db, dc, 'SALES_INVOICE', '2026-12-07');
+  postDocument(db, vinv, { silent: true });
+
   // A bank statement already imported: two lines match vouchers above, three are waiting to be knocked off.
   const inv2Total = (getDocument(db, inv2) as { total: number }).total;
   const bill2Total = (getDocument(db, bill2) as { total: number }).total;
@@ -138,6 +160,7 @@ export function seed(db: DB) {
     ]) as never),
     'Sample statement Oct-Nov 2026',
   );
+  set.run('lot_pick_required', 'Y');
 }
 
 /** A December statement the person can import from the Practice panel. Builds rows from the current books. */
