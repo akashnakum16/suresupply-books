@@ -2,7 +2,7 @@
 import type { DB } from '../server/src/db/index.js';
 import { systemAccount } from '../server/src/db/index.js';
 import { saveDocument, postDocument, convertDocument, getDocument } from '../server/src/engine/documents.js';
-import { importStatement, mapRows } from '../server/src/engine/bank.js';
+import { importStatement, mapRows, postTxn } from '../server/src/engine/bank.js';
 import { suggestLots } from '../server/src/engine/lots.js';
 import { qcDecide } from '../server/src/engine/qc.js';
 import { saveEmployee } from '../server/src/engine/employees.js';
@@ -172,7 +172,9 @@ export function seed(db: DB) {
     bank,
     mapRows(withBalance(rs(500000), [
       ['03-10-2026', 'ATM CASH WDL JAMNAGAR', '', rs(20000), 0],
+      ['20-10-2026', 'NEFT CR RAVI PARMAR SELF', 'N2010456', 0, rs(50000)],
       ['05-11-2026', 'IMPS RENT NOV FACTORY OWNER', 'IMPS5521', rs(15000), 0],
+      ['10-11-2026', 'IMPS CR RAVI PARMAR', 'IMPS7781', 0, rs(25000)],
       ['12-11-2026', 'NEFT PATEL BRASS CASTINGS', 'NEFT1112', (getDocument(db, bill1) as { total: number }).total, 0],
       ['15-11-2026', 'NEFT CR SHREE GANESH AUTO PARTS', 'NEFT0915', 0, rs(20000)],
       ['30-11-2026', 'NEFT CR KAVERI PUMPS PVT LTD INV', 'N3011771', 0, inv2Total],
@@ -181,6 +183,12 @@ export function seed(db: DB) {
     ]) as never),
     'Sample statement Oct-Nov 2026',
   );
+  // Money Ravi put in, booked to Share Capital the way the old workbook did. Employee Money's
+  // "Money received from this person" re-books these as a loan from him.
+  const capital = systemAccount(db, 'CAPITAL');
+  for (const t of db.prepare("SELECT id FROM bank_txns WHERE narration LIKE '%RAVI PARMAR%' AND deposit > 0").all() as { id: number }[]) {
+    postTxn(db, t.id, { action: 'RECEIPT', account_id: capital, description: 'Capital introduced (as booked in Excel)' });
+  }
   set.run('lot_pick_required', 'Y');
   set.run('qc_on_inward', 'Y');
 }
