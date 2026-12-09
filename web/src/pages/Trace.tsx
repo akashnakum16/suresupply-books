@@ -29,7 +29,7 @@ interface LotInfo {
   kind?: string | null;
   inward?: { document_id: number; doc_type: string; doc_no: string; doc_date: string; party_ref: string | null } | null;
   bills?: { document_id: number; doc_no: string; doc_date: string; party_ref: string | null }[];
-  inspections?: { insp_date: string; accepted: number; rejected: number; checked_by: string | null; remarks: string | null }[];
+  inspections?: { check_date: string; action: string; qty: number; reason: string | null; note: string | null }[];
 }
 interface DocTrace {
   document: { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; party_name: string | null; party_ref: string | null };
@@ -123,6 +123,8 @@ function Hits({ hits, loading, term, go }: { hits?: Hit[]; loading: boolean; ter
   );
 }
 
+const QC_ACTION: Record<string, string> = { accept: 'accepted', reject: 'rejected', return: 'returned to vendor', scrap: 'scrapped', rework: 'accepted after rework' };
+
 function LotCard({ l, sp }: { l: LotInfo; sp: URLSearchParams }) {
   if (!l.lot_no) {
     return <div className="rounded-lg border border-dashed border-slate-300 p-3 text-sm text-slate-500"><b>{qty(l.qty)}</b> untraced: dispatched from stock that had no lot (before lot tracing started).</div>;
@@ -143,7 +145,7 @@ function LotCard({ l, sp }: { l: LotInfo; sp: URLSearchParams }) {
         <div>Inward: {l.inward ? <Link className="text-brand-600" to={`/docs/${l.inward.doc_type}/${l.inward.document_id}`}>{l.inward.doc_no}</Link> : '—'}{l.inward && ` on ${fmtDate(l.inward.doc_date)}${l.inward.party_ref ? ` (their challan ${l.inward.party_ref})` : ''}`}</div>
         <div>Vendor bill: {l.bills?.length ? l.bills.map((b) => <Link key={b.document_id} className="mr-2 text-brand-600" to={`/docs/PURCHASE_BILL/${b.document_id}`}>{b.party_ref ?? b.doc_no}</Link>) : '—'}</div>
         {!!l.inspections?.length && (
-          <div className="sm:col-span-2">QC: {l.inspections.map((i, k) => <span key={k} className="mr-3">{fmtDate(i.insp_date)} {qty(i.accepted)} ok{i.rejected ? `, ${qty(i.rejected)} rejected` : ''}{i.checked_by ? ` by ${i.checked_by}` : ''}{i.remarks ? ` (${i.remarks})` : ''}</span>)}</div>
+          <div className="sm:col-span-2">QC: {l.inspections.map((i, k) => <span key={k} className="mr-3">{fmtDate(i.check_date)} {qty(i.qty)} {QC_ACTION[i.action] ?? i.action}{i.reason ? ` (${i.reason})` : ''}{i.note ? ` · ${i.note}` : ''}</span>)}</div>
         )}
       </div>
     </div>

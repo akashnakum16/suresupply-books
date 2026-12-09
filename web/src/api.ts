@@ -113,8 +113,6 @@ export interface Item {
   active: number;
   /** Batch tracing: challans and invoices pick the lots they take goods from. */
   track_lots?: number;
-  /** Inward goods wait in QC hold until inspected. */
-  needs_qc?: number;
 }
 
 export interface Account {
@@ -157,6 +155,8 @@ export interface DocLine {
   against_doc_no?: string | null;
   /** Purchase bills: line number of the finished item this line adds cost to. */
   component_of?: number | null;
+  /** Sales: unit-rate build-up from cost heads. From the server: JSON text, paise. */
+  breakup?: string | { head: string; amount: number }[] | null;
   /** GRN / purchase bill: the vendor's own batch, series or heat number. */
   vendor_series?: string | null;
   /** Challans and invoices: the customer delivery batch number. */

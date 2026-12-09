@@ -4,6 +4,7 @@
  * and parties.ship_to so prints, e-way bills and statements keep working unchanged.
  */
 import type { DB } from '../db/index.js';
+import { audit } from '../db/index.js';
 import { STATES } from './tax.js';
 import { UserError } from './documents.js';
 
@@ -169,3 +170,42 @@ const str = (v: unknown) => {
   const s = String(v ?? '').trim();
   return s ? s : null;
 };
+
+/**
+ * Merges a duplicate party into the one kept: every document, ledger entry, address and link moves
+ * across, empty details are filled from the duplicate, and the duplicate is removed.
+ */
+export function mergeParties(db: DB, keepId: number, dropId: number) {
+  if (keepId === dropId) throw new UserError('Pick a different party to merge into');
+  type P = Record<string, unknown> & { id: number; name: string };
+  const keep = db.prepare('SELECT * FROM parties WHERE id = ?').get(keepId) as P | undefined;
+  const drop = db.prepare('SELECT * FROM parties WHERE id = ?').get(dropId) as P | undefined;
+  if (!keep || !drop) throw new UserError('Party not found');
+  const g1 = String(keep.gstin ?? ''), g2 = String(drop.gstin ?? '');
+  if (g1.length === 15 && g2.length === 15 && g1 !== g2) throw new UserError(`They have different GSTINs (${g1} and ${g2}), so they are different registrations. Not merged.`);
+  const moved: Record<string, number> = {};
+  db.transaction(() => {
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('parties','sqlite_sequence')").all() as { name: string }[]).map((t) => t.name);
+    for (const t of tables) {
+      const cols = (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('party_id')) continue;
+      const n = db.prepare(`UPDATE OR IGNORE ${t} SET party_id = ? WHERE party_id = ?`).run(keepId, dropId).changes;
+      db.prepare(`DELETE FROM ${t} WHERE party_id = ?`).run(dropId); // rows that clashed (one per party), the kept party's row wins
+      if (n) moved[t] = n;
+    }
+    const fill: string[] = [];
+    for (const f of ['gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'customer_code', 'vendor_code', 'notes']) {
+      if ((keep[f] === null || keep[f] === '' || keep[f] === undefined) && drop[f] !== null && drop[f] !== '' && drop[f] !== undefined) fill.push(f);
+    }
+    // Codes are unique: free the duplicate's first.
+    db.prepare('UPDATE parties SET customer_code = NULL, vendor_code = NULL WHERE id = ?').run(dropId);
+    for (const f of fill) db.prepare(`UPDATE parties SET ${f} = ? WHERE id = ?`).run(drop[f], keepId);
+    db.prepare('UPDATE parties SET is_customer = MAX(is_customer, ?), is_vendor = MAX(is_vendor, ?), opening_balance = opening_balance + ? WHERE id = ?').run(
+      drop.is_customer, drop.is_vendor, Number(drop.opening_balance ?? 0), keepId,
+    );
+    db.prepare('DELETE FROM parties WHERE id = ?').run(dropId);
+    syncDefaults(db, keepId);
+    audit(db, 'merge_party', 'party', keepId, { merged: drop.name, dropId, moved, filled: fill });
+  })();
+  return { kept: keep.name, merged: drop.name, moved };
+}

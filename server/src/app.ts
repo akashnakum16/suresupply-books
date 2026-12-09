@@ -35,6 +35,7 @@ import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
+import { fyLabel } from './engine/numbering.js';
 
 export interface AppOptions {
   db: DB;
@@ -45,7 +46,7 @@ export interface AppOptions {
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots', 'needs_qc'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -165,7 +166,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.put('/api/number-series/:type', async (req) => {
     const t = (req.params as { type: string }).type;
     const b = req.body as { prefix: string; pattern: string; next_seq: number; per_party: number };
-    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, t);
+    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=?, seq_fy=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, fyLabel(new Date().toISOString().slice(0, 10)), t);
     return { ok: true };
   });
 

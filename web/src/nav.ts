@@ -78,7 +78,7 @@ export const MODULES: NavModule[] = [
     icon: Boxes,
     pages: [
       { to: '/stock', label: 'Stock & Lots' },
-      { to: '/qc', label: 'Quality Check (QC)' },
+      { to: '/qc', label: 'Quality Check' },
       { to: '/trace', label: 'Batch Trace' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
@@ -103,6 +103,8 @@ export const MODULES: NavModule[] = [
       { to: '/docs/EXPENSE', label: 'Expenses' },
       { to: '/docs/CONTRA', label: 'Contra' },
       { to: '/docs/JOURNAL', label: 'Journals' },
+      { to: '/knock-off', label: 'Knock-off' },
+      { to: '/employees', label: 'Employee Money' },
       { to: '/director', label: "Director's Money" },
     ],
   },

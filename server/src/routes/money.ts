@@ -11,6 +11,7 @@ import {
   bankAccounts,
   importStatement,
   linkTxn,
+  markBeforeStart,
   listTxns,
   markCleared,
   matchCandidates,
@@ -21,6 +22,8 @@ import {
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
+import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, type EmployeeEntry } from '../engine/employees.js';
+import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
 import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
@@ -42,6 +45,25 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     if (q.kind !== 'receivable' && q.kind !== 'payable') throw new UserError('kind must be receivable or payable');
     return billOutstanding(db, q.kind, { partyId: num(q.party_id), upto: q.upto });
   });
+  const kindOf = (k?: string): BillKind => {
+    if (k !== 'receivable' && k !== 'payable') throw new UserError('kind must be receivable or payable');
+    return k;
+  };
+  app.get('/api/knock-off', async (req) => knockOffDesk(db, kindOf((req.query as { kind?: string }).kind)));
+  app.get('/api/knock-off/party/:id', async (req) => partyKnockOff(db, kindOf((req.query as { kind?: string }).kind), Number((req.params as { id: string }).id)));
+  app.post('/api/knock-off', async (req) => {
+    const b = req.body as { from_id: number; to_id: number; amount: number };
+    knockOff(db, Number(b.from_id), Number(b.to_id), Math.round(Number(b.amount)));
+    return { ok: true };
+  });
+  app.delete('/api/knock-off/:id', async (req) => {
+    undoKnockOff(db, Number((req.params as { id: string }).id));
+    return { ok: true };
+  });
+  app.post('/api/knock-off/auto', async (req) => {
+    const b = req.body as { kind: string; party_id?: number };
+    return autoKnockOff(db, kindOf(b.kind), b.party_id ? Number(b.party_id) : null);
+  });
   app.get('/api/pay-modes', async () => {
     try {
       const v = listValues(db, 'pay_mode');
@@ -52,7 +74,11 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   });
 
   // ---- bank check: duplicates, where books and statement part ways, negative cash ----
-  app.get('/api/bank/check', async (req) => bankCheck(db, Number((req.query as { bank?: string }).bank)));
+  app.get('/api/bank/check', async (req) => {
+    const bank = Number((req.query as { bank?: string }).bank);
+    markBeforeStart(db, bank); // lines imported before this rule existed
+    return bankCheck(db, bank);
+  });
   app.post('/api/bank/check/fix-duplicates', async (req) => {
     const b = req.body as { bank: number; ids?: number[] };
     return fixDuplicates(db, Number(b.bank), b.ids);
@@ -62,6 +88,11 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   // ---- director's money ----
   app.get('/api/director', async () => directorSummary(db));
   app.post('/api/director/entry', async (req) => postDirectorEntry(db, req.body as DirectorEntry));
+  app.get('/api/employees', async () => listEmployees(db));
+  app.post('/api/employees', async (req) => ({ id: saveEmployee(db, req.body as Parameters<typeof saveEmployee>[1]) }));
+  app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));
+  app.get('/api/employees/:id/ledger', async (req) => employeeLedger(db, Number((req.params as { id: string }).id)));
+  app.post('/api/employees/entry', async (req) => postEmployeeEntry(db, req.body as EmployeeEntry));
 
   // ---- bank and cash accounts ----
   app.get('/api/bank/accounts', async () => bankAccounts(db));

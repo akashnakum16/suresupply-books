@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { migrate, openDb, type DB } from '../src/db/index.js';
-import { saveDocument, postDocument, convertDocument, cancelDocument, getDocument, type DocIn } from '../src/engine/documents.js';
+import { saveDocument, postDocument, convertDocument, amendDocument, getDocument, type DocIn } from '../src/engine/documents.js';
 import { stockSummary } from '../src/engine/stock.js';
-import { lotBalances, lotList, qcQueue, reconcileUntraced, recordQc, suggestLots, traceDocument, traceLot, traceSearch, undoQc } from '../src/engine/lots.js';
+import { lotBalances, lotList, reconcileUntraced, suggestLots, traceDocument, traceLot, traceSearch } from '../src/engine/lots.js';
+import { qcBoard, qcDecide } from '../src/engine/qc.js';
 
 /**
  * Batch traceability: one customer delivery made from several vendors' lots, traced back from the
@@ -33,23 +34,23 @@ const store = () => stockSummary(db).find((r) => r.item_id === item)!;
 
 describe('batch traceability', () => {
   it('traces one customer delivery back to the vendor lots, QC and bills inside it', () => {
-    db.prepare('UPDATE items SET needs_qc = 1 WHERE id = ?').run(item);
+    db.prepare("UPDATE settings SET value = 'Y' WHERE key = 'qc_on_inward'").run();
     const gA = grn(vendorA, 100, 'HEAT-A1', '2026-06-01');
     const gB = grn(vendorB, 80, 'SER-B7', '2026-06-03');
     const lotA = lotOf(gA);
     const lotB = lotOf(gB);
     expect(lotA).not.toBe(lotB);
     // Both lots wait in QC hold: nothing saleable yet, but still our stock.
-    expect(store()).toMatchObject({ in_hand: 0, qc_hold: 180 });
-    expect(qcQueue(db).map((r) => (r as { lot_no: string }).lot_no).sort()).toEqual([lotA, lotB].sort());
+    expect(store()).toMatchObject({ in_hand: 0, in_qc: 180 });
+    expect(qcBoard(db).pending.map((r) => r.lot_no).sort()).toEqual([lotA, lotB].sort());
+    expect(lotList(db).find((l) => l.lot_no === lotB)).toMatchObject({ qc_status: 'pending', received: 80 });
 
-    const qA = qcQueue(db).find((r) => (r as { lot_no: string }).lot_no === lotA) as unknown as { lot_id: number };
-    const qB = qcQueue(db).find((r) => (r as { lot_no: string }).lot_no === lotB) as unknown as { lot_id: number };
-    recordQc(db, { lot_id: qA.lot_id, insp_date: '2026-06-02', accepted: 100, rejected: 0, checked_by: 'Akash' });
-    expect(() => recordQc(db, { lot_id: qB.lot_id, insp_date: '2026-06-04', accepted: 70, rejected: 20 })).toThrow(/Only 80/);
-    recordQc(db, { lot_id: qB.lot_id, insp_date: '2026-06-04', accepted: 60, rejected: 20, remarks: 'OD oversize' });
-    expect(store()).toMatchObject({ in_hand: 160, qc_hold: 0, rejected: 20 });
-    expect(lotList(db).find((l) => l.lot_no === lotB)).toMatchObject({ qc_status: 'partly_accepted', in_hand: 60, rejected: 20, vendor_series: 'SER-B7' });
+    const lineOf = (g: number) => getDocument(db, g)!.lines[0].id;
+    qcDecide(db, { line_id: lineOf(gA), lot_no: lotA, date: '2026-06-02', accept: 100, reject: 0 });
+    qcDecide(db, { line_id: lineOf(gB), lot_no: lotB, date: '2026-06-04', accept: 60, reject: 20, reason: 'OD oversize' });
+    expect(store()).toMatchObject({ in_hand: 160, in_qc: 0, rejected: 20 });
+    expect(lotList(db).find((l) => l.lot_no === lotB)).toMatchObject({ qc_status: 'partly_accepted', received: 80, in_hand: 60, rejected: 20, vendor_series: 'SER-B7' });
+    expect(lotList(db).find((l) => l.lot_no === lotA)).toMatchObject({ qc_status: 'accepted', received: 100 });
 
     // Bill for vendor A's GRN, so the trace can show it.
     const bill = convertDocument(db, gA, 'PURCHASE_BILL', '2026-06-05');
@@ -87,7 +88,8 @@ describe('batch traceability', () => {
       [lotB, 50, 'Beta Forge', 'SER-B7'],
     ]);
     expect(t.lines[0].lots[0].bills?.map((b) => b.party_ref)).toEqual(['A-INV-9']);
-    expect(t.lines[0].lots[1].inspections?.[0]).toMatchObject({ accepted: 60, rejected: 20, remarks: 'OD oversize' });
+    expect(t.lines[0].lots[1].inspections?.map((i) => [i.action, i.qty])).toEqual([['accept', 60], ['reject', 20]]);
+    expect(t.lines[0].lots[1].qc_status).toBe('partly_accepted');
 
     // Forward: lot B went to this customer on this challan and invoice.
     const f = traceLot(db, lotB, item);
@@ -99,10 +101,8 @@ describe('batch traceability', () => {
     expect(traceSearch(db, `${dc.doc_no}/1`).some((r) => (r as { kind: string }).kind === 'batch')).toBe(true);
     expect(traceSearch(db, 'SER-B7').some((r) => (r as { lot_no: string }).lot_no === lotB)).toBe(true);
 
-    // QC can't be undone once the accepted goods are dispatched; the GRN can't be cancelled while QC exists.
-    const insp = (qcQueue(db, true).find((r) => (r as { lot_no: string }).lot_no === lotA) as unknown as { inspections: { id: number }[] }).inspections[0];
-    expect(() => undoQc(db, insp.id)).toThrow(/already been dispatched/);
-    expect(() => cancelDocument(db, gB)).toThrow(/QC inspection/);
+    // The GRN can't be amended while it has QC results (that would drop the QC moves).
+    expect(() => amendDocument(db, gB)).toThrow(/quality check results/);
 
     // Rejected goods go back to vendor B on a debit note, taken from the rejected stock.
     post({ doc_type: 'VENDOR_DEBIT_NOTE', doc_date: '2026-06-12', party_id: vendorB, affects_stock: 1, reason: 'QC rejection', lines: [{ item_id: item, qty: 20, rate: 10000, lots: [{ lot_no: lotB, qty: 20, location: 'REJ' }] }] });
@@ -168,6 +168,6 @@ describe('batch traceability', () => {
     db.exec('DELETE FROM lots');
     db.pragma('user_version = 5');
     migrate(db);
-    expect(lotList(db).map((l) => [l.lot_no, l.source_vendor, l.qc_status])).toEqual([[lotOf(g), 'Alpha Castings', 'accepted']]);
+    expect(lotList(db).map((l) => [l.lot_no, l.source_vendor, l.qc_status, l.received])).toEqual([[lotOf(g), 'Alpha Castings', null, 10]]);
   });
 });

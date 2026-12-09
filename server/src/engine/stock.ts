@@ -77,9 +77,7 @@ export interface StockSummaryRow {
   at_vendor: number;
   /** With customers / others on a returnable outward challan (on approval, demo, returnable sample). */
   with_others: number;
-  /** Received, waiting for QC inspection. */
-  qc_hold: number;
-  /** Failed QC, waiting to go back to the vendor. */
+  in_qc: number;
   rejected: number;
   on_order: number;
   avg_cost: number;
@@ -103,7 +101,7 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
               COALESCE(SUM(CASE WHEN s.location_id = @main THEN s.qty END),0) AS in_hand,
               COALESCE(SUM(CASE WHEN s.location_id = @vendor THEN s.qty END),0) AS at_vendor,
               COALESCE(SUM(CASE WHEN s.location_id = @away THEN s.qty END),0) AS with_others,
-              COALESCE(SUM(CASE WHEN s.location_id = @qc THEN s.qty END),0) AS qc_hold,
+              COALESCE(SUM(CASE WHEN s.location_id = @qc THEN s.qty END),0) AS in_qc,
               COALESCE(SUM(CASE WHEN s.location_id = @rej THEN s.qty END),0) AS rejected
          FROM items i LEFT JOIN stock_entries s ON s.item_id = i.id ${dateCond}
         WHERE i.type = 'stock' AND i.active = 1
@@ -122,12 +120,13 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
       in_hand: inHand,
       at_vendor: Math.round(r.at_vendor * 1000) / 1000,
       with_others: Math.round(r.with_others * 1000) / 1000,
-      qc_hold: Math.round(r.qc_hold * 1000) / 1000,
+      in_qc: Math.round(r.in_qc * 1000) / 1000,
       rejected: Math.round(r.rejected * 1000) / 1000,
       on_order: onOrder.get(r.item_id) ?? 0,
       avg_cost: avg,
-      // Returnable goods lying with a vendor, or out on approval / demo, are still our stock; so are goods in QC or rejected but not yet returned.
-      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0) + Math.max(r.with_others, 0) + Math.max(r.qc_hold, 0) + Math.max(r.rejected, 0)) * avg),
+      // Returnable goods lying with a vendor, or out on approval / demo, are still our stock.
+      // Goods under inspection or rejected (not yet returned / scrapped) are still on hand too.
+      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0) + Math.max(r.with_others, 0) + Math.max(r.in_qc, 0) + Math.max(r.rejected, 0)) * avg),
       status,
     };
   });

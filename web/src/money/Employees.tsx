@@ -1,0 +1,234 @@
+// Employee money: advances, line-wise expense vouchers, vendor bills the employee paid,
+// reimbursements and returned advances, each employee with their own running account.
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDownToLine, ArrowUpFromLine, FileCheck2, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { api, fmtDate, inr, today } from '../api';
+import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Table, cx } from '../components/ui';
+import { Combo } from '../components/Combo';
+import { toast } from '../components/Feedback';
+import { useQuickLedger } from '../components/QuickCreate';
+import { toPaise, useAccountOptions, useBankAccounts } from './shared';
+
+type Kind = 'advance' | 'claim' | 'bill_paid' | 'reimburse' | 'return';
+interface Emp { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null }
+interface LedgerRow { entry_date: string; debit: number; credit: number; narration: string | null; doc_no: string | null; doc_type: string | null; notes: string | null; party_ref: string | null; balance: number }
+interface OpenBill { id: number; doc_no: string; doc_date: string; party_id: number; party_ref: string | null; balance: number }
+
+const CASES: { kind: Kind; icon: typeof Wallet; title: string; when: string }[] = [
+  { kind: 'advance', icon: ArrowUpFromLine, title: 'Give an advance', when: 'Company pays the employee before they spend (imprest).' },
+  { kind: 'claim', icon: ReceiptText, title: 'Expense voucher', when: 'The employee spent on the company: each line goes to its expense head. GST bills in the company GSTIN give input credit.' },
+  { kind: 'bill_paid', icon: FileCheck2, title: 'Employee paid a vendor bill', when: 'A GST purchase bill paid by the employee. Enter the bill in Purchases first, then knock it off here.' },
+  { kind: 'reimburse', icon: Wallet, title: 'Reimburse', when: 'Company pays the employee what it owes them.' },
+  { kind: 'return', icon: ArrowDownToLine, title: 'Advance returned', when: 'The employee gives back money not spent.' },
+];
+
+const balText = (b: number) => (b === 0 ? 'Settled' : b > 0 ? `Holds ₹${inr(b)} of company money` : `Company owes ₹${inr(-b)}`);
+
+export default function EmployeesPage() {
+  const qc = useQueryClient();
+  const list = useQuery({ queryKey: ['employees'], queryFn: () => api.get<Emp[]>('/api/employees') });
+  const [sel, setSel] = useState<number | null>(null);
+  const [edit, setEdit] = useState<Partial<Emp> | null>(null);
+  const emp = list.data?.find((e) => e.id === sel) ?? null;
+  const save = async () => {
+    if (!edit) return;
+    const r = edit.id ? await api.put<{ id: number }>(`/api/employees/${edit.id}`, edit) : await api.post<{ id: number }>('/api/employees', edit);
+    setEdit(null);
+    await qc.invalidateQueries({ queryKey: ['employees'] });
+    setSel(r.id);
+  };
+  const totalHeld = (list.data ?? []).reduce((a, e) => a + Math.max(e.balance, 0), 0);
+  const totalOwed = (list.data ?? []).reduce((a, e) => a + Math.max(-e.balance, 0), 0);
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Employee money"
+        subtitle="Advances, expense vouchers and reimbursements, with a running account for each employee. Non-GST and GST spends both end up in the right expense head or purchase bill."
+        actions={<Button variant="primary" onClick={() => setEdit({ name: '', active: 1 })}><Plus size={15} /> Add employee</Button>}
+      />
+      <div className="grid gap-3 md:grid-cols-2">
+        <Card><div className="text-xs text-slate-500">Advances with employees, not yet accounted for</div><div className="text-2xl font-semibold">₹{inr(totalHeld)}</div></Card>
+        <Card><div className="text-xs text-slate-500">Owed to employees (vouchers not yet reimbursed)</div><div className="text-2xl font-semibold">₹{inr(totalOwed)}</div></Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
+        <Card title="Employees" tour="emp-list">
+          {!list.data?.length ? <Empty>No employees yet. Add the people who spend or receive company money.</Empty> : (
+            <div className="divide-y">
+              {list.data.map((e) => (
+                <button key={e.id} onClick={() => setSel(e.id)} className={cx('block w-full px-2 py-2 text-left text-sm hover:bg-slate-50', sel === e.id && 'bg-brand-50', !e.active && 'opacity-50')}>
+                  <div className="font-medium">{e.name}</div>
+                  <div className={cx('text-xs', e.balance > 0 ? 'text-amber-700' : e.balance < 0 ? 'text-red-600' : 'text-slate-500')}>{balText(e.balance)}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+        {emp ? <EmployeeDesk key={emp.id} emp={emp} onEdit={() => setEdit(emp)} /> : <Card><Empty>Pick an employee to record an advance, an expense voucher or a reimbursement.</Empty></Card>}
+      </div>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'Add employee'}>
+        <div className="space-y-3">
+          <Field label="Name"><Input autoFocus value={edit?.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Mobile"><Input value={edit?.mobile ?? ''} onChange={(e) => setEdit({ ...edit, mobile: e.target.value })} /></Field>
+            <Field label="Email"><Input value={edit?.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} /></Field>
+          </div>
+          <Field label="Bank account for reimbursements" hint="Bank, account number, IFSC or UPI ID"><Input value={edit?.bank_details ?? ''} onChange={(e) => setEdit({ ...edit, bank_details: e.target.value })} /></Field>
+          {edit?.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Active</label>}
+          <div className="flex justify-end gap-2"><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={() => void save()}>Save</Button></div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
+  const qc = useQueryClient();
+  const ledger = useQuery({ queryKey: ['employee-ledger', emp.id], queryFn: () => api.get<LedgerRow[]>(`/api/employees/${emp.id}/ledger`) });
+  const [kind, setKind] = useState<Kind>('claim');
+  const [date, setDate] = useState(today());
+  const [amount, setAmount] = useState('');
+  const [account, setAccount] = useState<number | null>(null);
+  const [ref, setRef] = useState('');
+  const [desc, setDesc] = useState('');
+  const [itc, setItc] = useState(true);
+  const [lines, setLines] = useState<{ account_id: number | null; amount: string; gst_rate: number; description: string }[]>([{ account_id: null, amount: '', gst_rate: 0, description: '' }]);
+  const [bills, setBills] = useState<number[]>([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const banks = useBankAccounts();
+  const bankOptions = useMemo(() => (banks.data ?? []).map((b) => ({ value: b.id, label: b.name, sub: b.l2 ?? '' })), [banks.data]);
+  const heads = useAccountOptions((a) => a.kind === 'expense' || (a.kind === 'asset' && a.l2 === 'Fixed Assets'));
+  const quickLedger = useQuickLedger('expense');
+  const openBills = useQuery({ queryKey: ['bills-open', 'payable'], queryFn: () => api.get<OpenBill[]>('/api/bills/open?kind=payable'), enabled: kind === 'bill_paid' });
+  const parties = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<{ id: number; name: string }[]>('/api/parties?all=1'), enabled: kind === 'bill_paid' });
+  const pname = (id: number) => parties.data?.find((p) => p.id === id)?.name ?? '';
+  const claimTotal = lines.reduce((a, l) => a + toPaise(l.amount), 0);
+
+  const post = async () => {
+    setErr('');
+    setBusy(true);
+    try {
+      await api.post('/api/employees/entry', {
+        kind,
+        employee_id: emp.id,
+        date,
+        amount: kind === 'claim' ? undefined : toPaise(amount),
+        account_id: account,
+        ref: ref || null,
+        description: desc || null,
+        itc,
+        lines: kind === 'claim' ? lines.filter((l) => l.account_id).map((l) => ({ account_id: l.account_id, amount: toPaise(l.amount), gst_rate: l.gst_rate, description: l.description || null })) : undefined,
+        bill_ids: kind === 'bill_paid' ? bills : undefined,
+      });
+      toast('Posted.');
+      setAmount(''); setRef(''); setDesc(''); setBills([]);
+      setLines([{ account_id: null, amount: '', gst_rate: 0, description: '' }]);
+      await qc.invalidateQueries({ queryKey: ['employees'] });
+      await qc.invalidateQueries({ queryKey: ['employee-ledger', emp.id] });
+      await qc.invalidateQueries({ queryKey: ['bills-open'] });
+      await qc.invalidateQueries({ queryKey: ['knock-off'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card title={emp.name} actions={<Button onClick={onEdit}>Edit</Button>}>
+        <div className="mb-3 text-sm text-slate-600">{balText(emp.balance)}{emp.bank_details ? ` · Pays to: ${emp.bank_details}` : ''}</div>
+        <div className="mb-3 grid gap-2 md:grid-cols-5" data-tour="emp-cases">
+          {CASES.map((c) => (
+            <button key={c.kind} onClick={() => { setKind(c.kind); setErr(''); }} className={cx('rounded-lg border p-2.5 text-left text-xs', kind === c.kind ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
+              <c.icon size={15} className="mb-1 text-brand-700" />
+              <div className="text-sm font-medium text-slate-800">{c.title}</div>
+              <div className="text-slate-500">{c.when}</div>
+            </button>
+          ))}
+        </div>
+        {err && <div className="mb-2"><Alert>{err}</Alert></div>}
+        <div className="grid gap-3 md:grid-cols-4">
+          <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          {kind !== 'claim' && <Field label={kind === 'bill_paid' ? 'Amount (blank = full bill)' : 'Amount ₹'}><Input value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>}
+          {(kind === 'advance' || kind === 'reimburse' || kind === 'return') && (
+            <Field label={kind === 'return' ? 'Went into' : 'Paid from'}><Combo options={bankOptions} value={account} onChange={setAccount} placeholder="Bank or cash" /></Field>
+          )}
+          <Field label={kind === 'claim' ? 'Voucher no.' : 'Cheque / UTR / ref'}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
+          <Field label="Note"><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+        </div>
+        {kind === 'claim' && (
+          <div className="mt-3 space-y-2">
+            <Table>
+              <thead><tr><th>Expense head</th><th>What for</th><th className="!text-right">Amount as on bill ₹</th><th>GST %</th><th /></tr></thead>
+              <tbody>
+                {lines.map((l, i) => (
+                  <tr key={i}>
+                    <td className="min-w-56"><Combo options={heads} value={l.account_id} onChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, account_id: v } : x)))} placeholder="Fuel, courier, tools…" onCreate={quickLedger} createLabel="Add head" /></td>
+                    <td><Input value={l.description} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} /></td>
+                    <td><Input className="text-right" value={l.amount} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} /></td>
+                    <td>
+                      <select className="rounded border border-slate-300 px-2 py-1.5 text-sm" value={l.gst_rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, gst_rate: Number(e.target.value) } : x)))}>
+                        {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r ? `${r}%` : 'No GST'}</option>)}
+                      </select>
+                    </td>
+                    <td>{lines.length > 1 && <button className="p-1 text-slate-400 hover:text-red-600" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 size={15} /></button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            <div className="flex items-center justify-between text-sm">
+              <Button onClick={() => setLines([...lines, { account_id: null, amount: '', gst_rate: 0, description: '' }])}><Plus size={14} /> Line</Button>
+              <span>Voucher total <b>₹{inr(claimTotal)}</b></span>
+            </div>
+            {lines.some((l) => l.gst_rate > 0) && (
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={itc} onChange={(e) => setItc(e.target.checked)} /> The GST bills are in the company's GSTIN (claim input credit)</label>
+            )}
+          </div>
+        )}
+        {kind === 'bill_paid' && (
+          <div className="mt-3">
+            {!openBills.data?.length ? <Empty>No open purchase bills. Enter the vendor's bill in Purchases first.</Empty> : (
+              <Table className="max-h-64">
+                <thead><tr><th /><th>Bill</th><th>Vendor</th><th>Date</th><th className="!text-right">Open</th></tr></thead>
+                <tbody>
+                  {openBills.data.map((b) => (
+                    <tr key={b.id} className="cursor-pointer" onClick={() => setBills(bills.includes(b.id) ? bills.filter((x) => x !== b.id) : [...bills, b.id])}>
+                      <td><input type="checkbox" readOnly checked={bills.includes(b.id)} /></td>
+                      <td>{b.doc_no}{b.party_ref ? <span className="text-xs text-slate-500"> · {b.party_ref}</span> : null}</td>
+                      <td>{pname(b.party_id)}</td>
+                      <td>{fmtDate(b.doc_date)}</td>
+                      <td className="num">₹{inr(b.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </div>
+        )}
+        <div className="mt-3 flex justify-end"><Button variant="primary" disabled={busy} onClick={() => void post()}>Post</Button></div>
+      </Card>
+      <Card title="Account">
+        {!ledger.data?.length ? <Empty>No entries yet.</Empty> : (
+          <Table className="max-h-96">
+            <thead><tr><th>Date</th><th>Voucher</th><th>Details</th><th className="!text-right">Given / paid to them</th><th className="!text-right">Spent / returned</th><th className="!text-right">Balance</th></tr></thead>
+            <tbody>
+              {[...ledger.data].reverse().map((r, i) => (
+                <tr key={i}>
+                  <td className="whitespace-nowrap">{fmtDate(r.entry_date)}</td>
+                  <td className="whitespace-nowrap">{r.doc_no}</td>
+                  <td className="max-w-80 truncate" title={r.narration ?? ''}>{r.notes ?? r.narration}</td>
+                  <td className="num">{r.debit ? `₹${inr(r.debit)}` : ''}</td>
+                  <td className="num">{r.credit ? `₹${inr(r.credit)}` : ''}</td>
+                  <td className="num">{r.balance === 0 ? '—' : r.balance > 0 ? `₹${inr(r.balance)} with them` : `₹${inr(-r.balance)} owed`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+    </div>
+  );
+}

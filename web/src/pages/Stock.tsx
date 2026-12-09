@@ -16,8 +16,8 @@ interface Summary {
   in_hand: number;
   at_vendor: number;
   with_others: number;
-  qc_hold: number;
-  rejected: number;
+  in_qc?: number;
+  rejected?: number;
   on_order: number;
   avg_cost: number;
   value: number;
@@ -73,7 +73,7 @@ function SummaryTab() {
       </div>
       <Table>
         <thead>
-          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th><th className="!text-right" title="Out on returnable challan: on approval, demo, returnable sample">With others</th><th className="!text-right" title="Received, waiting for QC inspection, or rejected and waiting to go back to the vendor">QC hold / rejected</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
+          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right" title="Inwarded, waiting for quality check">Under QC</th><th className="!text-right">Rejected</th><th className="!text-right">At vendor</th><th className="!text-right" title="Out on returnable challan: on approval, demo, returnable sample">With others</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -84,9 +84,10 @@ function SummaryTab() {
               <td className="num">{qty(r.in_qty)}</td>
               <td className="num">{qty(r.out_qty)}</td>
               <td className="num font-semibold">{qty(r.in_hand)}</td>
+              <td className="num">{r.in_qc ? qty(r.in_qc) : ''}</td>
+              <td className="num">{r.rejected ? qty(r.rejected) : ''}</td>
               <td className="num">{r.at_vendor ? qty(r.at_vendor) : ''}</td>
               <td className="num">{r.with_others ? qty(r.with_others) : ''}</td>
-              <td className="num">{r.qc_hold || r.rejected ? <Link className="text-amber-700 hover:underline" to="/qc">{[r.qc_hold ? `${qty(r.qc_hold)} in QC` : '', r.rejected ? `${qty(r.rejected)} rejected` : ''].filter(Boolean).join(' · ')}</Link> : ''}</td>
               <td className="num">{r.on_order ? qty(r.on_order) : ''}</td>
               <td className="num">{inr(r.avg_cost)}</td>
               <td className="num">{inr(r.value)}</td>
@@ -142,7 +143,7 @@ interface LotRow {
   source_type: string | null;
   source_no: string | null;
   vendor_series: string | null;
-  qc_status: string;
+  qc_status: string | null;
   received: number;
   dispatched: number;
   returned: number;
@@ -155,7 +156,7 @@ interface LotRow {
 
 const QC_TONE: Record<string, string> = { accepted: 'ok', pending: 'low', partly_accepted: 'low', rejected: 'negative' };
 export const qcLabel = (s: string) => ({ accepted: 'Accepted', pending: 'QC pending', partly_accepted: 'Part accepted', rejected: 'Rejected' })[s] ?? s;
-export const QcPill = ({ status }: { status: string }) => <Pill tone={QC_TONE[status] ?? 'info'}>{qcLabel(status)}</Pill>;
+export const QcPill = ({ status }: { status: string | null | undefined }) => (status ? <Pill tone={QC_TONE[status] ?? 'info'}>{qcLabel(status)}</Pill> : null);
 
 function LotsTab() {
   const [q, setQ] = useState('');
