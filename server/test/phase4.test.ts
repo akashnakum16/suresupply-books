@@ -13,6 +13,7 @@ beforeEach(() => {
   db = openDb(':memory:');
   // Older tests post challans without picking lots: take the oldest lots automatically.
   db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
   ensureGstr2bTables(db);
   ensureEwayTables(db);
   const set = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

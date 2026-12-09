@@ -4,6 +4,7 @@ import { saveDocument, postDocument, convertDocument, amendDocument, getDocument
 import { stockSummary } from '../src/engine/stock.js';
 import { lotBalances, lotList, reconcileUntraced, suggestLots, traceDocument, traceLot, traceSearch } from '../src/engine/lots.js';
 import { qcBoard, qcDecide } from '../src/engine/qc.js';
+import { renderDocumentHtml } from '../src/print/templates.js';
 
 /**
  * Batch traceability: one customer delivery made from several vendors' lots, traced back from the
@@ -15,6 +16,9 @@ let vendorA: number, vendorB: number, customer: number, item: number;
 beforeEach(() => {
   db = openDb(':memory:');
   db.prepare("UPDATE settings SET value = '24' WHERE key = 'state_code'").run();
+  // Books start with QC on (goods must pass QC before dispatch); tests that are not about QC switch it off.
+  expect(db.prepare("SELECT value FROM settings WHERE key = 'qc_on_inward'").get()).toEqual({ value: 'Y' });
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
   const p = db.prepare('INSERT INTO parties(code,name,is_customer,is_vendor,state_code,vendor_code,customer_code) VALUES (?,?,?,?,?,?,?)');
   vendorA = Number(p.run('V1', 'Alpha Castings', 0, 1, '24', 'V01', null).lastInsertRowid);
   vendorB = Number(p.run('V2', 'Beta Forge', 0, 1, '24', 'V02', null).lastInsertRowid);
@@ -102,7 +106,7 @@ describe('batch traceability', () => {
     expect(traceSearch(db, 'SER-B7').some((r) => (r as { lot_no: string }).lot_no === lotB)).toBe(true);
 
     // The GRN can't be amended while it has QC results (that would drop the QC moves).
-    expect(() => amendDocument(db, gB)).toThrow(/quality check results/);
+    expect(() => amendDocument(db, gB)).toThrow(/quality-check results/);
 
     // Rejected goods go back to vendor B on a debit note, taken from the rejected stock.
     post({ doc_type: 'VENDOR_DEBIT_NOTE', doc_date: '2026-06-12', party_id: vendorB, affects_stock: 1, reason: 'QC rejection', lines: [{ item_id: item, qty: 20, rate: 10000, lots: [{ lot_no: lotB, qty: 20, location: 'REJ' }] }] });
@@ -169,5 +173,61 @@ describe('batch traceability', () => {
     db.pragma('user_version = 5');
     migrate(db);
     expect(lotList(db).map((l) => [l.lot_no, l.source_vendor, l.qc_status, l.received])).toEqual([[lotOf(g), 'Alpha Castings', null, 10]]);
+  });
+
+  it('goods still under QC cannot be dispatched', () => {
+    db.prepare("UPDATE settings SET value = 'Y' WHERE key = 'qc_on_inward'").run();
+    grn(vendorA, 50, 'A');
+    const dc = saveDocument(db, { doc_type: 'DELIVERY_CHALLAN', doc_date: '2026-06-05', party_id: customer, lines: [{ item_id: item, qty: 10, rate: 20000 }] });
+    expect(() => postDocument(db, dc)).toThrow(/still under inspection/);
+  });
+
+  it('prints a trace code instead of any lot or vendor detail, and only the app can decode it', () => {
+    const gA = grn(vendorA, 60, 'HEAT-A1');
+    const gB = grn(vendorB, 60, 'SER-B7', '2026-06-02');
+    const dc = post({ doc_type: 'DELIVERY_CHALLAN', doc_date: '2026-06-05', party_id: customer, lines: [{ item_id: item, qty: 100, rate: 20000, lots: [{ lot_no: lotOf(gA), qty: 60 }, { lot_no: lotOf(gB), qty: 40 }] }] });
+    const code = getDocument(db, dc)!.lines[0].trace_code!;
+    expect(code).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
+    // Two invoices for parts of the challan: same batch and code, and each shows the challan's lots in full.
+    const i1 = convertDocument(db, dc, 'SALES_INVOICE', '2026-06-06');
+    const d1 = getDocument(db, i1)!;
+    saveDocument(db, { ...(d1 as never), doc_type: 'SALES_INVOICE', lines: [{ ...d1.lines[0], qty: 70 }] }, i1);
+    postDocument(db, i1);
+    const i2 = convertDocument(db, dc, 'SALES_INVOICE', '2026-06-07');
+    postDocument(db, i2);
+    for (const inv of [i1, i2]) {
+      const l = getDocument(db, inv)!.lines[0];
+      expect([l.batch_no, l.trace_code]).toEqual([getDocument(db, dc)!.lines[0].batch_no, code]);
+    }
+    const t2 = traceDocument(db, i2).lines[0];
+    expect(t2.share).toEqual({ qty: 30, of: 100 });
+    expect(t2.lots.map((l) => [l.lot_no, l.qty])).toEqual([[lotOf(gA), 60], [lotOf(gB), 40]]);
+    // Typed loosely, the code finds the line; the print shows batch and code, never lots, vendors or series.
+    expect(traceSearch(db, code.toLowerCase().replace('-', ' ')).map((r) => (r as { document_id: number }).document_id).sort()).toEqual([dc, i1, i2].sort());
+    for (const id of [dc, i1]) {
+      const html = renderDocumentHtml(db, id);
+      expect(html).toContain(code);
+      expect(html).not.toContain(lotOf(gA));
+      expect(html).not.toContain('HEAT-A1');
+      expect(html).not.toContain('Alpha Castings');
+    }
+    // A different install (different secret) would make a different code for the same line.
+    const other = openDb(':memory:');
+    expect(other.prepare("SELECT value FROM settings WHERE key = 'trace_secret'").get()).not.toEqual(db.prepare("SELECT value FROM settings WHERE key = 'trace_secret'").get());
+  });
+
+  it('a return and re-dispatch gets a new batch and code that traces to the returned lots', () => {
+    const gA = grn(vendorA, 20, 'A');
+    const dc1 = post({ doc_type: 'DELIVERY_CHALLAN', doc_date: '2026-06-05', party_id: customer, lines: [{ item_id: item, qty: 20, rate: 20000, lots: [{ lot_no: lotOf(gA), qty: 20 }] }] });
+    const ret = convertDocument(db, dc1, 'CUSTOMER_RETURN', '2026-06-08');
+    const r = getDocument(db, ret)!;
+    saveDocument(db, { ...(r as never), doc_type: 'CUSTOMER_RETURN', lines: [{ ...r.lines[0], qty: 5 }] }, ret);
+    postDocument(db, ret);
+    const dc2 = post({ doc_type: 'DELIVERY_CHALLAN', doc_date: '2026-06-09', party_id: customer, lines: [{ item_id: item, qty: 5, rate: 20000, lots: suggestLots(db, item, 5).picks }] });
+    const [a, b] = [getDocument(db, dc1)!.lines[0], getDocument(db, dc2)!.lines[0]];
+    expect(b.batch_no).not.toBe(a.batch_no);
+    expect(b.trace_code).not.toBe(a.trace_code);
+    expect(traceDocument(db, dc2).lines[0].lots.map((l) => [l.lot_no, l.qty, l.vendor_name])).toEqual([[lotOf(gA), 5, 'Alpha Castings']]);
+    expect(traceLot(db, lotOf(gA), item).returns).toHaveLength(1);
   });
 });

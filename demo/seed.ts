@@ -45,6 +45,8 @@ export function seed(db: DB) {
   for (const [k, v] of Object.entries(s)) set.run(k, v);
   // Older sample documents take the oldest lots automatically; picking is switched on again at the end.
   set.run('lot_pick_required', 'N');
+  // Goods bought in for the older sample documents skip QC; QC is switched on again at the end.
+  set.run('qc_on_inward', 'N');
 
   const bank = systemAccount(db, 'BANK');
   db.prepare("UPDATE accounts SET name = 'Practice Bank - Current A/c', notes = 'Sample bank account' WHERE id = ?").run(bank);
@@ -163,6 +165,7 @@ export function seed(db: DB) {
     'Sample statement Oct-Nov 2026',
   );
   set.run('lot_pick_required', 'Y');
+  set.run('qc_on_inward', 'Y');
 }
 
 /** A December statement the person can import from the Practice panel. Builds rows from the current books. */

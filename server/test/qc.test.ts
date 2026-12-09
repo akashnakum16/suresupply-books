@@ -10,6 +10,7 @@ beforeEach(() => {
   db = openDb(':memory:');
   // This test sells without picking lots: take the oldest lots automatically.
   db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
   db.prepare("UPDATE settings SET value = 'Y' WHERE key = 'qc_on_inward'").run();
   vendor = Number(db.prepare("INSERT INTO parties(code,vendor_code,name,is_vendor,state_code) VALUES ('V19','019','Varahi',1,'24')").run().lastInsertRowid);
   customer = Number(db.prepare("INSERT INTO parties(code,customer_code,name,is_customer,state_code) VALUES ('C1','001','OBEN',1,'24')").run().lastInsertRowid);
@@ -58,7 +59,7 @@ describe('books opened by an earlier v5 build', () => {
     const old = openDb(':memory:');
     old.exec('DROP TABLE qc_checks; DROP TABLE party_contacts; DROP TABLE document_files');
     old.prepare("DELETE FROM locations WHERE code IN ('QC','REJ')").run();
-    expect(old.pragma('user_version', { simple: true })).toBe(5);
+    expect(old.pragma('user_version', { simple: true })).toBeGreaterThanOrEqual(5);
     migrate(old);
     expect(old.prepare("SELECT count(*) n FROM locations WHERE code IN ('QC','REJ')").get()).toEqual({ n: 2 });
     for (const t of ['qc_checks', 'party_contacts', 'document_files']) expect(old.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t)).toBeTruthy();

@@ -21,7 +21,8 @@ export function createHash(_alg?: string) {
     },
     digest(enc?: string) {
       const hex = digest(data);
-      return enc === 'hex' || !enc ? hex : Buffer.from(hex, 'hex').toString(enc as BufferEncoding);
+      if (!enc) return Buffer.from(hex, 'hex');
+      return enc === 'hex' ? hex : Buffer.from(hex, 'hex').toString(enc as BufferEncoding);
     },
   };
   return o;

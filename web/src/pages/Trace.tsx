@@ -8,7 +8,7 @@ import { Button, Card, Input, PageHeader, Pill, Table } from '../components/ui';
 import { QcPill } from './Stock';
 
 interface Hit {
-  kind: 'document' | 'batch' | 'lot';
+  kind: 'document' | 'batch' | 'lot' | 'code';
   document_id: number | null;
   doc_type: string | null;
   doc_no: string | null;
@@ -42,6 +42,8 @@ interface DocTrace {
     qty: number;
     uom: string | null;
     batch_no: string | null;
+    trace_code: string | null;
+    share: { qty: number; of: number } | null;
     via: { document_id: number; doc_type: string; doc_no: string; doc_date: string } | null;
     lots: LotInfo[];
     untraced: boolean;
@@ -80,7 +82,7 @@ export default function TracePage() {
         actions={(docId || lot) && <Button onClick={() => window.print()}><Printer size={15} /> Print / PDF</Button>}
       />
       <form className="mb-4 flex items-center gap-2 print:hidden" onSubmit={(e) => { e.preventDefault(); if (q.trim()) go({ q: q.trim() }); }}>
-        <Input className="!w-[28rem]" autoFocus placeholder="Invoice or challan no, customer batch, our lot no, or vendor series / heat no" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="!w-[28rem]" autoFocus placeholder="Trace code, invoice or challan no, customer batch, our lot no, or vendor series" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button variant="primary" type="submit"><Search size={15} /> Trace</Button>
         {(docId || lot) && term && <Button variant="ghost" onClick={() => go({ q: term })}><ArrowLeft size={15} /> Back to results</Button>}
       </form>
@@ -93,7 +95,7 @@ function Intro() {
   return (
     <Card>
       <div className="space-y-1 text-sm text-slate-600">
-        <p><b>Backward:</b> type a tax invoice or challan number, or the customer batch number printed on it, to see which vendor lots went into each line.</p>
+        <p><b>Backward:</b> type the <b>trace code</b> printed on a customer's challan or invoice (for example K7F3-92QX), the invoice or challan number, or the customer batch, to see which vendor lots went into each line. The code means nothing outside this app.</p>
         <p><b>Forward (recall):</b> type our lot number or the vendor's series / heat number to see every customer, challan and invoice that lot reached, and what is left.</p>
       </div>
     </Card>
@@ -110,12 +112,12 @@ function Hits({ hits, loading, term, go }: { hits?: Hit[]; loading: boolean; ter
       <tbody>
         {hits.map((h, i) => (
           <tr key={i} className="cursor-pointer" onClick={() => (h.kind === 'lot' ? go({ q: term, lot: h.lot_no!, item: String(h.item_id) }) : go({ q: term, doc: String(h.document_id) }))}>
-            <td><Pill tone={h.kind === 'lot' ? 'low' : 'info'}>{h.kind === 'lot' ? 'Vendor lot' : h.kind === 'batch' ? 'Customer batch' : label(h.doc_type!)}</Pill></td>
+            <td><Pill tone={h.kind === 'lot' ? 'low' : h.kind === 'code' ? 'ok' : 'info'}>{h.kind === 'lot' ? 'Vendor lot' : h.kind === 'batch' ? 'Customer batch' : h.kind === 'code' ? 'Trace code' : label(h.doc_type!)}</Pill></td>
             <td className="font-mono text-xs text-brand-600">{h.kind === 'lot' ? h.lot_no : h.doc_no}</td>
             <td>{fmtDate(h.doc_date)}</td>
             <td>{h.party_name}</td>
             <td className="text-xs">{h.item_code}</td>
-            <td className="text-xs text-slate-500">{h.kind === 'batch' ? `Batch ${h.detail} on ${label(h.doc_type!)}` : h.kind === 'lot' && h.detail ? `Series ${h.detail}` : ''}</td>
+            <td className="text-xs text-slate-500">{h.kind === 'batch' ? `Batch ${h.detail} on ${label(h.doc_type!)}` : h.kind === 'code' ? `Code ${h.detail} on ${label(h.doc_type!)}` : h.kind === 'lot' && h.detail ? `Series ${h.detail}` : ''}</td>
           </tr>
         ))}
       </tbody>
@@ -168,8 +170,10 @@ function DocView({ id }: { id: number }) {
         <Card key={l.id} title={<>Line {l.line_no}: {l.description} <span className="font-normal text-slate-500">({l.item_code}) · {qty(l.qty)} {l.uom}</span></>}>
           <div className="mb-2 text-sm">
             Customer batch: <b className="font-mono">{l.batch_no ?? '—'}</b>
+            {l.trace_code && <> · trace code <b className="font-mono">{l.trace_code}</b></>}
             {l.via && <span className="text-slate-500"> · goods went on {label(l.via.doc_type)} <Link className="text-brand-600" to={`/docs/${l.via.doc_type}/${l.via.document_id}`}>{l.via.doc_no}</Link> ({fmtDate(l.via.doc_date)})</span>}
           </div>
+          {l.share && <div className="mb-2 text-xs text-amber-700">This line bills {qty(l.share.qty)} of the {qty(l.share.of)} sent on that challan. Which pieces is not recorded, so the challan's lots are shown in full.</div>}
           <div className="space-y-2">
             {l.lots.length ? l.lots.map((x, i) => <LotCard key={i} l={x} sp={sp} />) : <div className="text-sm text-slate-500">Not dispatched yet, or the goods went out before lot tracing started.</div>}
           </div>

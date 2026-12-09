@@ -19,7 +19,7 @@ import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '..
 
 /** Line as edited on screen: rate in rupees. */
 type Part = { head: string; amount: number };
-type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null; /** Rate build-up in rupees. */ parts?: Part[] | null };
+type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null; /** Rate build-up in rupees. */ parts?: Part[] | null; /** Lots were filled in by the app (oldest first), not picked by hand: refill when the qty changes. */ lots_auto?: boolean };
 const partsFrom = (b: DocLine['breakup']): Part[] | null => {
   const arr = typeof b === 'string' ? (JSON.parse(b) as Part[]) : b;
   return arr?.length ? arr.map((p) => ({ head: p.head, amount: p.amount / 100 })) : null;
@@ -145,6 +145,36 @@ export default function DocumentForm() {
     if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1;
     return true;
   };
+
+  // The app does the lot work: each line that takes goods from the store gets the oldest accepted lots
+  // as soon as its item and qty are known, and again when the qty changes. Picking by hand stops that.
+  const lotWants = editable
+    ? lines
+        .filter((l) => l.item_id && l.qty > 0 && takesLots(l))
+        .filter((l) => !l.lots?.length || (l.lots_auto && Math.abs(l.lots.reduce((a, p) => a + Number(p.qty), 0) - l.qty) > 0.0005))
+        .map((l) => `${l.key}:${l.item_id}:${l.qty}`)
+    : [];
+  const lotWantKey = lotWants.join('|');
+  useEffect(() => {
+    if (!lotWantKey) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      for (const w of lotWantKey.split('|')) {
+        const [key, itemId, q] = w.split(':');
+        void api
+          .get<{ suggestion: { picks: { lot_no: string | null; qty: number; location?: 'MAIN' | 'REJ' }[]; short: number } | null }>(`/api/lots/available?item_id=${itemId}&qty=${q}`)
+          .then((r) => {
+            if (stale || !r.suggestion) return;
+            setLines((ls) => ls.map((x) => (x.key === key && String(x.qty) === q && String(x.item_id) === itemId ? { ...x, lots: r.suggestion!.picks, lots_auto: true, lot_no: '' } : x)));
+          })
+          .catch(() => undefined);
+      }
+    }, 400);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [lotWantKey]);
 
   const partyOptions = useMemo(
     () =>
@@ -662,7 +692,7 @@ export default function DocumentForm() {
                     {showLotCol && (
                       <td>
                         {takesLots(l) && l.item_id ? (
-                          <LotsCell itemId={l.item_id} qty={l.qty} lots={l.lots} editable={editable} batchNo={l.batch_no} allowRejected={type === 'VENDOR_DEBIT_NOTE' || type === 'MATERIAL_OUT' || type === 'STOCK_ADJUSTMENT'} onChange={(lots) => setLine(l.key, { lots, lot_no: '' })} />
+                          <LotsCell itemId={l.item_id} qty={l.qty} lots={l.lots} editable={editable} batchNo={l.batch_no} traceCode={l.trace_code} auto={l.lots_auto} allowRejected={type === 'VENDOR_DEBIT_NOTE' || type === 'MATERIAL_OUT' || type === 'STOCK_ADJUSTMENT'} onChange={(lots) => setLine(l.key, { lots, lot_no: '', lots_auto: false })} />
                         ) : isStockType ? (
                           <Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} />
                         ) : (
