@@ -40,6 +40,8 @@ export interface LineIn {
    * given by its position (1-based) in `lines`. It keeps its own GST but adds to that line's stock cost.
    */
   component_of?: number | null;
+  /** Sales side: how the unit rate is built up from cost heads (RM, process, jigs, logistics…). Rate = their sum. */
+  breakup?: { head: string; amount: number }[] | null;
 }
 
 export interface DocIn {
@@ -155,6 +157,8 @@ export interface LineRow {
   party_id: number | null;
   /** line_no of the finished-goods line this line adds cost to (purchase bills). */
   component_of: number | null;
+  /** JSON: [{ head, amount }] unit-rate build-up from cost heads. */
+  breakup: string | null;
 }
 
 interface ItemRow {
@@ -219,7 +223,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const computed = lines.map((l) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
-      const rate = Math.round((Number(l.rate) || 0) * 100) / 100;
+      const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
+      const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
+      const rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
       const t = info.priced
         ? computeLine({ qty: Number(l.qty), rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
         : { taxable: Math.round(Number(l.qty) * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(Number(l.qty) * rate) };
@@ -231,6 +237,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
         rate,
         component_of: input.doc_type === 'PURCHASE_BILL' && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
+        breakup: parts.length && info.side === 'sales' ? JSON.stringify(parts.map((b) => ({ head: String(b.head).trim(), amount: Math.round(Number(b.amount) * 100) / 100 }))) : null,
         ...t,
       };
     });
@@ -321,8 +328,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup)`);
     computed.forEach((l, i) =>
       insL.run({
         document_id: docId,
@@ -347,6 +354,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         against_line_id: l.against_line_id ?? null,
         party_id: l.party_id ?? null,
         component_of: l.component_of === i + 1 ? null : l.component_of,
+        breakup: l.breakup ?? null,
       }),
     );
     if (input.allocations) {
@@ -513,6 +521,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
       discount_pct: l.discount_pct,
       gst_rate: l.gst_rate || undefined,
       lot_no: l.lot_no,
+      breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
       skip_stock:
         (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') ||
         ((src.doc_type === 'DELIVERY_CHALLAN' || src.doc_type === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE')

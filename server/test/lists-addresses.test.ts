@@ -139,3 +139,24 @@ describe('refresh masters from the workbook', () => {
     expect(p.address).toMatch(/Banjara Hills/);
   });
 });
+
+describe('price build-up from cost heads', () => {
+  it('rate is the sum of the cost heads, and the build-up follows the line into the invoice', async () => {
+    const { convertDocument } = await import('../src/engine/documents.js');
+    const p = Number(db.prepare("INSERT INTO parties(code,customer_code,name,is_customer,state_code) VALUES ('C001','001','Sigma',1,'24')").run().lastInsertRowid);
+    const it = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('P1','Front Rim Spacer','Nos',18,'stock')").run().lastInsertRowid);
+    const q = saveDocument(db, {
+      doc_type: 'QUOTATION', doc_date: '2026-12-09', party_id: p,
+      lines: [{ item_id: it, qty: 100, rate: 1, breakup: [{ head: 'RM cost', amount: 4250 }, { head: 'Process charge', amount: 1800 }, { head: 'Jigs & fixture cost', amount: 350 }, { head: '', amount: 999 }] }],
+    });
+    const line = getDocument(db, q)!.lines[0] as unknown as { rate: number; taxable: number; breakup: string };
+    expect(line.rate).toBe(6400);
+    expect(line.taxable).toBe(640000);
+    expect(JSON.parse(line.breakup).map((b: { head: string }) => b.head)).toEqual(['RM cost', 'Process charge', 'Jigs & fixture cost']);
+    const app = await buildApp({ db });
+    const heads = json(await app.inject({ method: 'GET', url: '/api/lists/cost_head' })) as { value: string }[];
+    expect(heads.map((h) => h.value)).toContain('Logistics cost');
+    const so = convertDocument(db, q, 'SALES_ORDER', '2026-12-10');
+    expect((getDocument(db, so)!.lines[0] as unknown as { breakup: string }).breakup).toBe(line.breakup);
+  });
+});
