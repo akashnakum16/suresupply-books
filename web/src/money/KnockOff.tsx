@@ -40,7 +40,7 @@ export default function KnockOffPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="Knock-off"
         subtitle="Set every receipt, payment, credit note and debit note against the actual invoice or bill it pays, so no payment is lost and no vendor payment goes without its GST bill."
         actions={<Button onClick={() => void auto()}><Wand2 size={15} /> Knock off all, oldest first</Button>}

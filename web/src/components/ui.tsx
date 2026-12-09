@@ -1,5 +1,5 @@
 import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { FileDown, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { locate } from '../nav';
 
@@ -78,13 +78,51 @@ export function Card({ title, actions, children, className, tour }: { title?: Re
 }
 
 /** Page title with the mockup's breadcrumb (Home / Sales / Tax Invoices) above it. */
-export function PageHeader({ title, subtitle, actions, badge }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; badge?: ReactNode }) {
+/**
+ * Sends what the report screen shows (below its header) to the server as a printable page with the
+ * company letterhead and logo; it opens in a window with Print and Save PDF.
+ */
+async function reportPdf(header: HTMLElement) {
+  const root = header.parentElement;
+  if (!root) return;
+  const title = header.querySelector('h1')?.textContent?.trim() || 'Report';
+  const tab = root.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+  // Live input values aren't part of a clone: copy them over as text.
+  const live = Array.from(root.querySelectorAll('input, select, textarea')) as (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[];
+  live.forEach((el, i) => el.setAttribute('data-pdf-i', String(i)));
+  const wrap = document.createElement('div');
+  for (const child of Array.from(root.children)) if (child !== header) wrap.appendChild(child.cloneNode(true));
+  live.forEach((el) => el.removeAttribute('data-pdf-i'));
+  wrap.querySelectorAll('input, select, textarea').forEach((el) => {
+    const src = live[Number(el.getAttribute('data-pdf-i'))];
+    const type = (src as HTMLInputElement)?.type;
+    const text = !src ? '' : src instanceof HTMLSelectElement ? src.selectedOptions[0]?.text ?? '' : type === 'checkbox' || type === 'radio' ? ((src as HTMLInputElement).checked ? '✓' : '') : src.value;
+    const span = document.createElement('span');
+    span.textContent = ` ${text || (type === 'date' ? 'today' : '')} `;
+    el.replaceWith(span);
+  });
+  wrap.querySelectorAll('button, [role="tablist"], [data-noprint], svg.lucide, a[href^="#"]').forEach((el) => {
+    if (el.tagName === 'BUTTON' && el.closest('td') && el.textContent?.trim()) el.replaceWith(document.createTextNode(el.textContent.trim()));
+    else el.remove();
+  });
+  const wide = Math.max(0, ...Array.from(wrap.querySelectorAll('tr')).map((tr) => tr.children.length)) > 8;
+  const res = await fetch('/api/print/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: tab ? `${title}: ${tab}` : title, html: wrap.innerHTML, landscape: wide }),
+  });
+  const { id } = (await res.json()) as { id: string };
+  window.open(`/api/print/report/${id}`, '_blank');
+}
+
+export function PageHeader({ title, subtitle, actions, badge, pdf }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; badge?: ReactNode; /** Show a PDF button that prints the report below with the letterhead. */ pdf?: boolean }) {
+  const headRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const { module, page } = locate(pathname);
   const crumbs = module && module.key !== 'home' ? [module.label, ...(page && page.label !== module.label ? [page.label] : [])] : [];
   const isList = page && page.to === pathname;
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div ref={headRef} className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
         {crumbs.length > 0 && (
           <div className="mb-0.5 text-xs text-slate-500">
@@ -103,7 +141,12 @@ export function PageHeader({ title, subtitle, actions, badge }: { title: ReactNo
         </h1>
         {subtitle && <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {(actions || pdf) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {pdf && <Button onClick={() => headRef.current && void reportPdf(headRef.current)} title="Open this report as a page with your letterhead, to print or save as PDF"><FileDown size={15} /> PDF</Button>}
+        </div>
+      )}
     </div>
   );
 }

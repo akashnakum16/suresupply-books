@@ -31,7 +31,7 @@ import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerMasterRoutes } from './routes/masters.js';
-import { saveAddresses } from './engine/addresses.js';
+import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
 
@@ -156,7 +156,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
-    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : v])));
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : v])));
     return getSettings(db);
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
@@ -181,6 +181,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }, (id, body) => {
     // The address book (sent as `addresses`) owns address and ship_to.
     if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
+    if (Array.isArray(body.contacts)) saveContacts(db, id, body.contacts as never);
   });
   crud(app, db, 'items', ITEM_FIELDS);
   crud(app, db, 'accounts', ACCOUNT_FIELDS);

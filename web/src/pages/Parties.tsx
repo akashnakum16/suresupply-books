@@ -10,11 +10,19 @@ import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { AddressBook, type Address } from '../components/AddressBook';
+import { ContactsBook, type Contact } from '../components/ContactsBook';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
 /** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
+interface GstinInfo {
+  gstin: string; valid: boolean; state_code: string; state: string; pan: string; entity: string; online: boolean;
+  name?: string; legal_name?: string; status?: string; registered_on?: string; note?: string;
+  addresses?: { label: string; line1: string; line2: string; city: string; pincode: string; state_code: string }[];
+  existing: { id: number; name: string } | null;
+}
+
 export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const qc = useQueryClient();
   const meta = useMeta();
@@ -22,11 +30,48 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [kind, setKind] = useState(role === 'customer' ? 'c' : role === 'vendor' ? 'v' : '');
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addrDirty, setAddrDirty] = useState(false);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [gstNote, setGstNote] = useState('');
+  const [fetching, setFetching] = useState(false);
   const open = async (p: Partial<Party>) => {
     setErr('');
+    setGstNote('');
     setAddrDirty(false);
     setAddresses(p.id ? await api.get<Address[]>(`/api/parties/${p.id}/addresses`) : []);
+    setContacts(p.id ? await api.get<Contact[]>(`/api/parties/${p.id}/contacts`) : []);
     setEdit(p);
+  };
+  // Fill the form from the GSTIN: state and PAN always; name and addresses when a look-up key is set.
+  const fetchGstin = async () => {
+    const g = String(edit?.gstin ?? '').trim().toUpperCase();
+    if (!g) return setGstNote('Type the GSTIN first.');
+    setFetching(true);
+    setGstNote('');
+    try {
+      const r = await api.get<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}`);
+      setEdit((x) => ({ ...x, gstin: r.gstin, state_code: r.state_code, state: r.state, name: x?.name || r.name || '', pan: r.pan } as Partial<Party>));
+      if (r.addresses?.length) {
+        const have = new Set(addresses.map((a) => `${a.line1 ?? ''}|${a.pincode ?? ''}`.toLowerCase()));
+        const fresh = r.addresses.filter((a) => !have.has(`${a.line1}|${a.pincode}`.toLowerCase()));
+        const noBilling = !addresses.some((a) => a.is_default_billing);
+        const added: Address[] = fresh.map((a, i) => ({
+          label: a.label, kind: i === 0 ? 'both' : 'shipping', line1: a.line1, line2: a.line2, city: a.city, state_code: a.state_code, pincode: a.pincode,
+          gstin: null, contact_person: '', mobile: '', is_default_billing: noBilling && i === 0 ? 1 : 0, is_default_shipping: noBilling && i === 0 ? 1 : 0, active: 1,
+        }));
+        if (added.length) { setAddresses([...addresses, ...added]); setAddrDirty(true); }
+      }
+      const bits = [
+        r.online ? `${r.legal_name || r.name}${r.status ? ` · ${r.status}` : ''}${r.registered_on ? ` · registered ${r.registered_on}` : ''}` : '',
+        `${r.state} · PAN ${r.pan}${r.entity ? ` · ${r.entity}` : ''}`,
+        r.existing && r.existing.id !== edit?.id ? `Already in your masters as ${r.existing.name}.` : '',
+        r.note ?? '',
+      ];
+      setGstNote(bits.filter(Boolean).join('. '));
+    } catch (e) {
+      setGstNote((e as Error).message);
+    } finally {
+      setFetching(false);
+    }
   };
   const [edit, setEdit] = useState<Partial<Party> | null>(null);
   const [merging, setMerging] = useState<Party | null>(null);
@@ -69,7 +114,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const body: Partial<Party> & { addresses?: Address[] } = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)), addresses };
+      const body: Partial<Party> & { addresses?: Address[]; contacts?: Contact[] } = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)), addresses, contacts: contacts.filter((c) => c.name.trim() || c.mobile || c.email) };
       delete body.code;
       delete body.address;
       delete body.ship_to;
@@ -192,19 +237,29 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           <Field label="Vendor code" hint="Own series: V-001, V-002…">
             <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
           </Field>
-          <Field label="GSTIN" hint="State and PAN fill in from the GSTIN"><Input {...f('gstin')} className="uppercase" /></Field>
+          <Field label="GSTIN" hint="Type it and press Fetch details">
+            <div className="flex gap-1.5">
+              <Input {...f('gstin')} className="uppercase" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void fetchGstin(); } }} />
+              <Button size="sm" onClick={() => void fetchGstin()} disabled={fetching}>{fetching ? 'Fetching…' : 'Fetch details'}</Button>
+            </div>
+          </Field>
           <Field label="State">
             <Select value={edit?.state_code ?? ''} onChange={(e) => setEdit((x) => ({ ...x, state_code: e.target.value, state: meta.data?.states[e.target.value] ?? '' }))}>
               <option value=""></option>
               {Object.entries(meta.data?.states ?? {}).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
             </Select>
           </Field>
+          {gstNote && <p className="col-span-3 -mt-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{gstNote}</p>}
+          <p className="col-span-3 -mb-1 text-xs text-slate-500">
+            These are <b>{edit?.name || 'this party'}'s own</b> addresses. Billing = the address on their GST registration, printed as Bill to / Billed by.
+            Shipping = {edit?.is_vendor && !edit?.is_customer ? 'where their goods are dispatched from' : 'where we deliver to them'}. Your own address (for delivery to you on purchase orders) comes from Settings › Company.
+          </p>
           <div className="col-span-3">
             <AddressBook list={addresses} onChange={(l) => { setAddresses(l); setAddrDirty(true); }} partyGstin={edit?.gstin ?? ''} partyState={edit?.state_code ?? ''} />
           </div>
-          <Field label="Contact person"><Input {...f('contact_person')} /></Field>
-          <Field label="Mobile"><Input {...f('mobile')} /></Field>
-          <Field label="Email"><Input {...f('email')} /></Field>
+          <div className="col-span-3">
+            <ContactsBook list={contacts} onChange={(l) => { setContacts(l); setAddrDirty(true); }} />
+          </div>
           <Field label="Payment terms"><Input {...f('payment_terms')} placeholder="e.g. 30 days" /></Field>
           <Field label="Opening balance ₹ (+ they owe us, − we owe them)">
             <Input type="number" value={(edit?.opening_balance ?? 0) / 100} onChange={(e) => setEdit((x) => ({ ...x, opening_balance: Math.round(Number(e.target.value) * 100) }))} />

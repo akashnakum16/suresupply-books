@@ -42,7 +42,7 @@ export default function Registers() {
   const sum = (k: 'taxable' | 'gst' | 'total') => data.reduce((a, r) => a + r[k], 0);
   return (
     <div>
-      <PageHeader
+      <PageHeader pdf
         title="Purchase Registers"
         subtitle="Goods you sell are kept apart from everyday purchases (printer, QC tools, consumables). Only stock purchases affect stock and cost of goods sold."
         actions={

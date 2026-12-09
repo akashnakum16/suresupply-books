@@ -42,7 +42,7 @@ export default function Stock() {
   const setTab = (k: Tab) => setSp(k === 'summary' ? {} : { tab: k }, { replace: true });
   return (
     <div>
-      <PageHeader title="Stock & Lots" subtitle="Live stock from every inward, dispatch, return and adjustment." />
+      <PageHeader pdf title="Stock & Lots" subtitle="Live stock from every inward, dispatch, return and adjustment." />
       <Tabs tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === 'summary' && <SummaryTab />}
       {tab === 'lots' && <LotsTab />}

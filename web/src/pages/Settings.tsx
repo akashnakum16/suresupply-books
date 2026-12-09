@@ -31,6 +31,10 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
     title: 'Printing & archive',
     fields: [['print_copies', 'Tax invoice copies', 'copies'], ['print_signature', 'Print stamp and signature on posted documents', 'yn'], ['print_mode', 'Print mode', 'print'], ['letterhead_top_cm', 'Letterhead top margin (cm)'], ['letterhead_bottom_cm', 'Letterhead bottom margin (cm)'], ['archive_root', 'Archive folder for PDFs (e.g. Z:\\SureSupply\\Archive; blank = Documents\\SureSupplyBooks\\Archive)'], ['auto_archive_pdf', 'Save PDF automatically when posting', 'yn']],
   },
+  {
+    title: 'GSTIN look-up',
+    fields: [['gst_lookup_key', 'GST look-up key (Appyflow key_secret). Optional: without it, "Fetch details" fills only state and PAN. With it, the registered name and address come from the GST portal (paid per look-up).']],
+  },
 ];
 
 export default function SettingsPage() {

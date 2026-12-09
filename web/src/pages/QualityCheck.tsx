@@ -39,7 +39,7 @@ export default function QualityCheckPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="Quality check"
         subtitle="Goods bought in wait under inspection until QC accepts them into the store. Rejected goods are returned, scrapped or reworked. Every stage is still your stock and counts in closing stock."
       />

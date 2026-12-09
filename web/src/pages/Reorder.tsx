@@ -56,7 +56,7 @@ export default function ReorderPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="Reorder suggestions"
         subtitle="Items that will run short, based on what you sold or sent out recently. Stock at vendors and open POs are counted as available."
         actions={<Button variant="primary" disabled={!chosen.length} onClick={makePOs}><ShoppingCart size={15} /> Draft POs ({chosen.length})</Button>}

@@ -43,7 +43,7 @@ export default function EmployeesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="Employee money"
         subtitle="Advances, expense vouchers and reimbursements, with a running account for each employee. Non-GST and GST spends both end up in the right expense head or purchase bill."
         actions={<Button variant="primary" onClick={() => setEdit({ name: '', active: 1 })}><Plus size={15} /> Add employee</Button>}

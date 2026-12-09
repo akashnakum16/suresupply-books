@@ -6,7 +6,7 @@ import { ensureCostingSchema } from './costing-schema.js';
 import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
-import { migrateAddresses } from '../engine/addresses.js';
+import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 
 export type DB = Database.Database;
 
@@ -59,6 +59,23 @@ export function migrate(db: DB) {
     migrateV5(db);
     db.pragma('user_version = 5');
   }
+  // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
+  // user_version 5 on an earlier build of this release still get everything added after.
+  ensureV5Schema(db);
+}
+
+function ensureV5Schema(db: DB) {
+  ensureSystemAccounts(db);
+  const ns = (db.prepare('PRAGMA table_info(number_series)').all() as { name: string }[]).map((c) => c.name);
+  if (!ns.includes('seq_fy')) db.exec('ALTER TABLE number_series ADD COLUMN seq_fy TEXT');
+  const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
+  if (!pc.includes('is_employee')) db.exec('ALTER TABLE parties ADD COLUMN is_employee INTEGER NOT NULL DEFAULT 0');
+  if (!pc.includes('bank_details')) db.exec('ALTER TABLE parties ADD COLUMN bank_details TEXT');
+  const dl = (db.prepare('PRAGMA table_info(document_lines)').all() as { name: string }[]).map((c) => c.name);
+  if (!dl.includes('breakup')) db.exec('ALTER TABLE document_lines ADD COLUMN breakup TEXT');
+  ensureFilesTable(db);
+  ensureQc(db);
+  ensureContacts(db);
 }
 
 /** v5: editable dropdown lists, party address book, Director Loan ledger. */
@@ -69,17 +86,8 @@ function migrateV5(db: DB) {
   ensureSystemAccounts(db);
   ensureLists(db);
   migrateAddresses(db);
-  // Year series restart each April: remember which year next_seq belongs to.
-  const ns = (db.prepare('PRAGMA table_info(number_series)').all() as { name: string }[]).map((c) => c.name);
-  if (!ns.includes('seq_fy')) db.exec('ALTER TABLE number_series ADD COLUMN seq_fy TEXT');
-  // Employees are parties too, with their own running account (advances given, claims owed).
-  const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
-  if (!pc.includes('is_employee')) db.exec('ALTER TABLE parties ADD COLUMN is_employee INTEGER NOT NULL DEFAULT 0');
-  if (!pc.includes('bank_details')) db.exec('ALTER TABLE parties ADD COLUMN bank_details TEXT');
-  ensureFilesTable(db);
-  ensureQc(db);
-  const dl = (db.prepare('PRAGMA table_info(document_lines)').all() as { name: string }[]).map((c) => c.name);
-  if (!dl.includes('breakup')) db.exec('ALTER TABLE document_lines ADD COLUMN breakup TEXT');
+  // Year series need number_series.seq_fy before the pattern update below.
+  ensureV5Schema(db);
   // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
   // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
   db.prepare(

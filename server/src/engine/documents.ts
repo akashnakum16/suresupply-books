@@ -1117,6 +1117,10 @@ export function amendDocument(db: DB, id: number) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
     }
     assertNoActiveChildren(db, id, true);
+    // Quality-check results move stock on this document's lines; amending would drop those moves.
+    if (db.prepare('SELECT 1 FROM qc_checks WHERE document_id = ? LIMIT 1').get(id)) {
+      throw new UserError('This inward already has quality-check results, so it can\'t be amended. Cancel it and enter it again, or correct the quantities with a stock adjustment.');
+    }
     const snapshot = getDocument(db, id);
     db.prepare('DELETE FROM gl_entries WHERE document_id = ?').run(id);
     db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);

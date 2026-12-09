@@ -29,6 +29,7 @@ export const VOUCHER_FOLDERS: Record<string, string> = {
 
 function page(db: DB, title: string, body: string, meta: { docNo: string; party: string; date: string; folder: string; id?: number }, landscape = false) {
   const s = getSettings(db);
+  const logo = s.logo_data && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(s.logo_data) ? s.logo_data : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(meta.docNo)}</title>
 <style>
   @page { size: A4 ${landscape ? 'landscape' : ''}; margin: 1cm; }
@@ -62,8 +63,8 @@ function page(db: DB, title: string, body: string, meta: { docNo: string; party:
   }
 </script>
 <div class="page">
-  <div class="head"><div><div class="co">${esc(s.company_name)}</div><div class="muted">${esc(s.address1)} ${esc(s.address2)}</div>
-    <div class="muted">GSTIN ${esc(s.gstin)}</div></div><div class="r"><h1>${esc(title)}</h1></div></div>
+  <div class="head"><div style="display:flex;gap:12px;align-items:center">${logo ? `<img src="${logo}" alt="" style="max-height:52px;max-width:160px;object-fit:contain">` : ''}<div><div class="co">${esc(s.company_name)}</div><div class="muted">${esc(s.address1)} ${esc(s.address2)}</div>
+    <div class="muted">GSTIN ${esc(s.gstin)}</div></div></div><div class="r"><h1>${esc(title)}</h1></div></div>
   ${body}
 </div></body></html>`;
 }
@@ -194,3 +195,44 @@ export function renderStockLedger(db: DB, itemId: number, from?: string, to?: st
   return page(db, 'STOCK LEDGER', body, { docNo: `Stock ledger ${it.code} ${today}`, party: 'Internal', date: today, folder: 'Stock Ledgers' }, true);
 }
 
+
+/**
+ * Any on-screen report as a printable page with the company letterhead. The screen sends the
+ * report's own markup (tables, totals), already stripped of buttons and inputs.
+ */
+const reports = new Map<string, { title: string; subtitle: string; html: string; landscape: boolean }>();
+export function storeReport(r: { title: string; subtitle?: string; html: string; landscape?: boolean }) {
+  const id = Math.random().toString(36).slice(2, 10);
+  // Only markup: no scripts, handlers, frames or remote resources.
+  const html = String(r.html ?? '')
+    .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?(script|style|iframe|object|embed|link|meta|base|form)\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*("|')\s*(javascript|https?):[^"']*\2/gi, '');
+  reports.set(id, { title: String(r.title ?? 'Report').slice(0, 200), subtitle: String(r.subtitle ?? '').slice(0, 300), html, landscape: !!r.landscape });
+  while (reports.size > 30) reports.delete(reports.keys().next().value!);
+  return id;
+}
+
+export function renderStoredReport(db: DB, id: string): string {
+  const r = reports.get(id);
+  if (!r) throw new UserError('This report view has expired. Press PDF on the report again.');
+  const today = new Date().toISOString().slice(0, 10);
+  const css = `<style>
+    .rep h2, .rep h3 { font-size: 12px; margin: 12px 0 4px; }
+    .rep .sub { color: #555; margin-bottom: 6px; }
+    .rep table { page-break-inside: auto; } .rep tr { page-break-inside: avoid; }
+    .rep td, .rep th { font-size: 9.5px; }
+    .rep .num, .rep [class*="text-right"] { text-align: right; white-space: nowrap; }
+    .rep [class*="font-semibold"], .rep [class*="font-bold"] { font-weight: 700; }
+    .rep [class*="text-red"] { color: #b91c1c; }
+    .rep [class*="grid"] { display: block; }
+  </style>`;
+  return page(
+    db,
+    r.title,
+    `${css}<div class="rep">${r.subtitle ? `<div class="sub">${esc(r.subtitle)}</div>` : ''}${r.html}<div class="muted" style="margin-top:12px">Printed ${fd(today)}</div></div>`,
+    { docNo: `${r.title} ${today}`.replace(/[\\/:*?"<>|]/g, '-'), party: 'Reports', date: today, folder: 'Reports' },
+    r.landscape,
+  );
+}
