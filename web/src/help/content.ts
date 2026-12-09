@@ -798,6 +798,24 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'employee-money',
+    title: 'Employee money: advances, vouchers and reimbursements',
+    category: 'Money and banking',
+    summary: 'Give advances, enter expense vouchers line by line, knock off vendor bills an employee paid, and keep each employee\'s account.',
+    routes: ['/employees'],
+    body: [
+      { p: 'Open [Employee Money](/employees) under Money and add the people who spend or receive company money. Each employee has a running account: **holds company money** means an advance is not yet accounted for, and **company owes** means vouchers are not yet reimbursed.' },
+      { list: [
+        '**Non-GST spend, advance first:** *Give an advance* (bank to employee), then the employee hands in a voucher: *Expense voucher*, one line per expense head. Money not spent comes back with *Advance returned*.',
+        '**Non-GST spend, employee paid first:** *Expense voucher*, then *Reimburse* when you pay them.',
+        '**GST bill in the company\'s GSTIN:** small bills (fuel, courier) can go on the expense voucher with the GST rate; tick that the bills are in the company GSTIN to claim input credit.',
+        '**GST purchase bill paid by the employee:** enter the vendor\'s bill in Purchases as usual, so the GST inward is in GSTR-2B matching. Then use *Employee paid a vendor bill*: the bill is knocked off and the amount moves to the employee\'s account, to be reimbursed or set against their advance.',
+        '**From the bank statement:** in Banking › To do, choose *Paid to employee* or *Employee returned unused advance* and pick the employee.',
+      ] },
+      { tip: 'Attach the voucher or bill scan to the document (open it from the account list) so every rupee has its paper.' },
+    ],
+  },
+  {
     id: 'knock-off',
     title: 'Knock-off: set payments against invoices and bills',
     category: 'Money and banking',

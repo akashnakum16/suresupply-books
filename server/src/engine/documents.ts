@@ -920,7 +920,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       for (const l of doc.lines) {
         const pid = l.party_id ?? (l.account_id ? null : doc.party_id);
         const account = l.account_id ?? partyAccount(db, pid, inflow ? 'DEBTORS' : 'CREDITORS');
-        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS');
+        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           inflow
@@ -933,7 +933,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     case 'EXPENSE': {
       const itc = doc.itc_eligible === 1 && (doc.gst_mode === 'gst' || doc.gst_mode === 'rcm');
       // Paid now: straight from bank / cash. Unpaid: owed to the payee.
-      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, debit: 0, credit: doc.total, narration: nar });
+      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, party_id: doc.bank_account_id === acc('EMPLOYEES') ? pid : null, debit: 0, credit: doc.total, narration: nar });
       else out.push({ account_id: acc('CREDITORS'), party_id: pid, debit: 0, credit: doc.total, narration: nar });
       for (const l of doc.lines) {
         const extra = !itc && doc.gst_mode === 'gst' ? l.cgst + l.sgst + l.igst : 0;
@@ -965,7 +965,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     }
     case 'JOURNAL': {
       for (const l of doc.lines) {
-        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS');
+        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           (l.direction ?? 1) >= 0
@@ -1044,6 +1044,7 @@ function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>)
     const cred = systemAccount(db, 'CREDITORS');
     for (const l of doc.lines) {
       if ((l.account_id === deb || l.account_id === cred) && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the party for Debtors / Creditors`);
+      if (l.account_id === systemAccount(db, 'EMPLOYEES') && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the employee`);
     }
   }
 }

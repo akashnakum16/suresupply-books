@@ -1,3 +1,4 @@
+import { Attachments, flushPendingFiles } from '../components/Attachments';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -254,6 +255,7 @@ export default function DocumentForm() {
       const body = payload();
       if (!body) return;
       const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      await flushPendingFiles(res.id);
       // The draft is safely stored from here on, even if posting fails below.
       clearRecovery(formKey);
       clearRecovery(`${type}:${res.id}`);
@@ -632,6 +634,7 @@ export default function DocumentForm() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
+          <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} /></div>
           <div className="grid grid-cols-2 gap-3">
             {billingAddresses.length > 1 && (
               <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">

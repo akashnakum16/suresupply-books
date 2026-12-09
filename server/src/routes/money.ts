@@ -22,6 +22,7 @@ import {
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
+import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, type EmployeeEntry } from '../engine/employees.js';
 import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
@@ -87,6 +88,11 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   // ---- director's money ----
   app.get('/api/director', async () => directorSummary(db));
   app.post('/api/director/entry', async (req) => postDirectorEntry(db, req.body as DirectorEntry));
+  app.get('/api/employees', async () => listEmployees(db));
+  app.post('/api/employees', async (req) => ({ id: saveEmployee(db, req.body as Parameters<typeof saveEmployee>[1]) }));
+  app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));
+  app.get('/api/employees/:id/ledger', async (req) => employeeLedger(db, Number((req.params as { id: string }).id)));
+  app.post('/api/employees/entry', async (req) => postEmployeeEntry(db, req.body as EmployeeEntry));
 
   // ---- bank and cash accounts ----
   app.get('/api/bank/accounts', async () => bankAccounts(db));

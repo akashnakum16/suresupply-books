@@ -42,6 +42,38 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   // ---- address book ----
   app.get('/api/party-addresses', async () => allAddresses(db));
   app.get('/api/parties/:id/addresses', async (req) => listAddresses(db, Number((req.params as { id: string }).id)));
+  // Bill / voucher scans attached to a document.
+  app.get('/api/documents/:id/files', async (req) =>
+    db.prepare('SELECT id, name, mime, size, created_at FROM document_files WHERE document_id = ? ORDER BY id').all(Number((req.params as { id: string }).id)),
+  );
+  app.post('/api/documents/:id/files', async (req) => {
+    const docId = Number((req.params as { id: string }).id);
+    if (!db.prepare('SELECT 1 FROM documents WHERE id = ?').get(docId)) throw new UserError('Save the document first');
+    const ins = db.prepare('INSERT INTO document_files(document_id,name,mime,size,data) VALUES (?,?,?,?,?)');
+    const added: number[] = [];
+    for await (const part of req.parts()) {
+      if (part.type !== 'file') continue;
+      const buf = await part.toBuffer();
+      if (buf.length > 20 * 1024 * 1024) throw new UserError(`${part.filename} is over 20 MB. Scan it at a lower resolution.`);
+      added.push(Number(ins.run(docId, part.filename, part.mimetype, buf.length, buf).lastInsertRowid));
+    }
+    audit(db, 'attach', 'document', docId, { files: added.length });
+    return { added };
+  });
+  app.get('/api/attachments/:id', async (req, reply) => {
+    const f = db.prepare('SELECT name, mime, data FROM document_files WHERE id = ?').get(Number((req.params as { id: string }).id)) as { name: string; mime: string | null; data: Buffer } | undefined;
+    if (!f) throw new UserError('File not found');
+    reply.header('Content-Type', f.mime || 'application/octet-stream');
+    reply.header('Content-Disposition', `inline; filename="${encodeURIComponent(f.name)}"`);
+    return reply.send(f.data);
+  });
+  app.delete('/api/attachments/:id', async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const f = db.prepare('SELECT document_id, name FROM document_files WHERE id = ?').get(id) as { document_id: number; name: string } | undefined;
+    db.prepare('DELETE FROM document_files WHERE id = ?').run(id);
+    if (f) audit(db, 'detach', 'document', f.document_id, { name: f.name });
+    return { ok: true };
+  });
   app.post('/api/parties/:id/merge', async (req) => mergeParties(db, Number((req.body as { into: number }).into), Number((req.params as { id: string }).id)));
 
   // ---- item kinds ----

@@ -12,6 +12,7 @@ import FilesPage from './money/Files';
 import Parties from './pages/Parties';
 import DirectorPage from './money/Director';
 import KnockOffPage from './money/KnockOff';
+import EmployeesPage from './money/Employees';
 import ListsPage from './pages/Lists';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
@@ -43,6 +44,7 @@ const PAGES: [string, ReactNode][] = [
   ['/vendors', <Parties key="v" role="vendor" />],
   ['/director', <DirectorPage />],
   ['/knock-off', <KnockOffPage />],
+  ['/employees', <EmployeesPage />],
   ['/lists', <ListsPage />],
   ['/items', <Items />],
   ['/accounts', <Accounts />],

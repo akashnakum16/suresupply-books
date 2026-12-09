@@ -50,7 +50,7 @@ const TABS = [
   ['check', 'Bank check'],
 ] as const;
 
-const ACTION_LABEL: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Contra', IGNORE: 'Ignore', DIRECTOR_IN: 'Director money in', DIRECTOR_OUT: 'Paid to director' };
+const ACTION_LABEL: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Contra', IGNORE: 'Ignore', DIRECTOR_IN: 'Director money in', DIRECTOR_OUT: 'Paid to director', EMPLOYEE_IN: 'Returned by employee', EMPLOYEE_OUT: 'Paid to employee' };
 
 export default function Banking() {
   const [sp, setSp] = useSearchParams();
@@ -285,6 +285,9 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
   const accounts = useAccounts();
   const tagId = (tag: string) => accounts.data?.find((a) => a.system_tag === tag)?.id ?? null;
   const directorLoan = tagId('DIRECTOR_LOAN');
+  const employeesAcc = tagId('EMPLOYEES');
+  const employees = useQuery({ queryKey: ['employees'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/employees') });
+  const employeeOptions = useMemo(() => (employees.data ?? []).filter((e) => e.active).map((e) => ({ value: e.id, label: e.name })), [employees.data]);
   const capital = tagId('CAPITAL');
   const initialAction = s && s.action !== 'IGNORE' ? (s.account_id && s.account_id === directorLoan ? (inflow ? 'DIRECTOR_IN' : 'DIRECTOR_OUT') : s.action) : inflow ? 'RECEIPT' : 'PAYMENT';
   const [action, setAction] = useState<string>(initialAction);
@@ -308,6 +311,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
   const quickParty = useQuickParty(inflow ? 'customer' : 'vendor');
   const amount = t.deposit || t.withdrawal;
   const director = action === 'DIRECTOR_IN' || action === 'DIRECTOR_OUT';
+  const employee = action === 'EMPLOYEE_IN' || action === 'EMPLOYEE_OUT';
   const contraTo = bankOptions.find((b) => b.value === accountId);
   const looksPersonal = action === 'CONTRA' && !!contraTo && /director|owner|personal|proprietor|partner/i.test(contraTo.label);
 
@@ -315,8 +319,8 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
     setBusy(true);
     setErr('');
     try {
-      const realAction = action === 'DIRECTOR_IN' ? 'RECEIPT' : action === 'DIRECTOR_OUT' ? 'PAYMENT' : action;
-      const realAccount = action === 'DIRECTOR_IN' ? (treat === 'capital' ? capital : directorLoan) : action === 'DIRECTOR_OUT' ? directorLoan : accountId;
+      const realAction = action === 'DIRECTOR_IN' || action === 'EMPLOYEE_IN' ? 'RECEIPT' : action === 'DIRECTOR_OUT' || action === 'EMPLOYEE_OUT' ? 'PAYMENT' : action;
+      const realAccount = action === 'DIRECTOR_IN' ? (treat === 'capital' ? capital : directorLoan) : action === 'DIRECTOR_OUT' ? directorLoan : employee ? employeesAcc : accountId;
       const r = await api.post<{ document_id: number; warnings?: string[] }>(`/api/bank/txns/${t.id}/${repost ? 'repost' : 'post'}`, {
         action: realAction,
         party_id: action === 'CONTRA' || director ? null : partyId,
@@ -324,7 +328,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
         gst_rate: action === 'EXPENSE' ? gst : 0,
         itc: action === 'EXPENSE' ? itc : false,
         description: desc || null,
-        tds_amount: director ? 0 : toPaise(tds),
+        tds_amount: director || employee ? 0 : toPaise(tds),
         allocations: s?.allocations && s.party_id === partyId ? s.allocations.map((a) => ({ to_doc_id: a.to_doc_id, amount: a.amount })) : null,
         rule_pattern: remember && pattern.trim() ? pattern.trim() : null,
       });
@@ -344,14 +348,19 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
         {err && <Alert>{err}</Alert>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="What is it?">
-            <Select value={action} onChange={(e) => { setAction(e.target.value); setAccountId(null); }}>
+            <Select value={action} onChange={(e) => { setAction(e.target.value); setAccountId(null); if (e.target.value.startsWith('EMPLOYEE')) setPartyId(null); }}>
               {inflow ? <option value="RECEIPT">Receipt (customer, refund, interest, other income)</option> : <option value="PAYMENT">Payment (vendor bill, advance, tax, loan)</option>}
               {!inflow && <option value="EXPENSE">Expense (rent, fuel, bank charges…)</option>}
               {inflow ? <option value="DIRECTOR_IN">Director / owner put money in (loan or capital)</option> : <option value="DIRECTOR_OUT">Paid to director (repaying the director's loan)</option>}
+              {inflow ? <option value="EMPLOYEE_IN">Employee returned unused advance</option> : <option value="EMPLOYEE_OUT">Paid to employee (advance or reimbursement)</option>}
               <option value="CONTRA">Transfer between the company's own bank / cash accounts</option>
             </Select>
           </Field>
-          {director ? (
+          {employee ? (
+            <Field label="Employee" hint="Their account is in Money › Employee Money, where expense vouchers are entered line by line.">
+              <Combo options={employeeOptions} value={partyId} onChange={setPartyId} placeholder="Pick employee" manage={{ to: '/employees', label: 'Add or edit employees' }} />
+            </Field>
+          ) : director ? (
             <Field label={inflow ? 'Book it as' : 'Reduces'} hint={inflow ? 'Most directors lend the money: it is a loan until shares are allotted for it. See Money › Director\'s money for the guide.' : 'The company owes the director less after this payment.'}>
               {inflow ? (
                 <Select value={treat} onChange={(e) => setTreat(e.target.value as 'loan' | 'capital')}>
@@ -371,7 +380,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
               <Combo options={partyOptions} value={partyId} onChange={setPartyId} placeholder="Type name" onCreate={quickParty} createLabel="Add party" manage={{ to: inflow ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}
-          {action !== 'CONTRA' && !director && (
+          {action !== 'CONTRA' && !director && !employee && (
             <Field label={action === 'EXPENSE' ? 'Expense head' : 'Ledger (only if no party)'}>
               <Combo
                 options={action === 'EXPENSE' ? expenseHeads : ledgers}
@@ -653,7 +662,7 @@ function Rules() {
             <Select value={n.direction} onChange={(e) => setN({ ...n, direction: e.target.value })}><option value="any">Any</option><option value="in">Money in</option><option value="out">Money out</option></Select>
           </Field>
           <Field label="Post as">
-            <Select value={n.action} onChange={(e) => setN({ ...n, action: e.target.value })}>{Object.entries(ACTION_LABEL).filter(([k]) => !k.startsWith('DIRECTOR')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+            <Select value={n.action} onChange={(e) => setN({ ...n, action: e.target.value })}>{Object.entries(ACTION_LABEL).filter(([k]) => !k.startsWith('DIRECTOR') && !k.startsWith('EMPLOYEE')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           </Field>
           <Field label="Party"><Combo options={parties} value={n.party_id} onChange={(v) => setN({ ...n, party_id: v })} /></Field>
           <Field label="Ledger"><Combo options={ledgers} value={n.account_id} onChange={(v) => setN({ ...n, account_id: v })} /></Field>
