@@ -8,6 +8,8 @@ let db: DB;
 let vendor: number, customer: number, item: number;
 beforeEach(() => {
   db = openDb(':memory:');
+  // This test sells without picking lots: take the oldest lots automatically.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
   db.prepare("UPDATE settings SET value = 'Y' WHERE key = 'qc_on_inward'").run();
   vendor = Number(db.prepare("INSERT INTO parties(code,vendor_code,name,is_vendor,state_code) VALUES ('V19','019','Varahi',1,'24')").run().lastInsertRowid);
   customer = Number(db.prepare("INSERT INTO parties(code,customer_code,name,is_customer,state_code) VALUES ('C1','001','OBEN',1,'24')").run().lastInsertRowid);

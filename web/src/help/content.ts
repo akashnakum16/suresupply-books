@@ -615,11 +615,30 @@ export const ARTICLES: Article[] = [
       { p: 'Open [Stock & Lots](/stock). The tabs answer different questions:' },
       { list: [
         '**Stock summary:** quantity in hand, average cost and value for each item. Click an item to see its ledger.',
-        '**Lots & tracing:** which vendor GRN each lot came from and where it went.',
+        '**Lots & tracing:** every lot with its vendor, series / heat number, QC status and where its stock is now. Click a lot to trace it.',
         '**Pending at vendors:** returnable material still out.',
         '**Challans not invoiced / Inward not billed:** goods moved but not yet billed.',
         '**Open customer POs / Open purchase orders:** what is still to dispatch or receive.',
       ] },
+    ],
+  },
+  {
+    id: 'batch-trace',
+    title: 'Trace a customer bill back to vendor lots (and a lot forward to customers)',
+    category: 'Goods and stock',
+    summary: 'Which vendor lots, series and QC results are inside each customer batch, and where a vendor lot went.',
+    routes: ['/trace'],
+    body: [
+      { p: 'Every GRN line makes a **lot** (for example V01-BR01-L03). Type the vendor\'s own batch / series / heat number on the GRN line too, so you can search by it later. With inspection switched on in [Quality Check](/qc), the lot\'s QC results show on the trace as well.' },
+      { p: 'On a delivery challan, outward challan, job-work challan, stock debit note or a tax invoice made directly, click **Pick lots** on each line. **Oldest first** fills it in; you can change the split, and one line can take from several vendors\' lots. The challan or invoice can\'t be posted until the lots add up to the line quantity.' },
+      { p: 'When posted, each line gets a **customer batch number** (challan number / line), printed on the challan and carried onto the invoice.' },
+      { steps: [
+        'Open [Batch Trace](/trace).',
+        'Type an invoice or challan number or a customer batch to go **backward**: each line shows the vendor lots inside it, the vendor, series / heat number, GRN, vendor bill and QC result.',
+        'Type our lot number or a vendor series to go **forward**: every customer, challan and invoice that lot reached, what came back, and what is left in store, QC or rejected.',
+        'Print / PDF gives a traceability report to send a customer.',
+      ] },
+      { tip: 'Bills made before lot tracing started show as untraced. To stop picking lots for an item (for example packing material), untick **Pick lots on dispatch** on the item. Rejected goods going back to the vendor on a debit note: choose **From rejected stock (QC)** in the Lots box. Settings key lot_pick_required = N takes the oldest lots automatically instead of asking.' },
     ],
   },
   {

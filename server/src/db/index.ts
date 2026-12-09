@@ -7,6 +7,7 @@ import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { migrateAddresses } from '../engine/addresses.js';
+import { migrateLots } from '../engine/lots.js';
 
 export type DB = Database.Database;
 
@@ -58,6 +59,10 @@ export function migrate(db: DB) {
   if (version < 5) {
     migrateV5(db);
     db.pragma('user_version = 5');
+  }
+  if (version < 6) {
+    migrateLots(db);
+    db.pragma('user_version = 6');
   }
 }
 
@@ -290,6 +295,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   letterhead_top_cm: '3.5',
   letterhead_bottom_cm: '2.6',
   backup_copy_dir: '',
+  // Batch traceability: a challan or invoice can't be posted until its lots are picked (N = oldest first, automatically).
+  lot_pick_required: 'Y',
 };
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.

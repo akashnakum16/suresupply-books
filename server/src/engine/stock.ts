@@ -95,8 +95,9 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
   const rows = db
     .prepare(
       `SELECT i.id AS item_id, i.code, i.name, i.category, i.uom, i.reorder_level,
-              COALESCE(SUM(CASE WHEN s.location_id = @main AND s.qty > 0 THEN s.qty END),0) AS in_qty,
-              COALESCE(-SUM(CASE WHEN s.location_id = @main AND s.qty < 0 THEN s.qty END),0) AS out_qty,
+              -- Rows with no document only move stock between lots (see reconcileUntraced): not real ins and outs.
+              COALESCE(SUM(CASE WHEN s.location_id = @main AND s.qty > 0 AND s.document_id IS NOT NULL THEN s.qty END),0) AS in_qty,
+              COALESCE(-SUM(CASE WHEN s.location_id = @main AND s.qty < 0 AND s.document_id IS NOT NULL THEN s.qty END),0) AS out_qty,
               COALESCE(SUM(CASE WHEN s.location_id = @main THEN s.qty END),0) AS in_hand,
               COALESCE(SUM(CASE WHEN s.location_id = @vendor THEN s.qty END),0) AS at_vendor,
               COALESCE(SUM(CASE WHEN s.location_id = @away THEN s.qty END),0) AS with_others,
@@ -166,7 +167,8 @@ export function stockLedger(db: DB, itemId: number, from?: string, to?: string) 
     [k: string]: unknown;
   }[];
   let main = 0,
-    vendor = 0;
+    vendor = 0,
+    hold = 0;
   if (from) {
     const o = db
       .prepare(
@@ -174,35 +176,16 @@ export function stockLedger(db: DB, itemId: number, from?: string, to?: string) 
           WHERE s.item_id = ? AND s.entry_date < ? GROUP BY loc.code`,
       )
       .all(itemId, from) as { code: string; q: number }[];
-    for (const r of o) r.code === 'MAIN' ? (main = r.q) : (vendor += r.q);
+    for (const r of o) r.code === 'MAIN' ? (main = r.q) : r.code === 'QC' || r.code === 'REJ' ? (hold += r.q) : (vendor += r.q);
   }
-  const opening = { main, vendor };
+  const opening = { main, vendor, hold };
   const out = rows.map((r) => {
     if (r.location === 'MAIN') main += r.qty;
+    else if (r.location === 'QC' || r.location === 'REJ') hold += r.qty;
     else vendor += r.qty;
-    return { ...r, balance_main: Math.round(main * 1000) / 1000, balance_vendor: Math.round(vendor * 1000) / 1000 };
+    return { ...r, balance_main: Math.round(main * 1000) / 1000, balance_vendor: Math.round(vendor * 1000) / 1000, balance_hold: Math.round(hold * 1000) / 1000 };
   });
   return { opening, rows: out };
-}
-
-/** Lot-wise balance and where each lot went. */
-export function lots(db: DB, itemId?: number) {
-  return db
-    .prepare(
-      `SELECT s.lot_no, i.code AS item_code, i.name AS item_name,
-              MIN(CASE WHEN s.qty > 0 THEN s.entry_date END) AS first_in,
-              (SELECT p.name FROM stock_entries s2 JOIN parties p ON p.id = s2.party_id JOIN documents d2 ON d2.id = s2.document_id
-                WHERE s2.lot_no = s.lot_no AND d2.doc_type IN ('GRN','PURCHASE_BILL') LIMIT 1) AS source_vendor,
-              SUM(CASE WHEN s.qty > 0 AND d.doc_type IN ('GRN','PURCHASE_BILL','STOCK_ADJUSTMENT') THEN s.qty ELSE 0 END) AS received,
-              -SUM(CASE WHEN s.qty < 0 AND loc.code = 'MAIN' AND d.doc_type IN ('DELIVERY_CHALLAN','SALES_INVOICE','OUTWARD_CHALLAN') THEN s.qty ELSE 0 END) AS dispatched,
-              SUM(CASE WHEN d.doc_type = 'CUSTOMER_RETURN' THEN s.qty ELSE 0 END) AS returned,
-              SUM(CASE WHEN loc.code = 'MAIN' THEN s.qty ELSE 0 END) AS in_hand
-         FROM stock_entries s JOIN items i ON i.id = s.item_id JOIN documents d ON d.id = s.document_id
-         JOIN locations loc ON loc.id = s.location_id
-        WHERE s.lot_no IS NOT NULL AND s.lot_no != '' ${itemId ? 'AND s.item_id = @itemId' : ''}
-        GROUP BY s.lot_no, i.id ORDER BY first_in DESC`,
-    )
-    .all(itemId ? { itemId } : {});
 }
 
 /**

@@ -97,7 +97,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
     .map(
       (l, i) => `<tr>
       <td class="c">${i + 1}</td>
-      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${l.lot_no ? ' · Lot ' + esc(l.lot_no) : ''}</div>` : ''}</td>
+      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${l.batch_no ? ' · Batch ' + esc(l.batch_no) : l.lot_no ? ' · Lot ' + esc(l.lot_no) : ''}</div>` : ''}</td>
       <td class="c">${esc(l.hsn)}</td>
       <td class="r">${qtyFmt(l.qty)}</td>
       <td class="c">${esc(l.uom)}</td>
