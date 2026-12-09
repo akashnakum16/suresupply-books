@@ -15,13 +15,13 @@ Capital Account,Capital Account,RESERVES & SURPLUS,"8,10,668.48",
 Capital Account,Capital Account,SHARE CAPITAL A/C.,,100000
 Current Assets,Current Assets > Bank Accounts,Kotak Mahindra Bank 9049039422,153427.71,
 Current Assets,Current Assets > Cash-in-Hand,Cash,159243,
-Current Assets,Current Assets > Sundry Debtors,NAVCHATANYA ENGINEERING & PROJECTS PVT LTD,900000,
+Current Assets,Current Assets > Sundry Debtors,ALPHA ENGINEERING & PROJECTS PVT LTD,900000,
 Current Liabilities,Current Liabilities,Deferred Tax Liability,,880
 Current Liabilities,Current Liabilities > Duties & Taxes,CGST 9%,15825.29,
 Current Liabilities,Current Liabilities > Duties & Taxes,SGST 9%,15825.29,
 Current Liabilities,Current Liabilities > Duties & Taxes,IGST,,7062.10
-Current Liabilities,Current Liabilities > Sundry Creditors,Ey Delta Pvt Ltd,,900000
-Current Liabilities,Current Liabilities > Sundry Creditors,RETAILEZ PVT LTD,3345.53,
+Current Liabilities,Current Liabilities > Sundry Creditors,Beta Traders Pvt Ltd,,900000
+Current Liabilities,Current Liabilities > Sundry Creditors,GAMMA RETAIL PVT LTD,3345.53,
 Fixed Assets,Fixed Assets,GODREJ INTERIO VURV CHAIR,29903.06,
 Fixed Assets,Fixed Assets,CANON PIXMA E470 PRINTER,2324.34,
 Fixed Assets,Fixed Assets,Mitutoyo Micrometer,2103,
@@ -37,7 +37,7 @@ beforeEach(() => {
   db = openDb(':memory:');
   db.prepare("INSERT INTO settings(key,value) VALUES ('director_names','Vinodbhai Nakum') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
   akash = saveEmployee(db, { name: 'Akash Nakum' });
-  vendorX = Number(db.prepare("INSERT INTO parties(code,name,is_customer,is_vendor) VALUES ('V01','Retailez Private Limited',0,1)").run().lastInsertRowid);
+  vendorX = Number(db.prepare("INSERT INTO parties(code,name,is_customer,is_vendor) VALUES ('V01','Gamma Retail Private Limited',0,1)").run().lastInsertRowid);
   // What the v16 import left on the year-end day: the bank opening from the statement, parked in Opening Balance Difference.
   const j = saveDocument(db, {
     doc_type: 'JOURNAL',
@@ -71,8 +71,8 @@ describe('audited opening from Tally', () => {
     expect(by('VINODRAY MOHANLAL NAKUM')).toMatchObject({ mode: 'account', account_id: systemAccount(db, 'DIRECTOR_LOAN') });
     expect(by('Akash Nakum')).toMatchObject({ mode: 'employee_loan', party_id: akash });
     expect(by('Payal Vinodray')).toMatchObject({ mode: 'account', account_id: systemAccount(db, 'LOANS') });
-    expect(by('RETAILEZ PVT LTD')).toMatchObject({ mode: 'party', party_id: vendorX });
-    expect(by('Ey Delta Pvt Ltd')).toMatchObject({ mode: 'new_party', party: { role: 'vendor' } });
+    expect(by('GAMMA RETAIL PVT LTD')).toMatchObject({ mode: 'party', party_id: vendorX });
+    expect(by('Beta Traders Pvt Ltd')).toMatchObject({ mode: 'new_party', party: { role: 'vendor' } });
     expect(by('CGST 9%')).toMatchObject({ account_id: systemAccount(db, 'INPUT_CGST') });
     expect(by('IGST')).toMatchObject({ account_id: systemAccount(db, 'OUTPUT_IGST') });
     expect(by('GODREJ INTERIO VURV CHAIR').create?.name).toBe('Furniture & Fixtures');
@@ -86,7 +86,7 @@ describe('audited opening from Tally', () => {
   it('brings the year-end balance sheet to the audited figures, and a rerun changes nothing', () => {
     const plan = planAuditedOpening(db, '2026-03-31', rows());
     expect(plan.lines.find((l) => l.label === 'Bank - Kotak')!.change).toBe(60); // 1,53,427.71 audited vs 1,53,427.11 from the statement
-    expect(plan.creates).toContain('Vendor: Ey Delta Pvt Ltd');
+    expect(plan.creates).toContain('Vendor: Beta Traders Pvt Ltd');
 
     const res = postAuditedOpening(db, '2026-03-31', rows());
     expect(res.document_id).toBeTruthy();
