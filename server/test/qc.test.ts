@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { openDb, type DB } from '../src/db/index.js';
-import { saveDocument, postDocument, cancelDocument } from '../src/engine/documents.js';
+import { migrate, openDb, type DB } from '../src/db/index.js';
+import { saveDocument, postDocument, cancelDocument, amendDocument } from '../src/engine/documents.js';
 import { qcBoard, qcDecide, rejectedAction } from '../src/engine/qc.js';
 import { stockSummary } from '../src/engine/stock.js';
 
@@ -38,6 +38,8 @@ describe('inward quality check', () => {
     rejectedAction(db, { line_id: lot.line_id, lot_no: lot.lot_no, date: '2026-12-04', action: 'scrap', qty: 1 });
     expect(row()).toMatchObject({ in_hand: 86, rejected: 0 });
     expect(qcBoard(db).history.map((h) => (h as { action: string }).action).sort()).toEqual(['accept', 'reject', 'return', 'rework', 'scrap']);
+    // Amending would drop the QC moves, so it is refused; cancel still works.
+    expect(() => amendDocument(db, grn)).toThrow(/quality-check results/);
     // Cancelling the GRN takes everything back out, wherever it went.
     cancelDocument(db, inv);
     cancelDocument(db, grn);
@@ -48,5 +50,17 @@ describe('inward quality check', () => {
     db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
     post({ doc_type: 'GRN', doc_date: '2026-12-01', party_id: vendor, lines: [{ item_id: item, qty: 10, rate: 5000 }] });
     expect(row()).toMatchObject({ in_hand: 10, in_qc: 0 });
+  });
+});
+
+describe('books opened by an earlier v5 build', () => {
+  it('still get the QC locations, contacts and attachments tables', () => {
+    const old = openDb(':memory:');
+    old.exec('DROP TABLE qc_checks; DROP TABLE party_contacts; DROP TABLE document_files');
+    old.prepare("DELETE FROM locations WHERE code IN ('QC','REJ')").run();
+    expect(old.pragma('user_version', { simple: true })).toBe(5);
+    migrate(old);
+    expect(old.prepare("SELECT count(*) n FROM locations WHERE code IN ('QC','REJ')").get()).toEqual({ n: 2 });
+    for (const t of ['qc_checks', 'party_contacts', 'document_files']) expect(old.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t)).toBeTruthy();
   });
 });

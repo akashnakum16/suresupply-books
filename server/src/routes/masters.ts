@@ -4,7 +4,8 @@ import type { DB } from '../db/index.js';
 import { audit, systemAccount } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
-import { allAddresses, listAddresses, mergeParties } from '../engine/addresses.js';
+import { allAddresses, listAddresses, listContacts, mergeParties } from '../engine/addresses.js';
+import { lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
 
@@ -42,6 +43,13 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
 
   // ---- address book ----
   app.get('/api/party-addresses', async () => allAddresses(db));
+  app.get('/api/parties/:id/contacts', async (req) => listContacts(db, Number((req.params as { id: string }).id)));
+  // GSTIN look-up: offline decode always; registered name and address when a look-up key is set.
+  app.get('/api/gstin/:g', async (req) => {
+    const info = await lookupGstin(db, (req.params as { g: string }).g);
+    const existing = db.prepare('SELECT id, name FROM parties WHERE upper(gstin) = ?').get(info.gstin) as { id: number; name: string } | undefined;
+    return { ...info, existing: existing ?? null };
+  });
   app.get('/api/parties/:id/addresses', async (req) => listAddresses(db, Number((req.params as { id: string }).id)));
   // Inward quality check.
   app.get('/api/qc', async () => qcBoard(db));
