@@ -8,6 +8,8 @@ export interface DesktopBridge {
   chooseFolder(current?: string): Promise<string | null>;
   chooseBackupFile(): Promise<string | null>;
   relaunch(): Promise<void>;
+  /** Asks for a folder and moves the books there (closes and reopens the app). Older builds lack it. */
+  moveData?(): Promise<{ ok: boolean; cancelled?: boolean; message?: string }>;
   updateState?(): Promise<UpdateState>;
   checkForUpdate?(): Promise<UpdateState>;
   installUpdate?(): Promise<boolean>;

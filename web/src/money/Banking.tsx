@@ -157,11 +157,19 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
     setMsg({ tone: r.failed.length ? 'warn' : 'ok', text: `Posted ${r.posted} line(s).${r.failed.length ? ` ${r.failed.length} could not be posted: ${r.failed.map((f) => f.error).join('; ')}` : ''}` });
     await refresh();
   };
-  const simple = async (t: Txn, path: 'ignore' | 'reopen') => {
+  const simple = async (t: Txn, path: 'ignore' | 'reopen' | 'unlink') => {
     if (path === 'ignore') {
       const note = await askText({ title: 'Ignore this statement line?', body: 'It stays in the statement but is not posted to the books.', label: 'Why ignore it (e.g. reversal, duplicate)', initial: 'Reversal', ok: 'Ignore line' });
       if (note === null) return;
       await api.post(`/api/bank/txns/${t.id}/ignore`, { note });
+    } else if (path === 'unlink') {
+      const k = await ask({
+        title: `Unlink ${t.doc_no ?? 'this voucher'} from the statement line?`,
+        body: 'The line goes back to To do. The voucher itself stays posted; nothing in the books changes.',
+        buttons: [{ key: 'no', label: 'Keep link' }, { key: 'yes', label: 'Unlink', variant: 'primary' }],
+      });
+      if (k !== 'yes') return;
+      await api.post(`/api/bank/txns/${t.id}/reopen`);
     } else await api.post(`/api/bank/txns/${t.id}/reopen`);
     await refresh();
   };
@@ -223,7 +231,11 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
                     </span>
                   ) : t.status === 'ignored' ? (
                     <Button size="sm" variant="ghost" onClick={() => simple(t, 'reopen')}>Reopen</Button>
-                  ) : null}
+                  ) : t.status === 'matched' ? (
+                    <Button size="sm" variant="ghost" onClick={() => simple(t, 'unlink')} title="Linked to the wrong voucher? Unlink it and the line goes back to To do. The voucher is not changed.">Unlink</Button>
+                  ) : (
+                    <span className="text-xs text-slate-400" title="To undo, open the voucher and cancel it. The line goes back to To do.">Posted</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -428,7 +440,7 @@ function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAcc
     }
   };
   return (
-    <Card>
+    <Card tour="bank-upload">
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
           Download the statement from net banking as <b>CSV or Excel (.xlsx)</b> and choose it here. Kotak, HDFC, ICICI, SBI and Axis layouts are read automatically (Date, Narration, Withdrawal / Deposit or Amount with Dr/Cr, Balance). Lines already imported are skipped, so overlapping periods are safe.
@@ -529,7 +541,7 @@ function Rules() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-600">A rule says what a statement line is when its narration contains some text, e.g. "GUJARAT GAS" → Expense, Power & Fuel, 18%. Use /text/ for a regular expression. Rules are also saved from the Post window with "Remember".</p>
-      <Card title={editId ? 'Edit rule' : 'New rule'}>
+      <Card tour="bank-rules" title={editId ? 'Edit rule' : 'New rule'}>
         {err && <div className="mb-2"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
           <Field label="Narration contains" className="col-span-2"><Input value={n.pattern} onChange={(e) => setN({ ...n, pattern: e.target.value })} /></Field>
@@ -635,7 +647,7 @@ function Reconciliation({ bank }: { bank: number }) {
         {data.difference === 0 && <Alert tone="ok">Reconciled: books and bank agree.</Alert>}
         {data.difference !== null && data.difference !== 0 && <Alert tone="warn">Unexplained difference of ₹{inr(data.difference)}. Check for lines posted to the wrong date or amount.</Alert>}
       </div>
-      <Card title="Bank reconciliation statement">
+      <Card tour="bank-brs" title="Bank reconciliation statement">
         <div className="max-w-xl space-y-1 text-sm">
           <Line label="Balance as per books" v={data.bookBalance} />
           <Line label="Less: deposits in books, not yet credited by bank" v={-sumAbs(data.depositsNotCredited)} />

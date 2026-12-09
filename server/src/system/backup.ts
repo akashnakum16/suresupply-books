@@ -53,17 +53,75 @@ export function backupName(kind: BackupKind, now = new Date(), why = 'restore'):
   }
 }
 
-/** Writes a consistent copy of the open database to `target`. The copy appears atomically. */
+/**
+ * Runs a file operation, retrying for a moment if Windows says the file is busy. Antivirus,
+ * the search indexer and OneDrive often hold a new file open for a fraction of a second.
+ */
+export function withRetry<T>(fn: () => T, tries = 6, waitMs = 150): T {
+  for (let i = 1; ; i++) {
+    try {
+      return fn();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= tries || !['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '')) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs * i);
+    }
+  }
+}
+
+/**
+ * Writes a consistent copy of the open database to `target`. The copy appears atomically:
+ * it is written under a temporary name and renamed over the old file (rename replaces on
+ * Windows too), so an earlier backup of the same name is never lost if this one fails.
+ */
 export function snapshot(db: DB, target: string) {
   mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
   try {
     db.prepare('VACUUM INTO ?').run(tmp);
-    if (existsSync(target)) unlinkSync(target);
-    renameSync(tmp, target);
+    withRetry(() => renameSync(tmp, target));
   } finally {
     if (existsSync(tmp)) unlinkSync(tmp);
   }
+}
+
+/** Copies a file so that `target` only ever holds a complete copy (matters on network drives). */
+export function safeCopy(source: string, target: string) {
+  const tmp = `${target}.tmp-${process.pid}`;
+  try {
+    copyFileSync(source, tmp);
+    withRetry(() => renameSync(tmp, target));
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp);
+  }
+}
+
+/**
+ * A warning when the data folder is somewhere SQLite is not safe: a folder that OneDrive,
+ * Google Drive or Dropbox syncs (they can copy books.db half-written, or lock it while the app
+ * writes), or a network folder (\\server\share). Backups copied to such folders are fine.
+ */
+export function storageWarning(dataDir: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const norm = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  const d = norm(dataDir);
+  const synced = [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].filter((x): x is string => !!x).map(norm);
+  const parts = d.split('\\');
+  const cloud =
+    synced.some((s) => d === s || d.startsWith(s + '\\'))
+      ? 'OneDrive'
+      : parts.some((x) => /^onedrive( - |$)/.test(x))
+        ? 'OneDrive'
+        : parts.some((x) => x === 'google drive' || x === 'my drive')
+          ? 'Google Drive'
+          : parts.includes('dropbox')
+            ? 'Dropbox'
+            : parts.some((x) => x === 'icloud drive' || x === 'iclouddrive')
+              ? 'iCloud Drive'
+              : null;
+  if (cloud)
+    return `Your books folder is inside ${cloud}. ${cloud} can copy books.db while the app is writing to it, or lock it, which can leave a damaged file or "conflict" copies. Keep the books on this PC (outside ${cloud}) and set ${cloud} as the extra backup folder instead.`;
+  if (d.startsWith('\\\\')) return 'Your books folder is on a network share. The books file should be on this PC: a dropped connection while saving can damage it. Use the share as the extra backup folder instead.';
+  return null;
 }
 
 export function listBackups(backupDir: string): BackupFile[] {
@@ -117,7 +175,7 @@ export function backup(db: DB, backupDir: string, kind: BackupKind, opts: { copy
     try {
       if (!existsSync(path.parse(path.resolve(opts.copyDir)).root)) throw new Error(`Drive for ${opts.copyDir} is not available`);
       mkdirSync(opts.copyDir, { recursive: true });
-      copyFileSync(target, path.join(opts.copyDir, name));
+      safeCopy(target, path.join(opts.copyDir, name));
       prune(opts.copyDir);
       res.copiedTo = path.join(opts.copyDir, name);
     } catch (e) {
@@ -172,8 +230,7 @@ export function stageRestore(dataDir: string, source: string): CheckResult {
   const v = validateBooksFile(source);
   if (!v.ok) return v;
   const target = path.join(dataDir, PENDING_RESTORE);
-  copyFileSync(source, `${target}.tmp`);
-  renameSync(`${target}.tmp`, target);
+  safeCopy(source, target);
   return { ok: true, message: 'Restore is ready. It happens when the app restarts.' };
 }
 
@@ -206,9 +263,8 @@ export function applyPendingRestore(dataDir: string, now = new Date()): { restor
       cur.close();
     }
   }
-  for (const f of [`${dbFile}-wal`, `${dbFile}-shm`]) if (existsSync(f)) unlinkSync(f);
-  if (existsSync(dbFile)) unlinkSync(dbFile);
-  renameSync(pending, dbFile);
+  for (const f of [`${dbFile}-wal`, `${dbFile}-shm`]) if (existsSync(f)) withRetry(() => unlinkSync(f));
+  withRetry(() => renameSync(pending, dbFile));
   return { restored: true, safetyBackup };
 }
 
@@ -221,4 +277,52 @@ export function closeDb(db: DB) {
     /* in-memory databases have no WAL */
   }
   db.close();
+}
+
+/**
+ * Moves the books to another folder on this PC. Call only while the database is closed
+ * (the desktop app does it during shutdown). books.db and the backups are copied, the copy
+ * is checked, and only then is the old books.db renamed to books.db.moved, so a failure at
+ * any step leaves the books where they were.
+ */
+export function moveDataFolder(fromDir: string, toDir: string): CheckResult {
+  const from = path.resolve(fromDir);
+  const to = path.resolve(toDir);
+  if (from.toLowerCase() === to.toLowerCase()) return { ok: false, message: 'That is already the books folder.' };
+  if (to.toLowerCase().startsWith(from.toLowerCase() + path.sep)) return { ok: false, message: 'Choose a folder outside the current books folder.' };
+  const warn = storageWarning(to);
+  if (warn) return { ok: false, message: warn };
+  const src = path.join(from, 'books.db');
+  const dest = path.join(to, 'books.db');
+  if (!existsSync(src)) return { ok: false, message: 'books.db was not found in the current folder.' };
+  if (existsSync(dest)) return { ok: false, message: `${to} already has a books.db. Choose an empty folder.` };
+  if (existsSync(`${src}-wal`) && statSync(`${src}-wal`).size > 0) return { ok: false, message: 'The books are still open. Close the app properly and try again.' };
+  try {
+    mkdirSync(to, { recursive: true });
+    safeCopy(src, dest);
+    const v = validateBooksFile(dest);
+    if (!v.ok) {
+      unlinkSync(dest);
+      return { ok: false, message: `The copy could not be checked: ${v.message}` };
+    }
+    const oldBackups = path.join(from, 'backups');
+    if (existsSync(oldBackups)) {
+      mkdirSync(path.join(to, 'backups'), { recursive: true });
+      for (const f of readdirSync(oldBackups)) if (backupKind(f)) safeCopy(path.join(oldBackups, f), path.join(to, 'backups', f));
+    }
+  } catch (e) {
+    try {
+      if (existsSync(dest)) unlinkSync(dest);
+    } catch {
+      /* leave it; the old folder is still the books folder */
+    }
+    return { ok: false, message: `Could not copy the books: ${(e as Error).message}` };
+  }
+  try {
+    for (const f of [`${src}-shm`, `${src}-wal`]) if (existsSync(f)) withRetry(() => unlinkSync(f));
+    withRetry(() => renameSync(src, `${src}.moved`));
+  } catch {
+    /* the new folder is complete; the old file simply stays behind */
+  }
+  return { ok: true, message: `Books moved to ${to}` };
 }

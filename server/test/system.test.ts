@@ -202,3 +202,50 @@ describe('server lifecycle and /api/system', () => {
     }
   });
 });
+
+describe('Windows save safety', () => {
+  it('warns when the books folder is in a synced cloud folder or on a network share', async () => {
+    const { storageWarning } = await import('../src/system/backup.js');
+    expect(storageWarning('C:\\Users\\akash\\Documents\\SureSupplyBooks', {})).toBeNull();
+    expect(storageWarning('C:\\Users\\akash\\OneDrive\\Documents\\SureSupplyBooks', {})).toMatch(/OneDrive/);
+    expect(storageWarning('C:\\Users\\akash\\OneDrive - Abelia\\Documents\\SureSupplyBooks', {})).toMatch(/OneDrive/);
+    expect(storageWarning('D:\\Sync\\Docs\\SureSupplyBooks', { OneDrive: 'D:\\Sync' })).toMatch(/OneDrive/);
+    expect(storageWarning('D:\\Syncthing\\Books', { OneDrive: 'D:\\Sync' })).toBeNull();
+    expect(storageWarning('G:\\My Drive\\Books', {})).toMatch(/Google Drive/);
+    expect(storageWarning('C:\\Users\\akash\\Dropbox\\Books', {})).toMatch(/Dropbox/);
+    expect(storageWarning('\\\\nas\\share\\Books', {})).toMatch(/network share/);
+    expect(storageWarning('/home/akash/SureSupplyBooks', {})).toBeNull();
+  });
+
+  it('moves the books and backups to a new folder, and refuses unsafe moves', async () => {
+    const { moveDataFolder } = await import('../src/system/backup.js');
+    const from = path.join(dir, 'old');
+    const to = path.join(dir, 'new');
+    (await import('node:fs')).mkdirSync(from, { recursive: true });
+    const db = openDb(path.join(from, 'books.db'));
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('company_name', 'Moved Co')").run();
+    backup(db, path.join(from, 'backups'), 'manual');
+    closeDb(db);
+    expect(moveDataFolder(from, from).ok).toBe(false);
+    expect(moveDataFolder(from, path.join(from, 'inside')).ok).toBe(false);
+    expect(moveDataFolder(from, path.join(dir, 'OneDrive', 'Books')).ok).toBe(false);
+    const r = moveDataFolder(from, to);
+    expect(r.ok, r.message).toBe(true);
+    expect(company(path.join(to, 'books.db'))).toBe('Moved Co');
+    expect(readdirSync(path.join(to, 'backups')).some((f) => f.startsWith('books-manual-'))).toBe(true);
+    expect(existsSync(path.join(from, 'books.db'))).toBe(false);
+    expect(existsSync(path.join(from, 'books.db.moved'))).toBe(true);
+    // A second move into a folder that already has books is refused.
+    writeFileSync(path.join(from, 'books.db'), '');
+    expect(moveDataFolder(from, to).message).toMatch(/already has a books\.db/);
+  });
+
+  it('closing before an update takes both the safety copy and the close copy', async () => {
+    const s = await start({ dataDir: dir, port: 0, logDir: path.join(dir, 'logs') });
+    await s.stop({ safety: 'before-update' });
+    expect(s.db.open).toBe(false);
+    const files = readdirSync(path.join(dir, 'backups'));
+    expect(files.some((f) => /-close\.db$/.test(f))).toBe(true);
+    expect(files.some((f) => f.startsWith('books-safety-before-update-'))).toBe(true);
+  });
+});

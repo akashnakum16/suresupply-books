@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Ban, Plus } from 'lucide-react';
 import { api, inr, inrShort, fmtDate } from '../api';
 import { useMeta } from '../hooks';
+import { MODULES } from '../nav';
 import { Button, Empty, Input, PageHeader, Pill, Select, Stat, Table } from '../components/ui';
 
 interface Row {
@@ -55,13 +56,13 @@ export default function DocumentList() {
   return (
     <div>
       <PageHeader
-        title={info ? info.label + 's' : 'Search results'}
+        title={info ? listTitle(type, info.label) : 'Search results'}
         subtitle={info ? undefined : `Matching "${q}"`}
         actions={info && <Link to={`/docs/${type}/new`}><Button variant="primary"><Plus size={16} /> New {info.label}</Button></Link>}
       />
       {info && data.length > 0 && !q && !status && !from && !to && (
         <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
-          <Stat label={`${info.label}s`} value={data.length} />
+          <Stat label={listTitle(type, info.label)} value={data.length} />
           <Stat label="Drafts not posted" value={data.filter((r) => r.status === 'draft').length} tone={data.some((r) => r.status === 'draft') ? 'bad' : undefined} />
           <Stat label="This month" value={priced ? inrShort(posted.filter((r) => r.doc_date.startsWith(thisMonth)).reduce((a, r) => a + r.total, 0)) : posted.filter((r) => r.doc_date.startsWith(thisMonth)).length} />
           {priced && <Stat label="All posted (incl. GST)" value={inrShort(sum('total'))} />}
@@ -151,4 +152,13 @@ export default function DocumentList() {
       )}
     </div>
   );
+}
+
+/** The list's title: the menu's name for it (e.g. "Credit Notes"), else the document name made plural. */
+function listTitle(type: string, label: string): string {
+  const page = MODULES.flatMap((m) => m.pages).find((p) => p.to === `/docs/${type}`);
+  if (page) return page.label;
+  const m = label.match(/^(.*?)(\s*[(-].*)$/); // "Contra (Bank / Cash Transfer)" -> pluralise the first part
+  const [head, tail] = m ? [m[1], m[2]] : [label, ''];
+  return (/s$/.test(head) ? head : head + 's') + tail;
 }

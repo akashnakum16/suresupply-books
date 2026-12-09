@@ -68,9 +68,9 @@ export default function GstReturns() {
       <PageHeader
         title="GST returns"
         subtitle="Worked out from posted documents. Check against the GST portal before filing; download each GSTR-1 table as CSV for the offline tool."
-        actions={<Field label="Month"><Input type="month" value={month} onChange={(e) => set('month', e.target.value)} /></Field>}
+        actions={<Field tour="gst-month" label="Month"><Input type="month" value={month} onChange={(e) => set('month', e.target.value)} /></Field>}
       />
-      <div className="flex gap-1 border-b border-slate-200">
+      <div data-tour="gst-tabs" className="flex gap-1 border-b border-slate-200">
         {[
           ['gstr1', 'GSTR-1 (sales)'],
           ['gstr3b', 'GSTR-3B (summary and tax to pay)'],
@@ -95,7 +95,7 @@ function Gstr1({ month }: { month: string }) {
   const s = (k: string) => data.summary[k] as { taxable: number; igst: number; cgst: number; sgst: number } | undefined;
   return (
     <div className="space-y-3">
-      <Table>
+      <Table tour="gst-tables">
         <thead><tr><th>Table</th><th className="!text-right">Rows</th><th className="!text-right">Taxable</th><th className="!text-right">IGST</th><th className="!text-right">CGST</th><th className="!text-right">SGST</th><th /></tr></thead>
         <tbody>
           {SECTIONS.map(([k, name, desc]) => {
@@ -147,7 +147,7 @@ function Gstr1({ month }: { month: string }) {
           </Table>
         )}
       </Card>
-      <Card title="13: Documents issued">
+      <Card tour="gst-docs" title="13: Documents issued">
         <Table>
           <thead><tr><th>Nature</th><th>From</th><th>To</th><th className="!text-right">Total</th><th className="!text-right">Cancelled</th><th className="!text-right">Net issued</th></tr></thead>
           <tbody>
@@ -184,7 +184,7 @@ function Gstr3b({ month }: { month: string }) {
   const total = (h: Heads) => h.igst + h.cgst + h.sgst;
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div data-tour="gst-3b-cards" className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Card><div className="text-xs text-slate-500">Tax to pay in cash (incl. reverse charge)</div><div className="text-2xl font-semibold">₹{inr(total(data.cashPayable))}</div><div className="text-xs text-slate-500">IGST {inr(data.cashPayable.igst)} · CGST {inr(data.cashPayable.cgst)} · SGST {inr(data.cashPayable.sgst)}</div></Card>
         <Card><div className="text-xs text-slate-500">Reverse charge (always paid in cash)</div><div className="text-2xl font-semibold">₹{inr(total(data.cashPayable.rcm))}</div><div className="text-xs text-slate-500">Shown separately in 3.1(d); claimed back as ITC in 4A(3)</div></Card>
         <Card><div className="text-xs text-slate-500">ITC carried forward to next month</div><div className="text-2xl font-semibold">₹{inr(total(data.closingCredit))}</div><div className="text-xs text-slate-500">Opening credit was ₹{inr(total(data.openingCredit))}</div></Card>
@@ -224,7 +224,7 @@ function Gstr3b({ month }: { month: string }) {
       <Card title="5. Exempt, nil and non-GST inward supplies">
         <div className="text-sm">Inter-state ₹{inr(data.t5.inter)} · Intra-state ₹{inr(data.t5.intra)}</div>
       </Card>
-      <Card title="6.1 Payment of tax (set-off order as per Rule 88A)">
+      <Card tour="gst-setoff" title="6.1 Payment of tax (set-off order as per Rule 88A)">
         <Table>
           <thead><tr><th>Tax</th><th className="!text-right">Liability</th><th className="!text-right">Paid by IGST credit</th><th className="!text-right">Paid by CGST credit</th><th className="!text-right">Paid by SGST credit</th><th className="!text-right">Cash (forward charge)</th><th className="!text-right">Cash (reverse charge)</th></tr></thead>
           <tbody>

@@ -53,14 +53,14 @@ export default function Books() {
         subtitle="Every entry with a running balance. Pick any ledger to see its book (expense heads, GST, loans…)."
         actions={acc ? <Button onClick={() => window.open(`/api/ledger/${acc}/print?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`, '_blank')}><Printer size={15} /> Print / PDF</Button> : null}
       />
-      <div className="flex flex-wrap gap-2">
+      <div data-tour="books-accounts" className="flex flex-wrap gap-2">
         {(banks.data ?? []).map((b) => (
           <button key={b.id} onClick={() => pick(b.id)} className={cx('rounded-lg border px-3 py-1.5 text-sm', b.id === acc ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 bg-white hover:bg-slate-50')}>
             {b.name} <span className="text-slate-500">₹{inr(b.book_balance)}</span>
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div data-tour="books-filters" className="flex flex-wrap items-end gap-3">
         <Field label="Other ledger" className="w-72"><Combo options={all} value={acc} onChange={pick} /></Field>
         <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>

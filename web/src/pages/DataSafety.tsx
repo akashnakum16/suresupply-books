@@ -21,6 +21,8 @@ export interface SystemInfo {
   restored?: string;
   restoreError?: string;
   dailyBackupError?: string;
+  /** Set when the books folder is in OneDrive / Google Drive / Dropbox or on a network share. */
+  storageWarning?: string | null;
   restorePending: boolean;
   backupCopyDir: string;
   lastBackup: BackupFile | null;
@@ -95,6 +97,12 @@ export default function DataSafety() {
     toast(v ? 'Extra backup folder saved. The next backup is copied there too.' : 'Extra backup copies turned off.');
   };
 
+  const moveData = async () => {
+    if (!d?.moveData) return;
+    const r = await d.moveData();
+    if (!r.ok && !r.cancelled && r.message) toast(r.message, 'error', 0);
+  };
+
   const checkNow = async () => {
     setBusy('check');
     try {
@@ -118,6 +126,12 @@ export default function DataSafety() {
         {i.restored && <Alert tone="ok">Backup restored. Your books as they were before the restore are kept as a safety copy in the backups folder.</Alert>}
         {i.restoreError && <Alert>The restore could not be done: {i.restoreError}. Your books were not changed.</Alert>}
         {i.dailyBackupError && <Alert tone="warn">Today's automatic backup failed: {i.dailyBackupError}</Alert>}
+        {i.storageWarning && (
+          <Alert tone="warn">
+            {i.storageWarning}{' '}
+            {d?.moveData && <button className="font-medium underline" onClick={moveData}>Move books folder</button>}
+          </Alert>
+        )}
         {i.restorePending && (
           <Alert tone="info">
             A restore is waiting for a restart.{' '}
@@ -135,7 +149,10 @@ export default function DataSafety() {
             <div className="flex gap-2">
               <Input readOnly value={i.dataDir} className="font-mono text-xs" />
               {d ? (
-                <Button size="sm" onClick={() => d.openFolder('data')} title="Open in File Explorer"><FolderOpen size={14} /></Button>
+                <>
+                  <Button size="sm" onClick={() => d.openFolder('data')} title="Open in File Explorer"><FolderOpen size={14} /></Button>
+                  {d.moveData && <Button size="sm" onClick={moveData} title="Move the books to another folder on this PC">Move…</Button>}
+                </>
               ) : (
                 <Button size="sm" onClick={() => navigator.clipboard?.writeText(i.dataDir).then(() => toast('Path copied.'))} title="Copy path"><Copy size={14} /></Button>
               )}
