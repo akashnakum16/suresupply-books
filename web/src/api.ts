@@ -81,6 +81,7 @@ export interface Party {
   vendor_code: string | null;
   name: string;
   is_customer: number;
+  pan?: string | null;
   is_vendor: number;
   gstin: string | null;
   state: string | null;
