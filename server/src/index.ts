@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
 import { buildApp } from './app.js';
-import { applyPendingRestore, backup, closeDb, integrity } from './system/backup.js';
+import { applyPendingRestore, backup, closeDb, integrity, storageWarning } from './system/backup.js';
+export { moveDataFolder, storageWarning } from './system/backup.js';
 import { createLog, type BooksLog } from './system/logs.js';
 import type { SystemContext } from './system/routes.js';
 import { lanEnabled, runtime } from './lan.js';
@@ -52,7 +53,8 @@ export async function start(opts: StartOptions = {}) {
   if (restore.error) log.write('error', 'restore', `Staged restore rejected: ${restore.error}`);
 
   const db = openDb(dbFile);
-  const startup: SystemContext['startup'] = { integrity: integrity(db), restored: restore.restored ? restore.safetyBackup ?? 'yes' : undefined, restoreError: restore.error };
+  const startup: SystemContext['startup'] = { integrity: integrity(db), restored: restore.restored ? restore.safetyBackup ?? 'yes' : undefined, restoreError: restore.error, storageWarning: storageWarning(dataDir) ?? undefined };
+  if (startup.storageWarning) log.write('warn', 'db', startup.storageWarning);
   if (!startup.integrity.ok) log.write('error', 'db', `Integrity check failed: ${startup.integrity.message}`);
   try {
     const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
@@ -89,10 +91,23 @@ export async function start(opts: StartOptions = {}) {
         log.write('warn', 'app', 'HTTP server did not close cleanly', e);
       }
       if (o.backup !== false) {
+        let copyDir: string | undefined;
         try {
-          const copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+          copyDir = (db.prepare("SELECT value FROM settings WHERE key='backup_copy_dir'").get() as { value: string } | undefined)?.value?.trim() || undefined;
+        } catch {
+          /* no settings table yet */
+        }
+        // The safety copy (e.g. before an update) comes first, and each backup is tried on its own,
+        // so one failing never skips the other or the clean close below.
+        if (o.safety) {
+          try {
+            backup(db, backupDir, 'safety', { why: o.safety, copyDir });
+          } catch (e) {
+            log.write('error', 'backup', `Safety backup (${o.safety}) failed`, e);
+          }
+        }
+        try {
           backup(db, backupDir, 'close', { copyDir });
-          if (o.safety) backup(db, backupDir, 'safety', { why: o.safety, copyDir });
         } catch (e) {
           log.write('error', 'backup', 'Backup on close failed', e);
         }

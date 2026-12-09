@@ -5,9 +5,22 @@ const { app, BrowserWindow, shell, ipcMain, dialog, Menu, screen } = require('el
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const os = require('node:os');
 
 const root = path.join(__dirname, '..');
-const dataDir = process.env.BOOKS_DATA_DIR || path.join(app.getPath('documents'), 'SureSupplyBooks');
+// Where the books live. Normally Documents\SureSupplyBooks; "Move books folder" in Settings
+// records a new place in data-location.json (in the app's own settings folder).
+const locationFile = () => path.join(app.getPath('userData'), 'data-location.json');
+function chosenDataDir() {
+  try {
+    const d = JSON.parse(fs.readFileSync(locationFile(), 'utf8')).dataDir;
+    return typeof d === 'string' && d ? d : null;
+  } catch {
+    return null; // no choice recorded
+  }
+}
+const movedTo = process.env.BOOKS_DATA_DIR ? null : chosenDataDir();
+const dataDir = process.env.BOOKS_DATA_DIR || movedTo || path.join(app.getPath('documents'), 'SureSupplyBooks');
 const logDir = path.join(dataDir, 'logs');
 let mainWindow;
 let baseUrl;
@@ -91,15 +104,22 @@ let serverEvents; // bookEvents from the server: 'posted' triggers automatic PDF
 async function startServer() {
   process.env.BOOKS_WEB_DIR = path.join(root, 'web', 'dist');
   process.env.NODE_ENV = 'production';
-  const { start, bookEvents } = await import(pathToFileURL(path.join(root, 'server', 'dist', 'index.js')).href);
-  serverEvents = bookEvents;
-  try {
-    return await start({ dataDir, logDir, port: 4180 });
-  } catch (e) {
-    if (e && e.code === 'EADDRINUSE') return start({ dataDir, logDir, port: 0 });
-    throw e;
+  const mod = await import(pathToFileURL(path.join(root, 'server', 'dist', 'index.js')).href);
+  serverMod = mod;
+  serverEvents = mod.bookEvents;
+  // Keep to a few fixed ports: the window's saved state (recovery copies of unsaved forms,
+  // finished tours) belongs to the address, so a random port would hide it.
+  for (let port = 4180; port < 4190; port++) {
+    try {
+      return await mod.start({ dataDir, logDir, port });
+    } catch (e) {
+      if (!e || e.code !== 'EADDRINUSE') throw e;
+      log('warn', `Port ${port} is in use, trying the next one`);
+    }
   }
+  return mod.start({ dataDir, logDir, port: 0 });
 }
+let serverMod;
 
 function createWindow() {
   const st = loadWindowState();
@@ -205,7 +225,7 @@ async function requestClose() {
 }
 
 /** Shows "Saving and backing up", backs up, closes the database, then quits (or relaunches). */
-async function shutdown({ relaunch = false, update = false } = {}) {
+async function shutdown({ relaunch = false, update = false, afterClose } = {}) {
   if (closing) return;
   closing = true;
   const started = Date.now();
@@ -213,9 +233,16 @@ async function shutdown({ relaunch = false, update = false } = {}) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('books:closing', { relaunch, update });
     // Give the renderer a moment to flush its recovery copies and show the overlay.
     await new Promise((r) => setTimeout(r, 250));
-    if (server) await server.stop({ backup: true, safety: update ? 'before-update' : undefined });
+    if (server) await server.stop({ backup: true, safety: update ? 'before-update' : afterClose ? 'before-move' : undefined });
   } catch (e) {
     log('error', 'Error while closing', e);
+  }
+  if (afterClose) {
+    try {
+      await afterClose();
+    } catch (e) {
+      log('error', 'Error after closing the books', e);
+    }
   }
   // Keep the "saved" message on screen long enough to be read.
   const wait = 900 - (Date.now() - started);
@@ -252,10 +279,70 @@ ipcMain.handle('books:choose-backup-file', async () => {
 });
 ipcMain.handle('books:relaunch', () => shutdown({ relaunch: true }));
 
+// Move the books to another folder on this PC (for example out of OneDrive). The books are
+// closed first, copied and checked, and the app reopens from the new folder.
+ipcMain.handle('books:move-data', async () => {
+  if (process.env.BOOKS_DATA_DIR) return { ok: false, message: 'The books folder is set by BOOKS_DATA_DIR and cannot be moved from here.' };
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose an empty folder on this PC for your books',
+    defaultPath: path.join(os.homedir()),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, cancelled: true };
+  const target = r.filePaths[0];
+  const warn = serverMod.storageWarning(target);
+  if (warn) return { ok: false, message: warn };
+  if (fs.existsSync(path.join(target, 'books.db'))) return { ok: false, message: `${target} already has a books.db. Choose an empty folder.` };
+  const ok = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    title: 'Move books folder',
+    message: `Move your books to ${target}?`,
+    detail: 'The app saves, backs up and closes the books, copies them and the backups to the new folder, checks the copy, and reopens. The old folder keeps its backups and a books.db.moved file.',
+    buttons: ['Move and restart', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (ok.response !== 0) return { ok: false, cancelled: true };
+  shutdown({
+    relaunch: true,
+    afterClose: async () => {
+      const res = serverMod.moveDataFolder(dataDir, target);
+      log(res.ok ? 'info' : 'error', `Move books folder: ${res.message}`);
+      if (res.ok) {
+        fs.mkdirSync(path.dirname(locationFile()), { recursive: true });
+        fs.writeFileSync(locationFile(), JSON.stringify({ dataDir: target, movedFrom: dataDir, at: new Date().toISOString() }, null, 2));
+        try {
+          fs.writeFileSync(path.join(dataDir, 'MOVED.txt'), `SureSupply Books now keeps the books in:\r\n${target}\r\n`);
+        } catch {
+          /* only a note */
+        }
+      } else {
+        dialog.showMessageBoxSync({ type: 'error', title: 'SureSupply Books', message: 'The books were not moved.', detail: `${res.message}\n\nNothing was changed. The app reopens from ${dataDir}.` });
+      }
+    },
+  });
+  return { ok: true };
+});
+
 app.whenReady().then(async () => {
   if (!gotLock) return;
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('in.suresupply.books');
+  // The books were moved to a folder that is not there now (a drive not connected?). Never start
+  // empty books in its place.
+  if (movedTo && !fs.existsSync(path.join(movedTo, 'books.db'))) {
+    log('error', `Books folder not found: ${movedTo}`);
+    dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'SureSupply Books',
+      message: 'Your books folder cannot be found.',
+      detail: `The books were moved to:\n${movedTo}\n\nThat folder or its books.db is not there now. If it is on another drive, connect it and open the app again.\n\nTo go back to the old folder, delete this file and rename books.db.moved to books.db there:\n${locationFile()}`,
+    });
+    allowClose = true;
+    app.quit();
+    return;
+  }
   try {
     server = await startServer();
     const addr = server.app.server.address();

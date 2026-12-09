@@ -15,7 +15,7 @@ export interface SystemContext {
   log: BooksLog;
   version: string;
   /** What happened at startup: integrity check, a restore that was applied, the daily backup. */
-  startup: { integrity: CheckResult; restored?: string; restoreError?: string; dailyBackupError?: string };
+  startup: { integrity: CheckResult; restored?: string; restoreError?: string; dailyBackupError?: string; storageWarning?: string };
 }
 
 const fileSize = (f: string) => (existsSync(f) ? statSync(f).size : 0);
@@ -36,6 +36,7 @@ export function systemRoutes(app: FastifyInstance, db: DB, ctx: SystemContext) {
       restored: ctx.startup.restored,
       restoreError: ctx.startup.restoreError,
       dailyBackupError: ctx.startup.dailyBackupError,
+      storageWarning: ctx.startup.storageWarning ?? null,
       restorePending: existsSync(path.join(ctx.dataDir, PENDING_RESTORE)),
       backupCopyDir: copyDir() ?? '',
       lastBackup: backups[0] ?? null,

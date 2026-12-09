@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('books', {
   chooseFolder: (current) => ipcRenderer.invoke('books:choose-folder', current),
   chooseBackupFile: () => ipcRenderer.invoke('books:choose-backup-file'),
   relaunch: () => ipcRenderer.invoke('books:relaunch'),
+  moveData: () => ipcRenderer.invoke('books:move-data'),
   // Updates (electron/updater.cjs)
   updateState: () => ipcRenderer.invoke('books:update-state'),
   checkForUpdate: () => ipcRenderer.invoke('books:update-check'),

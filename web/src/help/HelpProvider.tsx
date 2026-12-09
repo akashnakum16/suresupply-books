@@ -180,7 +180,7 @@ function TourOverlay({ tourId, index, setIndex, onEnd }: { tourId: string; index
 
   // Go to the step's screen first.
   useEffect(() => {
-    if (step.route && loc.pathname !== step.route) nav(step.route);
+    if (step.route && loc.pathname + loc.search !== step.route) nav(step.route);
   }, [step.route]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Find the target (it may render a moment after navigation) and follow it on scroll and resize.
