@@ -39,6 +39,8 @@ export function seed(db: DB) {
     signatory: 'Practice User',
     designation: 'Proprietor',
     fy_start: '2026-04-01',
+    cin: 'U00000GJ2020PTC000000',
+    logo_data: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNDAiIGhlaWdodD0iOTYiIHZpZXdCb3g9IjAgMCAyNDAgOTYiPjxyZWN0IHg9IjQiIHk9IjgiIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgcng9IjE2IiBmaWxsPSIjMEY3NjZFIi8+PHBhdGggZD0iTTI0IDY0IEw0NCAyOCBMNjQgNjQgWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48Y2lyY2xlIGN4PSI0NCIgY3k9IjUyIiByPSI2IiBmaWxsPSIjZmZmIi8+PHRleHQgeD0iOTgiIHk9IjQ2IiBmb250LWZhbWlseT0iQXJpYWwsSGVsdmV0aWNhLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjYiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiMwRjE3MkEiPkRFTU88L3RleHQ+PHRleHQgeD0iOTgiIHk9Ijc0IiBmb250LWZhbWlseT0iQXJpYWwsSGVsdmV0aWNhLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTciIGZpbGw9IiMwRjc2NkUiPkVOR0lORUVSSU5HPC90ZXh0Pjwvc3ZnPg==',
   };
   for (const [k, v] of Object.entries(s)) set.run(k, v);
   // Older sample documents take the oldest lots automatically; picking is switched on again at the end.
