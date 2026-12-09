@@ -131,6 +131,11 @@ export function seed(db: DB) {
   doc({ doc_type: 'EXPENSE', doc_date: '2026-11-30', party_id: ravi, bank_account_id: bank, gst_mode: 'non_gst', party_ref: 'SAL-NOV', notes: 'November salary', lines: [{ account_id: travel, qty: 1, rate: rs(18000), description: 'Salary (sample)' }] });
   doc({ doc_type: 'EXPENSE', doc_date: '2026-12-04', party_id: ravi, gst_mode: 'non_gst', notes: 'Site visit travel, to be reimbursed', lines: [{ account_id: travel, qty: 1, rate: rs(650), description: 'Auto and bus fare' }] });
   doc({ doc_type: 'EXPENSE', doc_date: '2026-12-05', payee: 'Shree Hardware Stores', bank_account_id: cash, gst_mode: 'non_gst', notes: 'Hardware for shop floor', lines: [{ account_id: power, qty: 1, rate: rs(340), description: 'Fuses and tape' }] });
+  // Untagged bank payments to Ravi, as an imported statement would show them. Employee Money's
+  // "Past bank payments to this person" finds them with SENT TO RAVI and tags them to him.
+  doc({ doc_type: 'EXPENSE', doc_date: '2026-10-31', bank_account_id: bank, gst_mode: 'non_gst', notes: 'IMPS SENT TO RAVI PARMAR OCT SAL', lines: [{ account_id: travel, qty: 1, rate: rs(18000), description: 'October salary (sample)' }] });
+  doc({ doc_type: 'EXPENSE', doc_date: '2026-11-18', bank_account_id: bank, gst_mode: 'non_gst', notes: 'UPI SENT TO RAVI PARMAR FUEL', lines: [{ account_id: travel, qty: 1, rate: rs(1200), description: 'Fuel for site visits' }] });
+  set.run('director_names', 'Demo Director (sample)');
   // Vendor types: a manufacturing partner and a casual seller (the rest stay regular suppliers).
   db.prepare("UPDATE parties SET vendor_class = 'partner' WHERE id IN (?, ?)").run(om, patel);
   const lal = P('V06', 'Lal Electricals (counter sale)', 0, 1, '', 'Gujarat', '24', 'Grain Market, Jamnagar', '', 'Cash');
