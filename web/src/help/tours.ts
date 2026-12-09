@@ -105,10 +105,23 @@ export const TOURS: Tour[] = [
     steps: [
       { route: '/banking', target: 'bank-accounts', title: 'Your bank and cash accounts', body: 'Each card shows the balance in your books, the last statement imported and how many lines are still to do. Click a bank to work on it. Add another bank or cash account with the button at the top.' },
       { target: 'bank-tabs', title: 'Work through the tabs', body: 'To do lists statement lines not yet in the books. All lines shows everything with what happened to it. Import statement, Rules and Reconciliation are explained next.' },
-      { route: '/banking?tab=upload', target: 'bank-upload', title: 'Import a statement', body: 'Download the statement from net banking as CSV or Excel and choose it here. You see a preview first. Lines already imported are skipped, so overlapping dates are safe.' },
+      { route: '/banking?tab=upload', target: 'bank-upload', title: 'Import a statement', body: 'Download the statement from net banking as PDF, Excel or CSV and choose it here. A locked PDF asks for its password. The preview says how many lines are already in the app (from an earlier file or your Excel workbook); those are skipped, so overlapping dates are safe.' },
       { route: '/banking?tab=todo', title: 'One click per line', body: 'On To do, each line shows a suggestion. Post makes the receipt, payment, expense or transfer. The link button joins it to a voucher you already entered. Ignore is for reversals and duplicates. Sure matches can all be posted at once.' },
       { route: '/banking?tab=rules', target: 'bank-rules', title: 'Teach it once', body: 'A rule says what a line is when its narration contains some text, for example GUJARAT GAS is an Expense under Power & Fuel at 18%. Tick Remember in the Post window to save one from a real line.' },
       { route: '/banking?tab=brs', target: 'bank-brs', title: 'Reconcile', body: 'The bank reconciliation statement: book balance, cheques not yet cleared, statement lines not yet in the books, and the bank balance. When the difference is zero, books and bank agree.' },
+      { route: '/banking?tab=check', target: 'bank-check', title: 'Balance looks wrong? Bank check', body: 'Finds lines that are in the app twice and removes the copies in one click, shows the first day the books and the bank part ways, and flags cash below zero.' },
+    ],
+  },
+  {
+    id: 'director',
+    title: "Record the director's money",
+    summary: 'Loan from the director, expenses he pays himself, repayments and conversion to shares.',
+    group: 'Money',
+    page: '/director',
+    steps: [
+      { route: '/director', target: 'director-balances', title: 'What the company owes the director', body: 'The Director Loan Account is a liability: money the director gave the company, or company expenses he paid himself. Share capital is shown separately and grows only when shares are allotted.' },
+      { target: 'director-cases', title: 'Pick what happened', body: 'Director put money in, paid a company expense, was paid back, or the loan was turned into shares. Each card shows the entry the app makes. Fill in date and amount and press Post.' },
+      { route: '/banking?tab=check', target: 'bank-check', title: 'Already booked it as cash?', body: 'If his money was booked as a transfer from a "Director\'s cash" account, that account goes negative. Bank check lists those transfers with a Book as director loan button.' },
     ],
   },
   {

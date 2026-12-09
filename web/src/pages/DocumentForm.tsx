@@ -8,6 +8,7 @@ import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tab
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
+import { usePartyAddresses } from '../components/AddressBook';
 import { toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
@@ -164,9 +165,16 @@ export default function DocumentForm() {
   const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
   const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const addressBook = usePartyAddresses();
+  const partyAddresses = (doc?.party_id && addressBook.data?.[doc.party_id]) || [];
+  const billingAddresses = partyAddresses.filter((a) => a.kind !== 'shipping');
+  const shippingAddresses = partyAddresses.filter((a) => a.kind !== 'billing');
   const pickParty = (pid: number | null) => {
     const p = parties.data?.find((x) => x.id === pid);
-    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, ship_to: d.ship_to || p?.ship_to || '' } : d));
+    const book = (pid && addressBook.data?.[pid]) || [];
+    const ship = book.find((a) => a.is_default_shipping);
+    const bill = book.find((a) => a.is_default_billing);
+    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, bill_to: '', ship_to: (ship && ship.id !== bill?.id ? ship.text : '') || p?.ship_to || '' } : d));
   };
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
@@ -387,7 +395,7 @@ export default function DocumentForm() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {info.party !== 'none' && (
             <Field label={info.party === 'vendor' ? 'Vendor' : info.party === 'any' ? 'Party (customer or vendor)' : 'Customer'} className="col-span-2" tour="doc-party">
-              <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} />
+              <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} manage={{ to: info?.side === 'sales' ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}
           <Field label="Date">
@@ -550,7 +558,7 @@ export default function DocumentForm() {
                   <tr key={l.key} className="border-t border-slate-100 align-top">
                     <td className="pt-4 text-slate-500">{i + 1}</td>
                     <td>
-                      <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" />
+                      <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" manage={{ to: '/items', label: 'Edit items' }} />
                       {ledgerLines && !l.item_id && (
                         <Select className="mt-1" value={l.account_id ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { account_id: e.target.value ? Number(e.target.value) : null })}>
                           <option value="">or pick an expense ledger head…</option>
@@ -625,8 +633,26 @@ export default function DocumentForm() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
           <div className="grid grid-cols-2 gap-3">
-            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN') && (
-              <Field label="Ship to" className="col-span-2"><Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} /></Field>
+            {billingAddresses.length > 1 && (
+              <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">
+                <Select value={doc.bill_to ?? ''} disabled={!editable} onChange={(e) => set('bill_to', e.target.value)}>
+                  <option value="">Default: {billingAddresses.find((a) => a.is_default_billing)?.text ?? billingAddresses[0].text}</option>
+                  {billingAddresses.filter((a) => !a.is_default_billing).map((a) => <option key={a.id} value={a.text}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
+                </Select>
+              </Field>
+            )}
+            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN' || type === 'DELIVERY_CHALLAN') && (
+              <Field label="Ship to" className="col-span-2" hint={shippingAddresses.length ? 'Pick from the address book or type a one-off address' : 'Add delivery sites in the party\'s address book to pick them here'}>
+                <div className="space-y-1.5">
+                  {shippingAddresses.length > 0 && editable && (
+                    <Select value={shippingAddresses.find((a) => a.text === doc.ship_to)?.id ?? ''} onChange={(e) => set('ship_to', shippingAddresses.find((a) => a.id === Number(e.target.value))?.text ?? '')}>
+                      <option value="">{doc.ship_to ? 'Typed address (below)' : 'Same as billing address'}</option>
+                      {shippingAddresses.map((a) => <option key={a.id} value={a.id}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
+                    </Select>
+                  )}
+                  <Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} placeholder="Leave blank when it is the billing address" />
+                </div>
+              </Field>
             )}
             {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT' || type === 'OUTWARD_CHALLAN') && (
               <>

@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart';
 import { existsSync } from 'node:fs';
 import type { DB } from './db/index.js';
 import { audit, getSettings } from './db/index.js';
-import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, INWARD_CATEGORIES, CHALLAN_PURPOSES, isDocType } from './engine/doctypes.js';
+import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, isDocType } from './engine/doctypes.js';
 import {
   UserError,
   amendDocument,
@@ -30,6 +30,9 @@ import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerMasterRoutes } from './routes/masters.js';
+import { saveAddresses } from './engine/addresses.js';
+import { challanPurposes, inwardCategories } from './engine/lists.js';
 
 export interface AppOptions {
   db: DB;
@@ -49,7 +52,15 @@ function pick(body: Record<string, unknown>, fields: string[]) {
   return o;
 }
 
-function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accounts', fields: string[], validate?: (o: Record<string, unknown>, id?: number) => void) {
+function crud(
+  app: FastifyInstance,
+  db: DB,
+  table: 'parties' | 'items' | 'accounts',
+  fields: string[],
+  validate?: (o: Record<string, unknown>, id?: number) => void,
+  /** Runs after a save, with the whole body (e.g. the party's address book). */
+  after?: (id: number, body: Record<string, unknown>) => void,
+) {
   app.get(`/api/${table}`, async (req) => {
     const q = (req.query as { q?: string; all?: string }).q;
     const all = (req.query as { all?: string }).all;
@@ -68,9 +79,13 @@ function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accoun
     validate?.(o);
     const cols = Object.keys(o);
     try {
-      const r = db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(o);
-      audit(db, 'create', table, Number(r.lastInsertRowid), o);
-      return { id: Number(r.lastInsertRowid) };
+      const id = db.transaction(() => {
+        const r = db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(o);
+        after?.(Number(r.lastInsertRowid), req.body as Record<string, unknown>);
+        return Number(r.lastInsertRowid);
+      })();
+      audit(db, 'create', table, id, o);
+      return { id };
     } catch (e) {
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
@@ -80,10 +95,13 @@ function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accoun
     const o = pick(req.body as Record<string, unknown>, fields);
     validate?.(o, id);
     const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
-    if (!sets) return { id };
     try {
-      db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
+      db.transaction(() => {
+        if (sets) db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
+        after?.(id, req.body as Record<string, unknown>);
+      })();
     } catch (e) {
+      if (e instanceof UserError) throw e;
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
     audit(db, 'update', table, id, o);
@@ -115,6 +133,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
   await registerPhase4(app, db);
+  registerMasterRoutes(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({
@@ -122,8 +141,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     movementTypes: MOVEMENT_TYPES,
     dnReasons: DN_REASONS,
     adjReasons: ADJ_REASONS,
-    inwardCategories: INWARD_CATEGORIES,
-    challanPurposes: CHALLAN_PURPOSES,
+    inwardCategories: inwardCategories(db),
+    challanPurposes: challanPurposes(db),
     states: STATES,
   }));
 
@@ -158,6 +177,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       o.pan ??= (o.gstin as string).slice(2, 12);
     }
     if (o.state_code && !o.state) o.state = STATES[String(o.state_code).padStart(2, '0')] ?? null;
+  }, (id, body) => {
+    // The address book (sent as `addresses`) owns address and ship_to.
+    if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
   });
   crud(app, db, 'items', ITEM_FIELDS);
   crud(app, db, 'accounts', ACCOUNT_FIELDS);

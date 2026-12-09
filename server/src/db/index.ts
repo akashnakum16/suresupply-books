@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ensureCostingSchema } from './costing-schema.js';
 import { migratePartyCodes } from '../engine/masters.js';
+import { ensureLists } from '../engine/lists.js';
+import { migrateAddresses } from '../engine/addresses.js';
 
 export type DB = Database.Database;
 
@@ -52,6 +54,20 @@ export function migrate(db: DB) {
     migratePartyCodes(db);
     db.pragma('user_version = 4');
   }
+  if (version < 5) {
+    migrateV5(db);
+    db.pragma('user_version = 5');
+  }
+}
+
+/** v5: editable dropdown lists, party address book, Director Loan ledger. */
+function migrateV5(db: DB) {
+  // The v16 importer booked owner-paid expenses to this account; it becomes the Director Loan ledger.
+  const hasTag = db.prepare("SELECT 1 FROM accounts WHERE system_tag = 'DIRECTOR_LOAN'").get();
+  if (!hasTag) db.prepare("UPDATE accounts SET system_tag = 'DIRECTOR_LOAN' WHERE name = 'Director / Owner Current Account' AND system_tag IS NULL").run();
+  ensureSystemAccounts(db);
+  ensureLists(db);
+  migrateAddresses(db);
 }
 
 /** v2: non-stock inward notes, outward challans, and a location for goods out on returnable challans. */
@@ -209,6 +225,8 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   REPAIRS: ['Repairs & Maintenance', 'expense', 'Admin & General', 'Repairs'],
   OFFICE_EXP: ['Printing, Stationery & Office', 'expense', 'Admin & General', 'Office'],
   MISC_EXP: ['Miscellaneous Expenses', 'expense', 'Admin & General', 'General Office'],
+  // v5: money the director lends the company (or the company owes the director for expenses paid personally).
+  DIRECTOR_LOAN: ['Director Loan Account', 'liability', 'Loans', 'Unsecured Loans'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {

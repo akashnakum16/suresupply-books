@@ -8,19 +8,29 @@ import { confirmDiscard, toast } from '../components/Feedback';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
+import { AddressBook, type Address } from '../components/AddressBook';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
-export default function Parties() {
+/** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
+export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const qc = useQueryClient();
   const meta = useMeta();
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState('');
+  const [kind, setKind] = useState(role === 'customer' ? 'c' : role === 'vendor' ? 'v' : '');
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [addrDirty, setAddrDirty] = useState(false);
+  const open = async (p: Partial<Party>) => {
+    setErr('');
+    setAddrDirty(false);
+    setAddresses(p.id ? await api.get<Address[]>(`/api/parties/${p.id}/addresses`) : []);
+    setEdit(p);
+  };
   const [edit, setEdit] = useState<Partial<Party> | null>(null);
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
-  const dirty = useEditDirty(edit);
+  const dirty = useEditDirty(edit) || addrDirty;
   useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
@@ -28,7 +38,7 @@ export default function Parties() {
 
   const rows = data.filter(
     (p) =>
-      (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
+      (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''} ${p.address ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
       (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)),
   );
 
@@ -43,8 +53,10 @@ export default function Parties() {
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const body: Partial<Party> = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)) };
+      const body: Partial<Party> & { addresses?: Address[] } = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)), addresses };
       delete body.code;
+      delete body.address;
+      delete body.ship_to;
       if (!body.is_customer) body.customer_code = null;
       if (!body.is_vendor) body.vendor_code = null;
       if (edit!.id) await api.put(`/api/parties/${edit!.id}`, body);
@@ -54,6 +66,8 @@ export default function Parties() {
       saveStore.markSaved(name);
       toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['parties'] });
+      qc.invalidateQueries({ queryKey: ['party-addresses'] });
+      setAddrDirty(false);
       return true;
     } catch (e) {
       setErr((e as Error).message);
@@ -68,38 +82,55 @@ export default function Parties() {
   return (
     <div>
       <PageHeader
-        title="Customers & Vendors"
-        subtitle={`${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`}
-        actions={<Button variant="primary" onClick={async () => { const n = await next.refetch(); setEdit({ ...blank, customer_code: n.data?.customer ?? '' }); }}><Plus size={16} /> New party</Button>}
+        title={role === 'customer' ? 'Customers' : role === 'vendor' ? 'Vendors' : 'Customers & Vendors'}
+        subtitle={
+          role
+            ? `${data.filter((p) => (role === 'customer' ? p.is_customer : p.is_vendor)).length} ${role}s. ${role === 'customer' ? 'Codes C-001, C-002…' : 'Codes V-001, V-002…'} A firm you both buy from and sell to appears in both lists.`
+            : `${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`
+        }
+        actions={
+          <Button
+            variant="primary"
+            onClick={async () => {
+              const n = await next.refetch();
+              void open(role === 'vendor' ? { ...blank, is_customer: 0, is_vendor: 1, customer_code: '', vendor_code: n.data?.vendor ?? '' } : { ...blank, customer_code: n.data?.customer ?? '' });
+            }}
+          >
+            <Plus size={16} /> New {role ?? 'party'}
+          </Button>
+        }
       />
       <div className="mb-3 flex gap-2">
-        <Input className="!w-72" placeholder="Search name, code, GSTIN" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select className="!w-40" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">All</option>
-          <option value="c">Customers</option>
-          <option value="v">Vendors</option>
-        </Select>
+        <Input className="!w-72" placeholder="Search name, code, GSTIN, city" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!role && (
+          <Select className="!w-40" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">All</option>
+            <option value="c">Customers</option>
+            <option value="v">Vendors</option>
+          </Select>
+        )}
       </div>
       <Table>
         <thead>
-          <tr><th>Code</th><th>Name</th><th>Type</th><th>GSTIN</th><th>State</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
+          <tr><th>Code</th><th>Name</th>{!role && <th>Type</th>}<th>GSTIN</th><th>State</th><th>Billing address</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
         </thead>
         <tbody>
           {rows.map((p) => {
             const b = bal.get(p.id) ?? 0;
             return (
               <tr key={p.id} className={p.active ? '' : 'opacity-50'}>
-                <td className="whitespace-nowrap font-mono text-xs text-slate-500">{partyCodes(p)}</td>
-                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => setEdit(p)}>{p.name}</button></td>
-                <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>
+                <td className="whitespace-nowrap font-mono text-xs text-slate-500">{role === 'customer' ? (p.customer_code ? `C-${p.customer_code}` : '') : role === 'vendor' ? (p.vendor_code ? `V-${p.vendor_code}` : '') : partyCodes(p)}</td>
+                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => void open(p)}>{p.name}</button>{role && p.is_customer && p.is_vendor ? <span className="ml-1.5 text-[11px] text-slate-400">also {role === 'customer' ? 'vendor' : 'customer'}</span> : null}</td>
+                {!role && <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>}
                 <td className="font-mono text-xs">{p.gstin}</td>
                 <td>{p.state}</td>
+                <td className="max-w-56 truncate text-xs text-slate-500" title={p.address ?? ''}>{p.address}</td>
                 <td className="text-slate-500">{[p.contact_person, p.mobile].filter(Boolean).join(' · ')}</td>
                 <td className="num">{b === 0 ? '—' : <span className={b > 0 ? 'text-emerald-700' : 'text-red-600'}>{inr(Math.abs(b))} {b > 0 ? 'Dr' : 'Cr'}</span>}</td>
                 <td>
                   <RowActions
                     onView={() => setLedger(p)}
-                    onEdit={() => setEdit(p)}
+                    onEdit={() => void open(p)}
                     onDelete={() => void deleteMaster('parties', p, () => qc.invalidateQueries({ queryKey: ['parties'] }))}
                   />
                 </td>
@@ -132,8 +163,9 @@ export default function Parties() {
               {Object.entries(meta.data?.states ?? {}).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
             </Select>
           </Field>
-          <Field label="Billing address" className="col-span-3"><Input {...f('address')} /></Field>
-          <Field label="Default ship-to address" className="col-span-3"><Input {...f('ship_to')} /></Field>
+          <div className="col-span-3">
+            <AddressBook list={addresses} onChange={(l) => { setAddresses(l); setAddrDirty(true); }} partyGstin={edit?.gstin ?? ''} partyState={edit?.state_code ?? ''} />
+          </div>
           <Field label="Contact person"><Input {...f('contact_person')} /></Field>
           <Field label="Mobile"><Input {...f('mobile')} /></Field>
           <Field label="Email"><Input {...f('email')} /></Field>

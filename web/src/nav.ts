@@ -101,6 +101,7 @@ export const MODULES: NavModule[] = [
       { to: '/docs/EXPENSE', label: 'Expenses' },
       { to: '/docs/CONTRA', label: 'Contra' },
       { to: '/docs/JOURNAL', label: 'Journals' },
+      { to: '/director', label: "Director's Money" },
     ],
   },
   { key: 'gst', blurb: 'GSTR-1 and GSTR-3B figures ready to file.', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
@@ -116,11 +117,12 @@ export const MODULES: NavModule[] = [
   },
   { key: 'documents', blurb: 'Every PDF the app has saved, by type and month.', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
   {
-    key: 'masters', blurb: 'Customers, vendors, items, services and accounts.', action: { to: '/parties', label: 'Customers & vendors' },
+    key: 'masters', blurb: 'Customers, vendors, items, services and accounts.', action: { to: '/customers', label: 'Customers' },
     label: 'Masters',
     icon: Users,
     pages: [
-      { to: '/parties', label: 'Customers & Vendors' },
+      { to: '/customers', label: 'Customers' },
+      { to: '/vendors', label: 'Vendors' },
       { to: '/items', label: 'Items & Services' },
       { to: '/accounts', label: 'Chart of Accounts' },
     ],
@@ -131,6 +133,7 @@ export const MODULES: NavModule[] = [
     icon: Cog,
     pages: [
       { to: '/settings', label: 'Company & Settings' },
+      { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/help', label: 'Help & Tutorials' },
       { to: '/tours', label: 'Guided Tours' },

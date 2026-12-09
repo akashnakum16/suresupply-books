@@ -9,6 +9,7 @@ import type { DB } from '../db/index.js';
 import { audit, systemAccount } from '../db/index.js';
 import { UserError, saveDocument, postDocument, type DocIn } from './documents.js';
 import { openBills } from './allocations.js';
+import { pdfRows } from './pdfstatement.js';
 
 export interface StatementRow {
   date: string; // YYYY-MM-DD
@@ -42,7 +43,7 @@ export function parseDate(v: unknown): string | null {
 /** "1,23,456.78", "1234.5 Cr", "(500.00)" -> paise. */
 export function parseAmount(v: unknown): number {
   if (typeof v === 'number') return Math.round(v * 100);
-  const s = String(v ?? '').replace(/[₹,\s]/g, '').replace(/(cr|dr)$/i, '');
+  const s = String(v ?? '').replace(/[₹,\s]/g, '').replace(/^(inr|rs\.?)/i, '').replace(/\(?(cr|dr)\.?\)?$/i, '');
   if (!s || s === '-') return 0;
   const neg = /^\(.*\)$/.test(s);
   const n = Number(s.replace(/[()]/g, ''));
@@ -114,6 +115,11 @@ export function mapRows(raw: unknown[][]): StatementRow[] {
     raw[i].forEach((c, j) => {
       const t = String(c ?? '').trim();
       if (!t) return;
+      // One column for both ("Withdrawal (Dr)/ Deposit (Cr)"): an amount with Dr / Cr beside it.
+      if (m.amount === undefined && HEADERS[3][1].test(t) && HEADERS[4][1].test(t) && !/balance/i.test(t)) {
+        m.amount = j;
+        return;
+      }
       for (const [k, re] of HEADERS) {
         if (m[k] === undefined && re.test(t)) {
           // "Value Date" beats "Transaction Date" only when no date is mapped yet.
@@ -169,10 +175,10 @@ export function mapRows(raw: unknown[][]): StatementRow[] {
   return out;
 }
 
-export async function parseStatement(buf: Buffer, filename: string): Promise<StatementRow[]> {
+export async function parseStatement(buf: Buffer, filename: string, password?: string): Promise<StatementRow[]> {
   const name = filename.toLowerCase();
-  if (name.endsWith('.xls')) throw new UserError('Old .xls files are not supported. Download the statement as CSV or Excel (.xlsx), or open it in Excel and Save As .xlsx.');
-  if (name.endsWith('.pdf')) throw new UserError('PDF statements are not supported. Download the statement as CSV or Excel (.xlsx) from net banking.');
+  if (name.endsWith('.xls')) throw new UserError('Old .xls files are not supported. Download the statement as CSV, Excel (.xlsx) or PDF, or open it in Excel and Save As .xlsx.');
+  if (name.endsWith('.pdf') || buf.subarray(0, 5).toString('latin1') === '%PDF-') return mapRows(await pdfRows(buf, password));
   const raw = name.endsWith('.xlsx') || name.endsWith('.xlsm') ? await sheetRows(buf) : csvRows(buf.toString('utf8').replace(/^﻿/, ''));
   return mapRows(raw);
 }
@@ -187,7 +193,37 @@ function txnHash(bankId: number, r: StatementRow, seq: number) {
     .digest('hex');
 }
 
-/** Adds statement lines, skipping ones already imported, then matches them to vouchers already in the books. */
+/** Narration reduced to letters and digits, for comparing the same line exported in two formats. */
+const normNar = (s: string) => s.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+
+/**
+ * Is `a` (from a file) the same bank transaction as `b` (already in the app)? Same amount and direction,
+ * and the same running balance (dates may differ by a few days between "value date" and "transaction date"),
+ * or the same day with the same reference or narration. The Excel import and a net-banking download
+ * describe the same line differently, so the file hash alone can't tell.
+ */
+export function sameTxn(a: StatementRow, b: { txn_date: string; narration: string; ref_no: string | null; withdrawal: number; deposit: number; balance: number | null }) {
+  if (a.withdrawal !== b.withdrawal || a.deposit !== b.deposit) return false;
+  const days = daysBetween(a.date, b.txn_date);
+  if (a.balance !== null && b.balance !== null && a.balance === b.balance && days <= 4) return true;
+  if (days > 0) return false;
+  const ra = a.ref ? norm(a.ref).replace(/^(UPI|NEFT|RTGS|IMPS|CHQ)/, '') : '';
+  const rb = b.ref_no ? norm(b.ref_no).replace(/^(UPI|NEFT|RTGS|IMPS|CHQ)/, '') : '';
+  if (ra.length >= 6 && rb.length >= 6 && (ra === rb || normNar(b.narration).includes(ra) || normNar(a.narration).includes(rb))) return true;
+  const na = normNar(a.narration);
+  const nb = normNar(b.narration);
+  return na.length >= 8 && (na === nb || (na.length >= 16 && nb.length >= 16 && (na.startsWith(nb.slice(0, 16)) || nb.startsWith(na.slice(0, 16)))));
+}
+
+export interface DuplicateRow {
+  date: string;
+  narration: string;
+  withdrawal: number;
+  deposit: number;
+  existing: { id: number; txn_date: string; narration: string; status: string; doc_no: string | null; batch: string | null };
+}
+
+/** Adds statement lines, skipping ones already in the app (from an earlier file or the Excel import), then matches them to vouchers already in the books. */
 export function importStatement(db: DB, bankAccountId: number, rows: StatementRow[], batch = new Date().toISOString()) {
   const acc = db.prepare('SELECT kind, l2, system_tag FROM accounts WHERE id = ?').get(bankAccountId) as { kind: string; l2: string; system_tag: string } | undefined;
   if (!acc || acc.kind !== 'asset') throw new UserError('Pick the bank account this statement belongs to');
@@ -195,6 +231,19 @@ export function importStatement(db: DB, bankAccountId: number, rows: StatementRo
     `INSERT OR IGNORE INTO bank_txns(bank_account_id,txn_date,narration,ref_no,withdrawal,deposit,balance,hash,batch)
      VALUES (?,?,?,?,?,?,?,?,?)`,
   );
+  const from = rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date);
+  const to = rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date);
+  // Lines already in the app around these dates. Each one can stand for one line of the file only,
+  // so two genuine ₹2 charges on the same day are not both taken as copies of one.
+  const existing = db
+    .prepare(
+      `SELECT t.id, t.txn_date, t.narration, t.ref_no, t.withdrawal, t.deposit, t.balance, t.status, t.batch, d.doc_no
+         FROM bank_txns t LEFT JOIN documents d ON d.id = t.document_id
+        WHERE t.bank_account_id = ? AND t.txn_date BETWEEN date(?, '-5 days') AND date(?, '+5 days') ORDER BY t.txn_date, t.id`,
+    )
+    .all(bankAccountId, from, to) as (DuplicateRow['existing'] & { ref_no: string | null; withdrawal: number; deposit: number; balance: number | null })[];
+  const taken = new Set<number>();
+  const duplicates: DuplicateRow[] = [];
   let added = 0;
   const seen = new Map<string, number>();
   db.transaction(() => {
@@ -203,13 +252,20 @@ export function importStatement(db: DB, bankAccountId: number, rows: StatementRo
       const key = [r.date, r.narration, r.withdrawal, r.deposit].join('|');
       const seq = (seen.get(key) ?? 0) + 1;
       seen.set(key, seq);
+      const twin = existing.find((e) => !taken.has(e.id) && sameTxn(r, e));
+      if (twin) {
+        taken.add(twin.id);
+        duplicates.push({ date: r.date, narration: r.narration, withdrawal: r.withdrawal, deposit: r.deposit, existing: { id: twin.id, txn_date: twin.txn_date, narration: twin.narration, status: twin.status, doc_no: twin.doc_no, batch: twin.batch } });
+        continue;
+      }
       const res = ins.run(bankAccountId, r.date, r.narration, r.ref, r.withdrawal, r.deposit, r.balance, txnHash(bankAccountId, r, seq), batch);
-      added += res.changes;
+      if (res.changes) added++;
+      else duplicates.push({ date: r.date, narration: r.narration, withdrawal: r.withdrawal, deposit: r.deposit, existing: { id: 0, txn_date: r.date, narration: r.narration, status: 'same file', doc_no: null, batch: null } });
     }
   })();
   const matched = autoMatch(db, bankAccountId);
-  audit(db, 'bank_import', 'account', bankAccountId, { rows: rows.length, added, matched });
-  return { rows: rows.length, added, duplicates: rows.length - added, matched, from: rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date), to: rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date) };
+  audit(db, 'bank_import', 'account', bankAccountId, { rows: rows.length, added, duplicates: duplicates.length, matched });
+  return { rows: rows.length, added, duplicates: duplicates.length, duplicateRows: duplicates, matched, from, to };
 }
 
 /** Net movement of each posted voucher on a bank account (+ money in). */

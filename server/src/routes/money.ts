@@ -17,10 +17,14 @@ import {
   parseStatement,
   postTxn,
   reconciliation,
+  sameTxn,
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
+import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
+import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
+import { listValues } from '../engine/lists.js';
 import { PAY_MODES } from '../engine/doctypes.js';
 import { renderAccountLedger, renderPartyStatement, renderStockLedger } from '../print/statements.js';
 
@@ -38,7 +42,26 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     if (q.kind !== 'receivable' && q.kind !== 'payable') throw new UserError('kind must be receivable or payable');
     return billOutstanding(db, q.kind, { partyId: num(q.party_id), upto: q.upto });
   });
-  app.get('/api/pay-modes', async () => PAY_MODES);
+  app.get('/api/pay-modes', async () => {
+    try {
+      const v = listValues(db, 'pay_mode');
+      return v.length ? v : PAY_MODES;
+    } catch {
+      return PAY_MODES;
+    }
+  });
+
+  // ---- bank check: duplicates, where books and statement part ways, negative cash ----
+  app.get('/api/bank/check', async (req) => bankCheck(db, Number((req.query as { bank?: string }).bank)));
+  app.post('/api/bank/check/fix-duplicates', async (req) => {
+    const b = req.body as { bank: number; ids?: number[] };
+    return fixDuplicates(db, Number(b.bank), b.ids);
+  });
+  app.post('/api/bank/txns/:id/repost', async (req) => repostTxn(db, Number((req.params as { id: string }).id), req.body as PostTxnInput));
+
+  // ---- director's money ----
+  app.get('/api/director', async () => directorSummary(db));
+  app.post('/api/director/entry', async (req) => postDirectorEntry(db, req.body as DirectorEntry));
 
   // ---- bank and cash accounts ----
   app.get('/api/bank/accounts', async () => bankAccounts(db));
@@ -58,14 +81,31 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     if (!file) throw new UserError('Choose the statement file (CSV or Excel)');
     const bank = Number((file.fields.bank_account_id as { value?: string } | undefined)?.value ?? (req.query as { bank?: string }).bank);
     if (!bank) throw new UserError('Pick the bank account');
-    const rows = await parseStatement(await file.toBuffer(), file.filename);
+    const rows = await parseStatement(await file.toBuffer(), file.filename, (file.fields.password as { value?: string } | undefined)?.value);
     return importStatement(db, bank, rows, `${file.filename} @ ${new Date().toISOString()}`);
   });
   app.post('/api/bank/statements/preview', async (req) => {
     const file = await req.file();
     if (!file) throw new UserError('Choose the statement file');
-    const rows = await parseStatement(await file.toBuffer(), file.filename);
-    return { count: rows.length, rows: rows.slice(0, 20) };
+    const rows = await parseStatement(await file.toBuffer(), file.filename, (file.fields.password as { value?: string } | undefined)?.value);
+    const bank = Number((file.fields.bank_account_id as { value?: string } | undefined)?.value);
+    // How many of these lines are already in the app (from an earlier file or the Excel import).
+    let already = 0;
+    if (bank) {
+      const near = db
+        .prepare(`SELECT txn_date, narration, ref_no, withdrawal, deposit, balance, id FROM bank_txns WHERE bank_account_id = ? AND txn_date BETWEEN date(?, '-5 days') AND date(?, '+5 days')`)
+        .all(bank, rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date), rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date)) as { id: number; txn_date: string; narration: string; ref_no: string | null; withdrawal: number; deposit: number; balance: number | null }[];
+      const taken = new Set<number>();
+      for (const r of rows) {
+        const t = near.find((e) => !taken.has(e.id) && sameTxn(r, e));
+        if (t) {
+          taken.add(t.id);
+          already++;
+        }
+      }
+    }
+    const total = (k: 'withdrawal' | 'deposit') => rows.reduce((a, r) => a + r[k], 0);
+    return { count: rows.length, already, withdrawals: total('withdrawal'), deposits: total('deposit'), from: rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date), to: rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date), rows: rows.slice(0, 20) };
   });
   app.get('/api/bank/txns', async (req) => {
     const q = req.query as { bank?: string; status?: string; from?: string; to?: string; q?: string };

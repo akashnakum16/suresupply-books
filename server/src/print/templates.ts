@@ -158,7 +158,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   <div class="grid2">
     <div><div class="lbl">${partyLabel}</div>
       <div style="font-weight:700;font-size:12px">${esc(d.party_name)}</div>
-      <div>${esc(d.party_address)}</div>
+      <div>${esc(d.bill_to || d.party_address)}</div>
       ${d.party_gstin ? `<div>GSTIN: <b>${esc(d.party_gstin)}</b></div>` : ''}
       ${d.party_state ? `<div>State: ${esc(d.party_state)}</div>` : ''}
       ${d.ship_to ? `<div style="margin-top:6px"><span class="lbl">Ship To</span><div>${esc(d.ship_to)}</div></div>` : ''}

@@ -23,6 +23,8 @@ export interface ImportReport {
   issues: string[];
   checks: { label: string; excel: number; app: number; diff: number; unit: 'inr' | 'qty' }[];
   stockDiffs: { code: string; name: string; excel: number; app: number }[];
+  /** What was found twice and what the import did about it, so nothing is merged or dropped silently. */
+  duplicates?: { kind: string; detail: string; action: string }[];
 }
 
 export function cellValue(v: ExcelJS.CellValue): unknown {
@@ -62,6 +64,16 @@ export const gstPct = (v: unknown) => {
 };
 export const paise = (rupees: unknown) => Math.round(num(rupees) * 10000) / 100;
 export const key = (...parts: unknown[]) => parts.map((p) => str(p).toUpperCase()).join('§');
+
+const STATE_BY_NAME = Object.fromEntries(Object.entries(STATES).map(([c, n]) => [n.toUpperCase().replace(/[^A-Z]/g, ''), c]));
+export const stateCodeFor = (stCode: unknown, state: unknown, gstin: string | null) => {
+  let c = str(stCode).replace(/\D/g, '').padStart(2, '0');
+  if (c === '00' || !STATES[c]) c = '';
+  if (!c && gstin && /^\d{2}/.test(gstin) && STATES[gstin.slice(0, 2)]) c = gstin.slice(0, 2);
+  if (!c && str(state)) c = STATE_BY_NAME[str(state).toUpperCase().replace(/[^A-Z]/g, '')] ?? '';
+  return c || null;
+};
+
 
 export function readSheet(wb: ExcelJS.Workbook, name: string, firstHeader: string, presence?: string, maxScan = 6): Row[] {
   const ws = wb.getWorksheet(name);
@@ -111,7 +123,8 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
   }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as ArrayBuffer);
-  const report: ImportReport = { counts: {}, issues: [], checks: [], stockDiffs: [] };
+  const report: ImportReport = { counts: {}, issues: [], checks: [], stockDiffs: [], duplicates: [] };
+  const dup = (kind: string, detail: string, action: string) => report.duplicates!.push({ kind, detail, action });
   const count = (k: string, n = 1) => (report.counts[k] = (report.counts[k] ?? 0) + n);
   const issue = (s: string) => report.issues.push(s);
 
@@ -169,9 +182,8 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
       const name = str(r['Name']);
       if (!name) return;
       const gstin = str(r['GSTIN']).toUpperCase() || null;
-      let stateCode = str(r['St Code']).padStart(2, '0');
-      if ((!stateCode || stateCode === '00') && gstin) stateCode = gstin.slice(0, 2);
-      if (stateCode === '00') stateCode = '';
+      // St Code is a formula in the sheet; when Excel saved no result, take it from the GSTIN or the state name.
+      const stateCode = stateCodeFor(r['St Code'], r['State'], gstin && gstin.length === 15 ? gstin : null) ?? '';
       const map = kind === 'customer' ? customerId : vendorId;
       const col = kind === 'customer' ? 'customer_code' : 'vendor_code';
       const sheetCode = code;
@@ -181,6 +193,7 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
         while (db.prepare(`SELECT 1 FROM parties WHERE ${col} = ?`).get(`${code}-${n}`)) n++;
         const newCode = `${code}-${n}`;
         issue(`Code ${code} appears twice on the ${kind === 'vendor' ? 'Vendors' : 'Customers'} sheet (${prior.name} / ${name}). Documents with code ${code} were linked to ${prior.name}, as Excel does; ${name} was given code ${newCode}.`);
+        dup(`${kind === 'vendor' ? 'Vendors' : 'Customers'} sheet`, `Code ${code}: "${prior.name}" and "${name}"`, `Both kept; ${name} got code ${newCode}`);
         code = newCode;
       }
       // Same party on both sheets: one record that is both customer and vendor.
@@ -191,6 +204,7 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
           const cc = kind === 'customer' ? code : p.customer_code;
           const vc = kind === 'vendor' ? code : p.vendor_code;
           db.prepare(`UPDATE parties SET is_${kind} = 1, ${col} = ?, code = ? WHERE id = ?`).run(code, internalCode(cc, vc), same);
+          dup('Customers + Vendors', `"${name}" is on both sheets`, `Merged into one party that is both customer (C-${cc}) and vendor (V-${vc})`);
           if (!map.has(sheetCode)) map.set(sheetCode, same);
           return;
         }
@@ -230,7 +244,11 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
     const itemId = new Map<string, number>();
     for (const r of readSheet(wb, 'Items', 'Item Code')) {
       const code = str(r['Item Code']);
-      if (!code || itemId.has(code.toUpperCase())) continue;
+      if (!code) continue;
+      if (itemId.has(code.toUpperCase())) {
+        dup('Items sheet', `Item code ${code} appears more than once`, 'Only the first row was imported');
+        continue;
+      }
       const res = insItem.run({
         code,
         name: str(r['Description']) || code,

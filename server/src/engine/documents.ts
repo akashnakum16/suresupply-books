@@ -1,6 +1,7 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
-import { CHALLAN_PURPOSES, DOC_TYPES, INWARD_CATEGORIES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+import { challanPurposes, inwardCategories } from './lists.js';
 
 /** Party code shown on a document: customer code on sales documents, vendor code otherwise. */
 const SALES_TYPES = Object.entries(DOC_TYPES).filter(([, t]) => t.side === 'sales').map(([k]) => `'${k}'`).join(',');
@@ -65,6 +66,8 @@ export interface DocIn {
   return_due?: string | null;
   affects_stock?: boolean | number | null;
   ship_to?: string | null;
+  /** Billing address picked from the party's address book (blank = the party's default). */
+  bill_to?: string | null;
   terms?: string | null;
   validity?: string | null;
   transporter?: string | null;
@@ -105,6 +108,7 @@ export interface DocRow {
   total: number;
   extra: string | null;
   ship_to: string | null;
+  bill_to: string | null;
   terms: string | null;
   validity: string | null;
   transporter: string | null;
@@ -256,7 +260,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     // Outward challan: fill the expected-back date from the purpose (on approval = 6 months, Sec 31(7)).
     let returnDue = input.return_due || null;
     if (input.doc_type === 'OUTWARD_CHALLAN' && input.return_expected && !returnDue) {
-      const p = CHALLAN_PURPOSES.find((x) => x.name === input.reason);
+      const p = challanPurposes(db).find((x) => x.name === input.reason);
       returnDue = addDays(input.doc_date, p?.days || 30);
     }
 
@@ -276,6 +280,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       return_due: returnDue,
       affects_stock: input.affects_stock === null || input.affects_stock === undefined ? null : b(input.affects_stock),
       ship_to: input.ship_to ?? null,
+      bill_to: input.bill_to ?? null,
       terms: input.terms ?? null,
       validity: input.validity ?? null,
       transporter: input.transporter ?? null,
@@ -490,7 +495,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
 
   // Non-stock inward -> bill: each line goes to its own ledger head, else the category's default
   // (fixed asset or indirect expense), never Purchases - Goods.
-  const catTag = src.doc_type === 'MISC_INWARD' ? INWARD_CATEGORIES.find((c) => c.name === src.reason)?.account : undefined;
+  const catTag = src.doc_type === 'MISC_INWARD' ? inwardCategories(db).find((c) => c.name === src.reason)?.account : undefined;
   const defaultAcc = (l: LineRow) =>
     l.account_id ?? item(db, l.item_id)?.purchase_account_id ?? (src.doc_type === 'MISC_INWARD' ? systemAccount(db, catTag ?? 'MISC_EXP') : null);
   const lines: LineIn[] = [];
@@ -532,6 +537,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
     gst_mode: gstMode,
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
+    bill_to: src.bill_to,
     terms: src.terms,
     return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' ? 0 : src.return_expected,
     reason: target === 'MATERIAL_IN' ? `Return against ${src.doc_no}` : target === 'SALES_INVOICE' ? null : src.reason,

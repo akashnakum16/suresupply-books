@@ -10,6 +10,8 @@ import Books from './money/Books';
 import GstReturns from './money/GstReturns';
 import FilesPage from './money/Files';
 import Parties from './pages/Parties';
+import DirectorPage from './money/Director';
+import ListsPage from './pages/Lists';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
 import Stock from './pages/Stock';
@@ -36,6 +38,10 @@ import { SaveStatus } from './components/SaveStatus';
 const PAGES: [string, ReactNode][] = [
   ['/', <Dashboard />],
   ['/parties', <Parties />],
+  ['/customers', <Parties key="c" role="customer" />],
+  ['/vendors', <Parties key="v" role="vendor" />],
+  ['/director', <DirectorPage />],
+  ['/lists', <ListsPage />],
   ['/items', <Items />],
   ['/accounts', <Accounts />],
   ['/stock', <Stock />],

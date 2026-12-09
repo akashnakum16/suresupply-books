@@ -87,6 +87,7 @@ export interface Party {
   state_code: string | null;
   address: string | null;
   ship_to: string | null;
+  addresses?: unknown[];
   contact_person: string | null;
   mobile: string | null;
   email: string | null;
@@ -176,6 +177,7 @@ export interface Doc {
   return_due: string | null;
   affects_stock: number | null;
   ship_to: string | null;
+  bill_to?: string | null;
   terms: string | null;
   validity: string | null;
   transporter: string | null;

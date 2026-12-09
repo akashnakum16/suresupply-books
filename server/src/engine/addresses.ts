@@ -1,0 +1,171 @@
+/**
+ * Party address book: any number of billing and shipping addresses per customer or vendor.
+ * One billing and one shipping address are the defaults; they are copied into parties.address
+ * and parties.ship_to so prints, e-way bills and statements keep working unchanged.
+ */
+import type { DB } from '../db/index.js';
+import { STATES } from './tax.js';
+import { UserError } from './documents.js';
+
+export interface Address {
+  id?: number;
+  party_id?: number;
+  label: string | null;
+  kind: 'billing' | 'shipping' | 'both';
+  line1: string | null;
+  line2: string | null;
+  city: string | null;
+  state_code: string | null;
+  pincode: string | null;
+  gstin: string | null;
+  contact_person: string | null;
+  mobile: string | null;
+  is_default_billing: number;
+  is_default_shipping: number;
+  active: number;
+}
+
+export function ensureAddressSchema(db: DB) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS party_addresses (
+      id                  INTEGER PRIMARY KEY,
+      party_id            INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+      label               TEXT,
+      kind                TEXT NOT NULL DEFAULT 'both' CHECK (kind IN ('billing','shipping','both')),
+      line1               TEXT,
+      line2               TEXT,
+      city                TEXT,
+      state_code          TEXT,
+      pincode             TEXT,
+      gstin               TEXT,
+      contact_person      TEXT,
+      mobile              TEXT,
+      is_default_billing  INTEGER NOT NULL DEFAULT 0,
+      is_default_shipping INTEGER NOT NULL DEFAULT 0,
+      active              INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX IF NOT EXISTS ix_party_addr ON party_addresses(party_id);
+  `);
+  const docCols = (db.prepare('PRAGMA table_info(documents)').all() as { name: string }[]).map((c) => c.name);
+  if (!docCols.includes('bill_to')) db.exec('ALTER TABLE documents ADD COLUMN bill_to TEXT');
+}
+
+/** One-time copy of the old single address fields into the address book. */
+export function migrateAddresses(db: DB) {
+  ensureAddressSchema(db);
+  const parties = db.prepare('SELECT id, address, ship_to, state_code, gstin FROM parties').all() as { id: number; address: string | null; ship_to: string | null; state_code: string | null; gstin: string | null }[];
+  const has = db.prepare('SELECT 1 FROM party_addresses WHERE party_id = ?');
+  const ins = db.prepare(
+    `INSERT INTO party_addresses(party_id,label,kind,line1,state_code,pincode,gstin,is_default_billing,is_default_shipping)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  );
+  for (const p of parties) {
+    if (has.get(p.id)) continue;
+    const bill = p.address?.trim();
+    const ship = p.ship_to?.trim();
+    if (bill && (!ship || ship === bill)) ins.run(p.id, 'Main', 'both', bill, p.state_code, pincodeIn(bill), p.gstin, 1, 1);
+    else {
+      if (bill) ins.run(p.id, 'Main', 'billing', bill, p.state_code, pincodeIn(bill), p.gstin, 1, 0);
+      if (ship) ins.run(p.id, 'Delivery', 'shipping', ship, p.state_code, pincodeIn(ship), null, 0, 1);
+    }
+  }
+}
+
+const pincodeIn = (s: string | null | undefined) => s?.match(/\b(\d{6})\b/)?.[1] ?? null;
+
+/** The address as one block of text for prints: lines, city - PIN, state. */
+export function formatAddress(a: Partial<Address>) {
+  const cityPin = [a.city, a.pincode && !String(a.line1 ?? '').includes(a.pincode) && !String(a.line2 ?? '').includes(a.pincode) ? a.pincode : null].filter(Boolean).join(' - ');
+  const state = a.state_code && STATES[a.state_code] && !`${a.line1 ?? ''} ${a.line2 ?? ''}`.toLowerCase().includes(STATES[a.state_code].toLowerCase()) ? STATES[a.state_code] : null;
+  return [a.line1, a.line2, cityPin, state].map((x) => String(x ?? '').trim()).filter(Boolean).join(', ');
+}
+
+export function listAddresses(db: DB, partyId: number) {
+  return (db.prepare('SELECT * FROM party_addresses WHERE party_id = ? ORDER BY is_default_billing DESC, is_default_shipping DESC, id').all(partyId) as Address[]).map((a) => ({ ...a, text: formatAddress(a) }));
+}
+
+/** Every party's addresses, grouped (for pickers on document forms). */
+export function allAddresses(db: DB) {
+  const out: Record<number, ReturnType<typeof listAddresses>> = {};
+  for (const a of db.prepare('SELECT * FROM party_addresses WHERE active = 1 ORDER BY party_id, is_default_billing DESC, is_default_shipping DESC, id').all() as Address[]) {
+    (out[a.party_id!] ??= []).push({ ...a, text: formatAddress(a) });
+  }
+  return out;
+}
+
+/**
+ * Replaces a party's address book with the list sent from the party form (rows with an id are
+ * updated, rows without are added, rows left out are removed). Keeps exactly one default of each kind
+ * when there is an address that can be one, and mirrors the defaults into parties.address / ship_to.
+ */
+export function saveAddresses(db: DB, partyId: number, list: Partial<Address>[]) {
+  ensureAddressSchema(db);
+  const clean = (list ?? [])
+    .map((a) => ({
+      id: a.id ? Number(a.id) : undefined,
+      label: str(a.label),
+      kind: a.kind === 'billing' || a.kind === 'shipping' ? a.kind : ('both' as const),
+      line1: str(a.line1),
+      line2: str(a.line2),
+      city: str(a.city),
+      state_code: str(a.state_code),
+      pincode: str(a.pincode),
+      gstin: str(a.gstin)?.toUpperCase() ?? null,
+      contact_person: str(a.contact_person),
+      mobile: str(a.mobile),
+      is_default_billing: a.is_default_billing ? 1 : 0,
+      is_default_shipping: a.is_default_shipping ? 1 : 0,
+      active: a.active === 0 ? 0 : 1,
+    }))
+    .filter((a) => a.line1 || a.line2 || a.city);
+  for (const a of clean) {
+    if (a.pincode && !/^\d{6}$/.test(a.pincode)) throw new UserError(`PIN code "${a.pincode}" should be 6 digits`);
+  }
+  const canBill = (a: (typeof clean)[number]) => a.active && a.kind !== 'shipping';
+  const canShip = (a: (typeof clean)[number]) => a.active && a.kind !== 'billing';
+  // Exactly one default of each kind.
+  for (const [flag, can] of [['is_default_billing', canBill], ['is_default_shipping', canShip]] as const) {
+    let seen = false;
+    for (const a of clean) {
+      if (a[flag] && can(a) && !seen) seen = true;
+      else a[flag] = 0;
+    }
+    if (!seen) {
+      const first = clean.find(can);
+      if (first) first[flag] = 1;
+    }
+  }
+  db.transaction(() => {
+    const keep = clean.filter((a) => a.id).map((a) => a.id!);
+    db.prepare(`DELETE FROM party_addresses WHERE party_id = ? ${keep.length ? `AND id NOT IN (${keep.join(',')})` : ''}`).run(partyId);
+    const upd = db.prepare(
+      `UPDATE party_addresses SET label=@label, kind=@kind, line1=@line1, line2=@line2, city=@city, state_code=@state_code, pincode=@pincode, gstin=@gstin,
+         contact_person=@contact_person, mobile=@mobile, is_default_billing=@is_default_billing, is_default_shipping=@is_default_shipping, active=@active
+       WHERE id=@id AND party_id=@party_id`,
+    );
+    const ins = db.prepare(
+      `INSERT INTO party_addresses(party_id,label,kind,line1,line2,city,state_code,pincode,gstin,contact_person,mobile,is_default_billing,is_default_shipping,active)
+       VALUES (@party_id,@label,@kind,@line1,@line2,@city,@state_code,@pincode,@gstin,@contact_person,@mobile,@is_default_billing,@is_default_shipping,@active)`,
+    );
+    for (const a of clean) {
+      const row = { ...a, party_id: partyId };
+      if (a.id && upd.run(row).changes) continue;
+      ins.run({ ...row, id: undefined });
+    }
+    syncDefaults(db, partyId);
+  })();
+  return listAddresses(db, partyId);
+}
+
+/** Copies the default billing / shipping address into the party record. */
+export function syncDefaults(db: DB, partyId: number) {
+  const list = listAddresses(db, partyId);
+  const bill = list.find((a) => a.is_default_billing);
+  const ship = list.find((a) => a.is_default_shipping);
+  db.prepare('UPDATE parties SET address = ?, ship_to = ? WHERE id = ?').run(bill?.text ?? null, ship && ship.id !== bill?.id ? ship.text : null, partyId);
+}
+
+const str = (v: unknown) => {
+  const s = String(v ?? '').trim();
+  return s ? s : null;
+};

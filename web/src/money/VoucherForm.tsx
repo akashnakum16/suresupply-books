@@ -7,6 +7,7 @@ import { api, fmtDate, inr, today } from '../api';
 import { useAccounts, useMeta } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import DocumentForm from '../pages/DocumentForm';
 import { DocFiles } from './Files';
@@ -93,6 +94,8 @@ export default function VoucherForm() {
   const expenseOptions = useAccountOptions((a) => a.kind === 'expense' || a.kind === 'asset');
   const paidFromOptions = useAccountOptions((a) => ['asset', 'liability', 'equity'].includes(a.kind));
   const bankOptions = useMemo(() => (banks.data ?? []).map((b) => ({ value: b.id, label: b.name, sub: b.l2 ?? '' })), [banks.data]);
+  const quickLedger = useQuickLedger(type === 'EXPENSE' ? 'expense' : type === 'RECEIPT' ? 'income' : 'expense');
+  const quickParty = useQuickParty(type === 'RECEIPT' ? 'customer' : 'vendor');
 
   const existing = useQuery({ queryKey: ['document', id], queryFn: () => api.get<SavedDoc>(`/api/documents/${id}`), enabled: !!id });
   const doc = existing.data;
@@ -302,7 +305,7 @@ export default function VoucherForm() {
                 </div>
               ) : (
                 <div className="flex gap-1">
-                  <Combo className="flex-1" options={paidFromOptions} value={bankId} onChange={setBankId} disabled={!editable} placeholder="Bank / cash / owner" />
+                  <Combo className="flex-1" options={paidFromOptions} value={bankId} onChange={setBankId} disabled={!editable} placeholder="Bank / cash / Director Loan Account" manage={{ to: '/accounts', label: 'Edit ledgers' }} />
                   {editable && <Button size="sm" variant="ghost" title="Not paid yet" onClick={() => setUnpaid(true)}>Unpaid</Button>}
                 </div>
               )}
@@ -310,7 +313,7 @@ export default function VoucherForm() {
           )}
           {info.party !== 'none' && (
             <Field label={partyLabel} className="col-span-2">
-              <Combo options={partyOptions} value={partyId} onChange={(v) => { setPartyId(v); setAllocs([]); setManual(false); }} disabled={!editable} placeholder="Type name, code or GSTIN" />
+              <Combo options={partyOptions} value={partyId} onChange={(v) => { setPartyId(v); setAllocs([]); setManual(false); }} disabled={!editable} placeholder="Type name, code or GSTIN" onCreate={quickParty} createLabel="Add party" manage={{ to: type === 'RECEIPT' ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}
           {(type === 'RECEIPT' || type === 'PAYMENT' || type === 'EXPENSE') && (
@@ -381,6 +384,9 @@ export default function VoucherForm() {
                     onChange={(v) => (type === 'EXPENSE' ? pickExpenseHead(l.key, v) : setLine(l.key, { account_id: v }))}
                     disabled={!editable}
                     placeholder={type === 'EXPENSE' ? 'Rent, Fuel, Courier…' : 'Pick ledger'}
+                    onCreate={type === 'CONTRA' ? undefined : quickLedger}
+                    createLabel="Add ledger"
+                    manage={{ to: '/accounts', label: 'Edit ledgers' }}
                   />
                 </td>
                 {type === 'JOURNAL' && (
