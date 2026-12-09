@@ -675,12 +675,19 @@ export const ARTICLES: Article[] = [
     body: [
       { steps: [
         'Sidebar › Money › **Expenses** › New.',
-        'Pick the expense ledger head, the vendor (if any) and the amount.',
+        'Under **Paid to**, choose who got the money:',
         'Choose the GST type: **GST bill**, **RCM** (you pay the GST) or **No GST**. Turn **ITC** off if you cannot claim it.',
         'Choose how it was paid: from **bank**, **cash**, by the **owner**, or **Unpaid** (you pay it later with a Payment).',
         'Save & post.',
       ] },
-      { tip: 'For stock items or a vendor bill with many lines, use a [Purchase Bill](help:purchase-bill) instead.' },
+      { list: [
+        '**Vendor:** anyone in your Vendors list. Typing a new name offers **Add as casual seller**, which needs only the name.',
+        '**Employee:** salary, a reimbursement or any payment to a staff member. Paid from the bank, it shows on their [Employee Money](/employees) statement as "paid direct" and does not change their balance. Left **Unpaid**, it is added to what you owe them, on their own account, not to Creditors.',
+        '**Anyone else:** a shop, auto driver or tea stall you will not deal with again. Type just the name; no master is created. It must be paid now (bank or cash); to owe someone, add them as a vendor.',
+      ] },
+      { p: 'Then pick the expense head(s) and amounts.' },
+      { p: '**Which vendors need full details?** In Masters, each vendor has a **Vendor type**: **Manufacturing partner** (makes or processes parts for you; keep GSTIN, addresses, contacts, bank), **Regular supplier** (GSTIN and billing address are enough) or **Casual seller** (name only). Filter the Vendors list by type.' },
+      { tip: 'For stock items or a vendor bill with many lines, use a [Purchase Bill](help:purchase-bill) instead. An employee who paid from their own pocket: use [Employee Money](/employees) › Claim, or pick the Employee Advances & Claims account as **Paid from**.' },
     ],
   },
   {

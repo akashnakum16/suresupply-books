@@ -60,6 +60,8 @@ export interface DocIn {
   party_id?: number | null;
   party_ref?: string | null;
   party_ref_date?: string | null;
+  /** Expense vouchers: a one-off payee with no party record (a shop, a mechanic). */
+  payee?: string | null;
   against_id?: number | null;
   place_of_supply?: string | null;
   gst_mode?: GstMode;
@@ -93,6 +95,7 @@ export interface DocRow {
   status: 'draft' | 'posted' | 'cancelled';
   party_ref: string | null;
   party_ref_date: string | null;
+  payee?: string | null;
   against_id: number | null;
   place_of_supply: string | null;
   is_interstate: number;
@@ -278,6 +281,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       party_id: input.party_id ?? null,
       party_ref: input.party_ref ?? null,
       party_ref_date: input.party_ref_date ?? null,
+      payee: input.doc_type === 'EXPENSE' && !input.party_id ? String(input.payee ?? '').trim() || null : null,
       against_id: input.against_id ?? null,
       place_of_supply: pos,
       is_interstate: b(inter),
@@ -376,7 +380,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
 export function getDocument(db: DB, id: number) {
   const doc = db
     .prepare(
-      `SELECT d.*, p.name AS party_name, ${PARTY_CODE_SQL} AS party_code, p.gstin AS party_gstin, p.state AS party_state,
+      `SELECT d.*, COALESCE(p.name, d.payee) AS party_name, ${PARTY_CODE_SQL} AS party_code, p.gstin AS party_gstin, p.state AS party_state,
               p.address AS party_address, a.doc_no AS against_no, a.doc_type AS against_type, ba.name AS bank_account_name
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN documents a ON a.id = d.against_id
          LEFT JOIN accounts ba ON ba.id = d.bank_account_id
@@ -452,14 +456,14 @@ export function listDocuments(db: DB, f: ListFilter) {
     args.to = f.to;
   }
   if (f.q) {
-    where.push('(d.doc_no LIKE @q OR d.party_ref LIKE @q OR p.name LIKE @q)');
+    where.push('(d.doc_no LIKE @q OR d.party_ref LIKE @q OR p.name LIKE @q OR d.payee LIKE @q)');
     args.q = `%${f.q}%`;
   }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const rows = db
     .prepare(
       `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, d.party_ref, d.taxable, d.cgst, d.sgst, d.igst, d.total,
-              d.reason, d.return_expected, p.name AS party_name, ${PARTY_CODE_SQL} AS party_code,
+              d.reason, d.return_expected, COALESCE(p.name, d.payee) AS party_name, ${PARTY_CODE_SQL} AS party_code,
               (SELECT COUNT(*) FROM document_lines l WHERE l.document_id = d.id) AS line_count
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id ${w}
         ORDER BY d.doc_date DESC, d.id DESC LIMIT @limit OFFSET @offset`,
@@ -947,7 +951,11 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       const itc = doc.itc_eligible === 1 && (doc.gst_mode === 'gst' || doc.gst_mode === 'rcm');
       // Paid now: straight from bank / cash. Unpaid: owed to the payee.
       if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, party_id: doc.bank_account_id === acc('EMPLOYEES') ? pid : null, debit: 0, credit: doc.total, narration: nar });
-      else out.push({ account_id: acc('CREDITORS'), party_id: pid, debit: 0, credit: doc.total, narration: nar });
+      else {
+        // Unpaid: an employee's claim goes to their own account; anyone else is a creditor.
+        const toEmployee = pid && (db.prepare('SELECT is_employee FROM parties WHERE id = ?').get(pid) as { is_employee: number } | undefined)?.is_employee;
+        out.push({ account_id: acc(toEmployee ? 'EMPLOYEES' : 'CREDITORS'), party_id: pid, debit: 0, credit: doc.total, narration: nar });
+      }
       for (const l of doc.lines) {
         const extra = !itc && doc.gst_mode === 'gst' ? l.cgst + l.sgst + l.igst : 0;
         out.push({ account_id: l.account_id ?? purchAcc(l), debit: l.taxable + extra, credit: 0, narration: l.description ? `${nar} - ${l.description}` : nar });
@@ -1036,7 +1044,9 @@ function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>)
       const a = db.prepare('SELECT kind FROM accounts WHERE id = ?').get(doc.bank_account_id) as { kind: string } | undefined;
       if (!a || !['asset', 'liability', 'equity'].includes(a.kind)) throw new UserError('"Paid from" must be a bank, cash or balance-sheet account');
     }
-    if (!doc.bank_account_id && !doc.party_id) throw new UserError('Pick who it was paid to, or the bank / cash it was paid from');
+    if (!doc.bank_account_id && !doc.party_id) {
+      throw new UserError(doc.payee ? `Pick the bank or cash it was paid from. To book it as owed to ${doc.payee}, add them as a vendor first.` : 'Pick who it was paid to, or the bank / cash it was paid from');
+    }
   }
   for (const l of doc.lines) {
     if (l.taxable <= 0 && t !== 'JOURNAL') throw new UserError(`Line ${l.line_no}: amount must be more than zero`);

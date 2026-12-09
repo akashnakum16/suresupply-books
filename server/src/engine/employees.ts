@@ -79,8 +79,19 @@ export function employeeLedger(db: DB, employeeId: number) {
         WHERE g.account_id = ? AND g.party_id = ? ORDER BY g.entry_date, g.id`,
     )
     .all(emp, employeeId) as { entry_date: string; debit: number; credit: number; narration: string | null; document_id: number | null; doc_type: string | null; doc_no: string | null; notes: string | null; party_ref: string | null }[];
+  // Also list what was paid straight to them from the bank or cash (salary, reimbursement by expense voucher).
+  // These don't change what they owe or are owed, so they show as information only.
+  const direct = db
+    .prepare(
+      `SELECT d.doc_date AS entry_date, 0 AS debit, 0 AS credit, d.total AS paid_direct, d.id AS document_id, d.doc_type, d.doc_no, d.notes, d.party_ref,
+              (SELECT group_concat(COALESCE(l.description, a.name), ', ') FROM document_lines l LEFT JOIN accounts a ON a.id = l.account_id WHERE l.document_id = d.id) AS narration
+         FROM documents d
+        WHERE d.doc_type = 'EXPENSE' AND d.status = 'posted' AND d.party_id = ? AND d.bank_account_id IS NOT NULL AND d.bank_account_id != ?`,
+    )
+    .all(employeeId, emp) as (typeof rows[number] & { paid_direct: number })[];
+  const all = [...rows.map((r) => ({ ...r, paid_direct: 0 })), ...direct].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
   let run = 0;
-  return rows.map((r) => ({ ...r, balance: (run += r.debit - r.credit) }));
+  return all.map((r) => ({ ...r, balance: (run += r.debit - r.credit) }));
 }
 
 export function postEmployeeEntry(db: DB, e: EmployeeEntry) {

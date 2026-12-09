@@ -12,7 +12,7 @@ import { toPaise, useAccountOptions, useBankAccounts } from './shared';
 
 type Kind = 'advance' | 'claim' | 'bill_paid' | 'reimburse' | 'return';
 interface Emp { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null }
-interface LedgerRow { entry_date: string; debit: number; credit: number; narration: string | null; doc_no: string | null; doc_type: string | null; notes: string | null; party_ref: string | null; balance: number }
+interface LedgerRow { entry_date: string; debit: number; credit: number; narration: string | null; doc_no: string | null; doc_type: string | null; notes: string | null; party_ref: string | null; balance: number; paid_direct?: number }
 interface OpenBill { id: number; doc_no: string; doc_date: string; party_id: number; party_ref: string | null; balance: number }
 
 const CASES: { kind: Kind; icon: typeof Wallet; title: string; when: string }[] = [
@@ -216,11 +216,11 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
             <thead><tr><th>Date</th><th>Voucher</th><th>Details</th><th className="!text-right">Given / paid to them</th><th className="!text-right">Spent / returned</th><th className="!text-right">Balance</th></tr></thead>
             <tbody>
               {[...ledger.data].reverse().map((r, i) => (
-                <tr key={i}>
+                <tr key={i} className={r.paid_direct ? 'text-slate-500' : ''}>
                   <td className="whitespace-nowrap">{fmtDate(r.entry_date)}</td>
                   <td className="whitespace-nowrap">{r.doc_no}</td>
-                  <td className="max-w-80 truncate" title={r.narration ?? ''}>{r.notes ?? r.narration}</td>
-                  <td className="num">{r.debit ? `₹${inr(r.debit)}` : ''}</td>
+                  <td className="max-w-80 truncate" title={r.narration ?? ''}>{r.paid_direct ? `Paid direct (expense): ${r.notes ?? r.narration ?? ''}` : r.notes ?? r.narration}</td>
+                  <td className="num">{r.paid_direct ? <span title="Paid straight from bank or cash; does not change the balance">₹{inr(r.paid_direct)} (direct)</span> : r.debit ? `₹${inr(r.debit)}` : ''}</td>
                   <td className="num">{r.credit ? `₹${inr(r.credit)}` : ''}</td>
                   <td className="num">{r.balance === 0 ? '—' : r.balance > 0 ? `₹${inr(r.balance)} with them` : `₹${inr(-r.balance)} owed`}</td>
                 </tr>

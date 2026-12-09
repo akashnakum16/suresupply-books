@@ -82,6 +82,8 @@ export interface Party {
   name: string;
   is_customer: number;
   pan?: string | null;
+  is_employee?: number;
+  vendor_class?: 'partner' | 'supplier' | 'casual';
   is_vendor: number;
   gstin: string | null;
   state: string | null;

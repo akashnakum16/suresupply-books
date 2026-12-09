@@ -59,3 +59,31 @@ describe('employee money', () => {
     expect(listEmployees(db)[0].balance).toBe(250000);
   });
 });
+
+describe('expense voucher paid to', () => {
+  it('an employee directly shows on their statement; unpaid goes to their account; anyone else by name', async () => {
+    const meena = saveEmployee(db, { name: 'Meena' });
+    const sal = Number(db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Salary','expense','Admin & General','Staff')").run().lastInsertRowid);
+    // Paid straight from the bank: no balance with her, but it is on her statement.
+    const paid = saveDocument(db, { doc_type: 'EXPENSE', doc_date: '2026-12-05', party_id: meena, bank_account_id: bank, gst_mode: 'non_gst', lines: [{ account_id: sal, qty: 1, rate: 1500000, description: 'Nov salary' }] });
+    postDocument(db, paid);
+    let led = employeeLedger(db, meena);
+    expect(led).toHaveLength(1);
+    expect(led[0]).toMatchObject({ paid_direct: 1500000, balance: 0 });
+    // Not paid yet: owed to her on her own account, not to creditors.
+    const owed = saveDocument(db, { doc_type: 'EXPENSE', doc_date: '2026-12-06', party_id: meena, gst_mode: 'non_gst', lines: [{ account_id: courier, qty: 1, rate: 30000 }] });
+    postDocument(db, owed);
+    led = employeeLedger(db, meena);
+    expect(led.at(-1)!.balance).toBe(-30000);
+    expect(bal(systemAccount(db, 'CREDITORS'))).toBe(0);
+    // A one-off payee: just a name, paid from bank.
+    const shop = saveDocument(db, { doc_type: 'EXPENSE', doc_date: '2026-12-06', payee: 'Shree Hardware', bank_account_id: bank, gst_mode: 'non_gst', lines: [{ account_id: courier, qty: 1, rate: 25000 }] });
+    postDocument(db, shop);
+    const { listDocuments, getDocument } = await import('../src/engine/documents.js');
+    expect(getDocument(db, shop)!.party_name).toBe('Shree Hardware');
+    expect((listDocuments(db, { doc_type: 'EXPENSE', q: 'Hardware' }) as { party_name: string }[]).map((r) => r.party_name)).toEqual(['Shree Hardware']);
+    // Unpaid to a one-off payee isn't possible: there is no account to owe.
+    const bad = saveDocument(db, { doc_type: 'EXPENSE', doc_date: '2026-12-06', payee: 'Tea stall', gst_mode: 'non_gst', lines: [{ account_id: courier, qty: 1, rate: 2000 }] });
+    expect(() => postDocument(db, bad)).toThrow(/add them as a vendor/);
+  });
+});

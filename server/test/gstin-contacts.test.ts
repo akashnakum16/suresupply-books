@@ -102,3 +102,16 @@ describe('GSTIN from the GST portal search (desktop window)', () => {
     expect(findTaxpayer({ captcha: 'wrong' }, G)).toBeNull();
   });
 });
+
+describe('vendor type', () => {
+  it('defaults to regular supplier, keeps partner/casual, refuses anything else', async () => {
+    const app = await buildApp({ db });
+    const a = json(await app.inject({ method: 'POST', url: '/api/parties', payload: { name: 'Varahi', is_vendor: 1, vendor_code: '801', vendor_class: 'partner' } })).id;
+    const b = json(await app.inject({ method: 'POST', url: '/api/parties', payload: { name: 'Corner shop', is_vendor: 1, vendor_code: '802' } })).id;
+    const cls = (id: number) => (db.prepare('SELECT vendor_class FROM parties WHERE id = ?').get(id) as { vendor_class: string }).vendor_class;
+    expect([cls(a), cls(b)]).toEqual(['partner', 'supplier']);
+    expect((await app.inject({ method: 'PUT', url: `/api/parties/${b}`, payload: { name: 'Corner shop', vendor_class: 'casual' } })).statusCode).toBe(200);
+    expect(cls(b)).toBe('casual');
+    expect((await app.inject({ method: 'PUT', url: `/api/parties/${b}`, payload: { name: 'Corner shop', vendor_class: 'big' } })).statusCode).toBe(400);
+  });
+});
