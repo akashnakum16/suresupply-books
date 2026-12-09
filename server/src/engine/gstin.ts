@@ -67,14 +67,38 @@ export async function lookupGstin(db: DB, raw: string, fetcher: typeof fetch = f
   if (body.error || !t) {
     return { ...info, note: `The GST look-up service said: ${String(body.message ?? 'no details found')}. State and PAN were filled in from the number.` };
   }
-  const pr = (t.pradr as { addr?: Addr } | undefined)?.addr;
-  const extra = ((t.adadr as { addr?: Addr }[] | undefined) ?? []).map((x, i) => mapAddr(x.addr, `Branch ${i + 1}`, info.state_code));
-  const addresses = [mapAddr(pr, 'Registered office', info.state_code), ...extra].filter((x): x is GstinAddress => !!x);
+  return fromTaxpayer(info, t);
+}
+
+type AddrBlock = { addr?: Addr; adr?: string } | undefined;
+function blockAddr(b: AddrBlock, label: string, fallbackState: string): GstinAddress | null {
+  if (!b) return null;
+  if (b.addr) return mapAddr(b.addr, label, fallbackState);
+  if (b.adr) {
+    // Public search gives one line: "…, Jamnagar, Gujarat, 361004".
+    const text = String(b.adr).trim();
+    const pin = text.match(/(\d{6})\s*$/)?.[1] ?? '';
+    const parts = text.replace(/,?\s*\d{6}\s*$/, '').split(',').map((x) => x.trim()).filter(Boolean);
+    const stateIdx = parts.findIndex((x) => STATE_BY_NAME[x.toLowerCase()]);
+    const state_code = stateIdx >= 0 ? STATE_BY_NAME[parts[stateIdx].toLowerCase()] : fallbackState;
+    if (stateIdx >= 0) parts.splice(stateIdx, 1);
+    const city = parts.length > 1 ? parts.pop()! : '';
+    const half = Math.ceil(parts.length / 2);
+    return { label, line1: parts.slice(0, half).join(', '), line2: parts.slice(half).join(', '), city, pincode: pin, state_code };
+  }
+  return null;
+}
+
+/** Map a taxpayer record (look-up service or the GST portal's own search) onto the form. */
+export function fromTaxpayer(info: GstinInfo, t: Record<string, unknown>): GstinInfo {
+  const extra = ((t.adadr as AddrBlock[] | undefined) ?? []).map((x, i) => blockAddr(x, `Branch ${i + 1}`, info.state_code));
+  const addresses = [blockAddr(t.pradr as AddrBlock, 'Registered office', info.state_code), ...extra].filter((x): x is GstinAddress => !!x);
   const trade = String(t.tradeNam ?? '').trim();
   const legal = String(t.lgnm ?? '').trim();
   return {
     ...info,
     online: true,
+    note: undefined,
     name: trade || legal,
     trade_name: trade,
     legal_name: legal,

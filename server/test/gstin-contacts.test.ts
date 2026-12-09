@@ -81,3 +81,24 @@ describe('report PDF', () => {
     expect(page.body).not.toContain('alert(1)');
   });
 });
+
+describe('GSTIN from the GST portal search (desktop window)', () => {
+  it('maps the portal record, including a one-line address, and refuses another GSTIN', async () => {
+    const app = await buildApp({ db });
+    const rec = { gstin: G, lgnm: 'RELIANCE PARTS PRIVATE LIMITED', tradeNam: 'Reliance Parts', sts: 'Active', rgdt: '01/07/2017',
+      pradr: { adr: 'Plot 12, GIDC Phase 2, Road 3, Udyognagar, Jamnagar, Gujarat, 361004' } };
+    const r = await app.inject({ method: 'POST', url: `/api/gstin/${G}/portal`, payload: rec });
+    expect(r.statusCode).toBe(200);
+    expect(json(r)).toMatchObject({ online: true, name: 'Reliance Parts', pan: 'AAACR5055K', state_code: '24' });
+    expect(json(r).addresses[0]).toEqual({ label: 'Registered office', line1: 'Plot 12, GIDC Phase 2', line2: 'Road 3, Udyognagar', city: 'Jamnagar', pincode: '361004', state_code: '24' });
+    expect((await app.inject({ method: 'POST', url: `/api/gstin/${G}/portal`, payload: { ...rec, gstin: '27AAACR5055K1ZB' } })).statusCode).toBe(400);
+  });
+
+  it('finds the taxpayer record inside whatever JSON the portal sends', async () => {
+    const { createRequire } = await import('node:module');
+    const { findTaxpayer } = createRequire(import.meta.url)('../../electron/gstportal.cjs');
+    expect(findTaxpayer({ status: 1, data: { gstin: G, lgnm: 'X' } }, G)).toEqual({ gstin: G, lgnm: 'X' });
+    expect(findTaxpayer({ data: { gstin: '27AAACR5055K1ZB', lgnm: 'Y' } }, G)).toBeNull();
+    expect(findTaxpayer({ captcha: 'wrong' }, G)).toBeNull();
+  });
+});

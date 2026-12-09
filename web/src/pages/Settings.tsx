@@ -33,7 +33,7 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   },
   {
     title: 'GSTIN look-up',
-    fields: [['gst_lookup_key', 'GST look-up key (Appyflow key_secret). Optional: without it, "Fetch details" fills only state and PAN. With it, the registered name and address come from the GST portal (paid per look-up).']],
+    fields: [['gst_lookup_key', 'GST look-up key (Appyflow key_secret). Optional: you don\'t need it. Without it, Fetch details opens the GST portal\'s free search (you type the captcha). With it, details come back without a captcha (paid per look-up).']],
   },
 ];
 

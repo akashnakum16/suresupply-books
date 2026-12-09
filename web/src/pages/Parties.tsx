@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Merge } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { desktop } from '../desktop';
 import { Combo } from '../components/Combo';
 import { api, inr, partyCodes, type Party } from '../api';
 import { useMeta } from '../hooks';
@@ -17,7 +18,7 @@ import { ContactsBook, type Contact } from '../components/ContactsBook';
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
 /** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
-function GstinResult({ r, selfId }: { r: GstinInfo; selfId?: number }) {
+function GstinResult({ r, selfId, desktopPortal }: { r: GstinInfo; selfId?: number; desktopPortal: boolean }) {
   const dup = r.existing && r.existing.id !== selfId;
   return (
     <div className={`col-span-3 -mt-1 rounded-lg border px-3 py-2 text-xs ${r.online ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
@@ -27,7 +28,9 @@ function GstinResult({ r, selfId }: { r: GstinInfo; selfId?: number }) {
         <>
           <p><b>Filled in from the number:</b> state {r.state} ({r.state_code}), PAN {r.pan}{r.entity ? `, ${r.entity}` : ''}.</p>
           <p className="mt-1">{r.note?.includes('look-up key') || !r.note
-            ? <>The registered name and address need a GST look-up key (the GST portal has no free service for apps). Add one in <Link className="font-medium underline" to="/settings">Settings › GSTIN look-up</Link>, or </>
+            ? desktopPortal
+              ? <>The GST portal search window was closed, so the name and address weren't fetched. Press Fetch details again and type the captcha, or </>
+              : <>The name and address come from the GST portal's search in the desktop app (free, you type the captcha), or with a look-up key in <Link className="font-medium underline" to="/settings">Settings › GSTIN look-up</Link>. Here you can </>
             : <>{r.note} You can also </>}
             <a className="font-medium underline" href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noreferrer">search this GSTIN on the GST portal</a> and copy the name and address.</p>
         </>
@@ -54,6 +57,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [gstNote, setGstNote] = useState('');
   const [gstRes, setGstRes] = useState<GstinInfo | null>(null);
+  const [portalWait, setPortalWait] = useState(false);
   const [fetching, setFetching] = useState(false);
   const open = async (p: Partial<Party>) => {
     setErr('');
@@ -71,8 +75,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
     setFetching(true);
     setGstNote('');
     setGstRes(null);
-    try {
-      const r = await api.get<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}`);
+    const apply = (r: GstinInfo) => {
       setEdit((x) => ({ ...x, gstin: r.gstin, state_code: r.state_code, state: r.state, name: x?.name || r.name || '', pan: r.pan } ));
       if (r.addresses?.length) {
         const have = new Set(addresses.map((a) => `${a.line1 ?? ''}|${a.pincode ?? ''}`.toLowerCase()));
@@ -85,6 +88,18 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
         if (added.length) { setAddresses([...addresses, ...added]); setAddrDirty(true); }
       }
       setGstRes(r);
+    };
+    try {
+      const r = await api.get<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}`);
+      apply(r);
+      // Desktop app, no paid key: use the GST portal's own free search in a window (the user types the captcha).
+      const portal = desktop()?.gstPortalLookup;
+      if (!r.online && portal) {
+        setPortalWait(true);
+        const p = await portal(g).finally(() => setPortalWait(false));
+        if (p.ok && p.data) apply(await api.post<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}/portal`, p.data));
+        else if (p.error) setGstNote(p.error);
+      }
     } catch (e) {
       setGstNote((e as Error).message);
     } finally {
@@ -258,7 +273,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           <Field label="GSTIN" hint="Type it and press Fetch details">
             <div className="flex gap-1.5">
               <Input {...f('gstin')} className="uppercase" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void fetchGstin(); } }} />
-              <Button size="sm" onClick={() => void fetchGstin()} disabled={fetching}>{fetching ? 'Fetching…' : 'Fetch details'}</Button>
+              <Button size="sm" onClick={() => void fetchGstin()} disabled={fetching}>{portalWait ? 'Waiting for portal…' : fetching ? 'Fetching…' : 'Fetch details'}</Button>
             </div>
           </Field>
           <Field label="PAN"><Input {...f('pan')} className="uppercase" maxLength={10} /></Field>
@@ -269,7 +284,8 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
             </Select>
           </Field>
           {gstNote && <div className="col-span-3 -mt-1"><Alert>{gstNote}</Alert></div>}
-          {gstRes && <GstinResult r={gstRes} selfId={edit?.id} />}
+          {portalWait && <p className="col-span-3 -mt-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><b>The GST portal's search is open in a new window.</b> Type the characters from the picture and press Search. The name and address come back here by themselves. Close that window to skip.</p>}
+          {gstRes && !portalWait && <GstinResult r={gstRes} selfId={edit?.id} desktopPortal={!!desktop()?.gstPortalLookup} />}
           <p className="col-span-3 -mb-1 text-xs text-slate-500">
             These are <b>{edit?.name || 'this party'}'s own</b> addresses. Billing = the address on their GST registration, printed as Bill to / Billed by.
             Shipping = {edit?.is_vendor && !edit?.is_customer ? 'where their goods are dispatched from' : 'where we deliver to them'}. Your own address (for delivery to you on purchase orders) comes from Settings › Company.
