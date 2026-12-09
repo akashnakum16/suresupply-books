@@ -29,7 +29,7 @@ import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
 import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
 import { listValues } from '../engine/lists.js';
 import { PAY_MODES } from '../engine/doctypes.js';
-import { renderAccountLedger, renderPartyStatement, renderStockLedger } from '../print/statements.js';
+import { renderAccountLedger, renderPartyStatement, renderStockLedger, renderStoredReport, storeReport } from '../print/statements.js';
 
 const num = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
@@ -229,6 +229,11 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   app.get('/api/ledger/:accountId/print', async (req, reply) => {
     const q = req.query as { from?: string; to?: string };
     return html(reply, renderAccountLedger(db, Number((req.params as { accountId: string }).accountId), q.from || undefined, q.to || undefined));
+  });
+  app.post('/api/print/report', async (req) => ({ id: storeReport(req.body as { title: string; subtitle?: string; html: string; landscape?: boolean }) }));
+  app.get('/api/print/report/:id', async (req, reply) => {
+    reply.type('text/html');
+    return renderStoredReport(db, (req.params as { id: string }).id);
   });
   app.get('/api/stock/ledger/:itemId/print', async (req, reply) => {
     const q = req.query as { from?: string; to?: string };

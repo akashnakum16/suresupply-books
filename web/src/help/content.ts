@@ -268,10 +268,12 @@ export const ARTICLES: Article[] = [
       { p: '[Customers](/customers) and [Vendors](/vendors) are separate lists with their own codes (C-001…, V-001…). A firm you both buy from and sell to is one record with both roles ticked; it shows in both lists, marked "also vendor" or "also customer".' },
       { steps: [
         'Open [Customers](/customers) or [Vendors](/vendors) and click **New**.',
-        'Enter name and **GSTIN**. The app checks the GSTIN and fills state and PAN from it.',
+        'Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number. If a GST look-up key is saved in [Settings](/settings), the registered name, status and addresses also come from the GST portal and are added to the address book.',
+        'Check the name. Fetch details warns you if the GSTIN is already in your masters.',
         'In the **Address book**, click **Add address** for the billing address: label (Head office), lines, city, PIN and state.',
         'Add more addresses for delivery sites, a factory or a branch. Set **Use for** to billing, shipping or both, and pick the **default billing** and **default shipping** address.',
-        'Add contact, mobile, email and payment terms. Opening balance: **+** when they owe you, **−** when you owe them.',
+        'Under **Contact people**, click **Add contact** for each person you deal with (purchase, accounts, quality, dispatch): name, role, mobile, email. The **Primary** one prints on documents.',
+        'Add payment terms. Opening balance: **+** when they owe you, **−** when you owe them.',
         'Save.',
       ] },
       { list: [
@@ -280,7 +282,9 @@ export const ARTICLES: Article[] = [
         'An old site you no longer use: untick **In use** on that address so it stops appearing in document forms.',
         'Address labels (Head office, Factory, Site…) are a list you can edit in [Dropdown Lists](/lists).',
       ] },
+      { p: '**Whose addresses are these?** Every address in a party\'s address book is **that party\'s own**, for a vendor as much as a customer. Billing is the address on their GST registration (Bill to on your sales, Billed by on their bills). Shipping is where you deliver to a customer, or where a vendor dispatches from. Your own address, including where vendors deliver to you on a purchase order, comes from [Settings](/settings) › Company.' },
       { tip: 'Unregistered parties: leave GSTIN empty and pick the state by hand. Place of supply depends on it.' },
+      { tip: 'The GST look-up key is optional and paid per look-up (Appyflow gives 50 free). Without it nothing leaves your computer and Fetch details fills only state and PAN.' },
     ],
   },
   {
@@ -1045,6 +1049,7 @@ export const ARTICLES: Article[] = [
     routes: ['/reports'],
     body: [
       { p: 'Each report is a tab on the Reports page. Set the from and to dates at the top.' },
+      { p: '**PDF:** the **PDF** button at the top of Reports, Registers, Stock, GST returns, Knock-off and the other report screens opens what you see as a printable page with your company logo, name and GSTIN at the top. Save it as PDF from there (in the desktop app it also goes into the archive folder under Reports). Wide reports print landscape.' },
       { list: [
         '**Profit & Loss:** sales, cost of goods sold, gross profit and expenses for the period.',
         '**Balance Sheet:** assets against capital and liabilities as at the "to" date. Debtors and creditors are netted per party, closing stock comes from the stock ledger, and profit is split into earlier years and this year (it matches the P&L). A red warning shows if it does not balance.',

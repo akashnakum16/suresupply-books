@@ -209,3 +209,67 @@ export function mergeParties(db: DB, keepId: number, dropId: number) {
   })();
   return { kept: keep.name, merged: drop.name, moved };
 }
+
+// ------------------------------------------------------------------ contact people
+export interface Contact {
+  id?: number;
+  name: string;
+  designation?: string | null;
+  department?: string | null;
+  mobile?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  is_primary?: number;
+  notes?: string | null;
+}
+
+/** Several contact people per party; the primary one is mirrored into the party's own fields. */
+export function ensureContacts(db: DB) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS party_contacts (
+      id          INTEGER PRIMARY KEY,
+      party_id    INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+      name        TEXT NOT NULL,
+      designation TEXT,
+      department  TEXT,
+      mobile      TEXT,
+      phone       TEXT,
+      email       TEXT,
+      is_primary  INTEGER NOT NULL DEFAULT 0,
+      notes       TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ix_contacts_party ON party_contacts(party_id);
+  `);
+  // The single contact each party had becomes its primary contact.
+  const rows = db
+    .prepare(
+      `SELECT id, contact_person, mobile, email FROM parties p
+        WHERE (COALESCE(contact_person,'') != '' OR COALESCE(mobile,'') != '' OR COALESCE(email,'') != '')
+          AND NOT EXISTS (SELECT 1 FROM party_contacts c WHERE c.party_id = p.id)`,
+    )
+    .all() as { id: number; contact_person: string | null; mobile: string | null; email: string | null }[];
+  const ins = db.prepare('INSERT INTO party_contacts(party_id,name,mobile,email,is_primary) VALUES (?,?,?,?,1)');
+  for (const r of rows) ins.run(r.id, r.contact_person || 'Main contact', r.mobile || null, r.email || null);
+}
+
+export function listContacts(db: DB, partyId: number): Contact[] {
+  return db.prepare('SELECT * FROM party_contacts WHERE party_id = ? ORDER BY is_primary DESC, id').all(partyId) as Contact[];
+}
+
+export function saveContacts(db: DB, partyId: number, list: Contact[]) {
+  const clean = (list ?? []).filter((c) => String(c.name ?? '').trim() || String(c.mobile ?? '').trim() || String(c.email ?? '').trim());
+  for (const c of clean) {
+    if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email.trim())) throw new UserError(`${c.name || 'Contact'}: the email ${c.email} doesn't look right`);
+    const m = String(c.mobile ?? '').replace(/[\s-]/g, '');
+    if (m && !/^(\+?91)?[6-9]\d{9}$/.test(m) && !/^\+?\d{8,15}$/.test(m)) throw new UserError(`${c.name || 'Contact'}: the mobile number ${c.mobile} doesn't look right`);
+  }
+  let primary = clean.findIndex((c) => c.is_primary);
+  if (primary < 0 && clean.length) primary = 0;
+  db.prepare('DELETE FROM party_contacts WHERE party_id = ?').run(partyId);
+  const ins = db.prepare('INSERT INTO party_contacts(party_id,name,designation,department,mobile,phone,email,is_primary,notes) VALUES (?,?,?,?,?,?,?,?,?)');
+  clean.forEach((c, i) =>
+    ins.run(partyId, String(c.name ?? '').trim() || 'Contact', c.designation || null, c.department || null, c.mobile || null, c.phone || null, c.email?.trim() || null, i === primary ? 1 : 0, c.notes || null),
+  );
+  const p = clean[primary];
+  db.prepare('UPDATE parties SET contact_person = ?, mobile = ?, email = ? WHERE id = ?').run(p ? String(p.name ?? '').trim() || null : null, p?.mobile || null, p?.email?.trim() || null, partyId);
+}

@@ -102,7 +102,7 @@ describe('batch traceability', () => {
     expect(traceSearch(db, 'SER-B7').some((r) => (r as { lot_no: string }).lot_no === lotB)).toBe(true);
 
     // The GRN can't be amended while it has QC results (that would drop the QC moves).
-    expect(() => amendDocument(db, gB)).toThrow(/quality check results/);
+    expect(() => amendDocument(db, gB)).toThrow(/quality-check results/);
 
     // Rejected goods go back to vendor B on a debit note, taken from the rejected stock.
     post({ doc_type: 'VENDOR_DEBIT_NOTE', doc_date: '2026-06-12', party_id: vendorB, affects_stock: 1, reason: 'QC rejection', lines: [{ item_id: item, qty: 20, rate: 10000, lots: [{ lot_no: lotB, qty: 20, location: 'REJ' }] }] });

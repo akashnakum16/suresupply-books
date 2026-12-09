@@ -56,7 +56,7 @@ export default function DirectorPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Director's money" subtitle="Keep the director's own money apart from the company's. Money the director brings in is a loan to the company (or share capital), never company cash." />
+      <PageHeader pdf title="Director's money" subtitle="Keep the director's own money apart from the company's. Money the director brings in is a loan to the company (or share capital), never company cash." />
       <div data-tour="director-balances" className="grid gap-3 md:grid-cols-3">
         <Kpi label="Company owes the director (Director Loan Account)" value={`₹${inr(data?.loanBalance ?? 0)}`} sub={data && data.loanBalance < 0 ? 'Negative: the director owes the company. Check the entries below.' : 'Shown under Loans on the balance sheet'} />
         <Kpi label="Share capital" value={`₹${inr(data?.capitalBalance ?? 0)}`} sub="Only money for which shares were allotted" />

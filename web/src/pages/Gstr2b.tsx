@@ -90,7 +90,7 @@ export default function Gstr2bPage() {
   const r = recon.data;
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="GSTR-2B matching"
         subtitle="Check your purchase bills against what your vendors reported, before you claim ITC in GSTR-3B."
         actions={

@@ -1,6 +1,5 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId } from '../db/index.js';
-import { ensureQc } from './qc.js';
 
 /**
  * Batch traceability.
@@ -65,7 +64,6 @@ export function migrateLots(db: DB) {
     CREATE INDEX IF NOT EXISTS ix_lot_alloc_line ON lot_allocations(line_id);
     CREATE INDEX IF NOT EXISTS ix_lines_batch ON document_lines(batch_no);
   `);
-  ensureQc(db); // QC and REJ locations, also on books that were already at v5 before QC existed
   db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('lot_pick_required','Y')").run();
   backfillLots(db);
   reconcileUntraced(db);
@@ -281,12 +279,6 @@ const QC_STATUS_SQL = (lt: string, inQc: string) => `CASE
   WHEN NOT EXISTS (SELECT 1 FROM qc_checks q WHERE q.lot_no = ${lt}.lot_no AND q.item_id = ${lt}.item_id AND q.action = 'reject') THEN 'accepted'
   WHEN NOT EXISTS (SELECT 1 FROM qc_checks q WHERE q.lot_no = ${lt}.lot_no AND q.item_id = ${lt}.item_id AND q.action IN ('accept','rework')) THEN 'rejected'
   ELSE 'partly_accepted' END`;
-
-/** A GRN or bill can't be amended while it has QC results: amending deletes its stock entries, QC moves included. (Cancelling reverses them all, so that is fine.) */
-export function assertNoQc(db: DB, docId: number) {
-  const r = db.prepare('SELECT lot_no FROM qc_checks WHERE document_id = ? LIMIT 1').get(docId) as { lot_no: string | null } | undefined;
-  if (r) throw new LotError(`This document has quality check results${r.lot_no ? ` (lot ${r.lot_no})` : ''}. Amending it would lose them; cancel it and enter it again instead.`);
-}
 
 // ---------------------------------------------------------------------------
 // Lists and trace
