@@ -17,7 +17,7 @@ import { audit, systemAccount } from '../db/index.js';
 import { UserError, saveDocument, postDocument, type DocIn } from './documents.js';
 import { openBills } from './allocations.js';
 
-export type EmployeeEntryKind = 'advance' | 'reimburse' | 'return' | 'claim' | 'bill_paid';
+export type EmployeeEntryKind = 'advance' | 'reimburse' | 'return' | 'claim' | 'bill_paid' | 'loan_in' | 'loan_repay';
 
 export interface ClaimLine {
   account_id: number;
@@ -41,14 +41,16 @@ export interface EmployeeEntry {
 
 export function listEmployees(db: DB) {
   const emp = systemAccount(db, 'EMPLOYEES');
+  const loans = systemAccount(db, 'EMP_LOANS');
   return db
     .prepare(
       `SELECT p.id, p.code, p.name, p.mobile, p.email, p.bank_details, p.active,
               COALESCE((SELECT SUM(g.debit - g.credit) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id),0) AS balance,
-              (SELECT MAX(g.entry_date) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id) AS last_entry
+              (SELECT MAX(g.entry_date) FROM gl_entries g WHERE g.account_id IN (?, ?) AND g.party_id = p.id) AS last_entry,
+              COALESCE((SELECT SUM(g.credit - g.debit) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id),0) AS loan
          FROM parties p WHERE p.is_employee = 1 ORDER BY p.active DESC, p.name`,
     )
-    .all(emp, emp) as { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null }[];
+    .all(emp, emp, loans, loans) as { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null; loan: number }[];
 }
 
 export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: string | null; email?: string | null; bank_details?: string | null; active?: number }) {
@@ -89,9 +91,22 @@ export function employeeLedger(db: DB, employeeId: number) {
         WHERE d.doc_type = 'EXPENSE' AND d.status = 'posted' AND d.party_id = ? AND d.bank_account_id IS NOT NULL AND d.bank_account_id != ?`,
     )
     .all(employeeId, emp) as (typeof rows[number] & { paid_direct: number })[];
-  const all = [...rows.map((r) => ({ ...r, paid_direct: 0 })), ...direct].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+  // Money they lent the company: its own balance, apart from advances and claims.
+  const loanRows = db
+    .prepare(
+      `SELECT g.entry_date, 0 AS debit, 0 AS credit, g.credit - g.debit AS loan, g.narration, d.id AS document_id, d.doc_type, d.doc_no, d.notes, d.party_ref
+         FROM gl_entries g LEFT JOIN documents d ON d.id = g.document_id
+        WHERE g.account_id = ? AND g.party_id = ? ORDER BY g.entry_date, g.id`,
+    )
+    .all(systemAccount(db, 'EMP_LOANS'), employeeId) as (typeof rows[number] & { loan: number })[];
+  const all = [
+    ...rows.map((r) => ({ ...r, paid_direct: 0, loan: 0 })),
+    ...direct.map((r) => ({ ...r, loan: 0 })),
+    ...loanRows.map((r) => ({ ...r, paid_direct: 0 })),
+  ].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
   let run = 0;
-  return all.map((r) => ({ ...r, balance: (run += r.debit - r.credit) }));
+  let lent = 0;
+  return all.map((r) => ({ ...r, balance: (run += r.debit - r.credit), loan_balance: (lent += r.loan) }));
 }
 
 export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
@@ -101,7 +116,7 @@ export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
   if (!e.date) throw new UserError('Enter the date');
   const note = e.description?.trim() || null;
   const amount = Math.round(Number(e.amount ?? 0));
-  const money = (type: 'PAYMENT' | 'RECEIPT', text: string): DocIn => {
+  const money = (type: 'PAYMENT' | 'RECEIPT', text: string, account = emp): DocIn => {
     if (!(amount > 0)) throw new UserError('Enter the amount');
     if (!e.account_id) throw new UserError('Pick the bank or cash account');
     return {
@@ -110,7 +125,7 @@ export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
       bank_account_id: e.account_id,
       party_ref: e.ref || null,
       notes: note ?? `${text}: ${who.name}`,
-      lines: [{ qty: 1, rate: amount, account_id: emp, party_id: who.id, description: note ?? text }],
+      lines: [{ qty: 1, rate: amount, account_id: account, party_id: who.id, description: note ?? text }],
     };
   };
   let doc: DocIn;
@@ -123,6 +138,12 @@ export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
       break;
     case 'return':
       doc = money('RECEIPT', 'Unused advance returned by employee');
+      break;
+    case 'loan_in':
+      doc = money('RECEIPT', 'Loan from employee to the company', systemAccount(db, 'EMP_LOANS'));
+      break;
+    case 'loan_repay':
+      doc = money('PAYMENT', 'Loan repaid to employee', systemAccount(db, 'EMP_LOANS'));
       break;
     case 'claim': {
       const lines = (e.lines ?? []).filter((l) => l.account_id && Math.round(Number(l.amount)) > 0);
@@ -212,4 +233,37 @@ export function linkEmployeeExpenses(db: DB, employeeId: number, match: string, 
     audit(db, 'update', 'documents', null, { linked_to_employee: who.name, match: m, vouchers: rows.map((r) => r.doc_no) });
   }
   return { employee: who.name, count: rows.length, total: rows.reduce((a, r) => a + r.total, 0), rows };
+}
+
+/**
+ * Money this person sent the company that was booked elsewhere (e.g. Excel put it in Share Capital):
+ * list the bank receipts whose statement text mentions them, and re-book the chosen ones as a loan
+ * from this employee. The old voucher is cancelled and a new one posted from the same bank line.
+ */
+export function employeeReceipts(db: DB, employeeId: number, match: string) {
+  const m = String(match ?? '').trim();
+  if (m.length < 3) throw new UserError('Type at least 3 letters of how the bank writes the name, e.g. AKASH');
+  const loans = systemAccount(db, 'EMP_LOANS');
+  return db
+    .prepare(
+      `SELECT t.id AS txn_id, t.txn_date, t.narration, t.deposit AS amount, d.doc_no,
+              (SELECT group_concat(a.name, ', ') FROM gl_entries g JOIN accounts a ON a.id = g.account_id
+                WHERE g.document_id = d.id AND g.account_id != t.bank_account_id AND g.credit > 0) AS booked_to,
+              EXISTS (SELECT 1 FROM gl_entries g WHERE g.document_id = d.id AND g.account_id = ? AND g.party_id = ?) AS is_loan
+         FROM bank_txns t JOIN documents d ON d.id = t.document_id
+        WHERE t.status = 'posted' AND t.deposit > 0 AND upper(t.narration) LIKE '%' || upper(?) || '%' AND d.status = 'posted'
+        ORDER BY t.txn_date`,
+    )
+    .all(loans, employeeId, m) as { txn_id: number; txn_date: string; narration: string; amount: number; doc_no: string; booked_to: string | null; is_loan: number }[];
+}
+
+export function bookAsEmployeeLoan(db: DB, employeeId: number, txnIds: number[], repost: (txnId: number, input: { action: 'RECEIPT'; account_id: number; party_id: number; description: string }) => unknown) {
+  const who = db.prepare('SELECT id, name FROM parties WHERE id = ? AND is_employee = 1').get(employeeId) as { id: number; name: string } | undefined;
+  if (!who) throw new UserError('Pick the employee');
+  if (!txnIds?.length) throw new UserError('Tick the lines to move');
+  const loans = systemAccount(db, 'EMP_LOANS');
+  db.transaction(() => {
+    for (const id of txnIds) repost(Number(id), { action: 'RECEIPT', account_id: loans, party_id: who.id, description: `Loan from ${who.name}` });
+  })();
+  return { moved: txnIds.length };
 }
