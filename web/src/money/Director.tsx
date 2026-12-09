@@ -9,6 +9,7 @@ import { Combo } from '../components/Combo';
 import { toast } from '../components/Feedback';
 import { useQuickLedger } from '../components/QuickCreate';
 import { toPaise, useAccountOptions, useBankAccounts } from './shared';
+import { useSettings } from '../hooks';
 
 type Kind = 'money_in' | 'repay' | 'paid_expense' | 'to_capital';
 
@@ -28,6 +29,7 @@ const CASES: { kind: Kind; icon: typeof Receipt; title: string; when: string; en
 ];
 
 export default function DirectorPage() {
+  const settings = useSettings();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['director'], queryFn: () => api.get<Summary>('/api/director') });
   const banks = useBankAccounts();
@@ -56,7 +58,7 @@ export default function DirectorPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader pdf title="Director's money" subtitle="Keep the director's own money apart from the company's. Money the director brings in is a loan to the company (or share capital), never company cash." />
+      <PageHeader pdf title={settings.data?.director_names ? `Director's money: ${settings.data.director_names}` : "Director's money"} subtitle={settings.data?.director_names ? `Money ${settings.data.director_names} brings in or pays personally. Staff (including family members on the payroll) go under Employee Money.` : "Keep the director's own money apart from the company's. Money the director brings in is a loan to the company (or share capital), never company cash. Set the director's name in Settings › Company."} />
       <div data-tour="director-balances" className="grid gap-3 md:grid-cols-3">
         <Kpi label="Company owes the director (Director Loan Account)" value={`₹${inr(data?.loanBalance ?? 0)}`} sub={data && data.loanBalance < 0 ? 'Negative: the director owes the company. Check the entries below.' : 'Shown under Loans on the balance sheet'} />
         <Kpi label="Share capital" value={`₹${inr(data?.capitalBalance ?? 0)}`} sub="Only money for which shares were allotted" />

@@ -376,7 +376,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
               <Combo options={bankOptions} value={accountId} onChange={setAccountId} placeholder="Cash or other bank" manage={{ to: '/accounts', label: 'Edit accounts' }} />
             </Field>
           ) : (
-            <Field label={action === 'EXPENSE' ? 'Paid to (optional)' : inflow ? 'Customer / party' : 'Vendor / party'} hint={action !== 'EXPENSE' ? 'Leave blank and pick a ledger if it is not a customer or vendor' : undefined}>
+            <Field label={action === 'EXPENSE' ? 'Paid to (vendor or employee, optional)' : inflow ? 'Customer / party' : 'Vendor / party'} hint={action !== 'EXPENSE' ? 'Leave blank and pick a ledger if it is not a customer or vendor' : undefined}>
               <Combo options={partyOptions} value={partyId} onChange={setPartyId} placeholder="Type name" onCreate={quickParty} createLabel="Add party" manage={{ to: inflow ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}

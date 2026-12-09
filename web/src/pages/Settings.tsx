@@ -11,7 +11,7 @@ import { PhoneAccessCard } from '../components/PhoneAccess';
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Company',
-    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)']],
+    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)'], ['director_names', 'Director(s), as on the MCA record (e.g. Vinodbhai Nakum). Only they go on Director\'s Money; family members on the payroll are employees.']],
   },
   {
     title: 'Bank details (printed on invoices)',

@@ -87,3 +87,20 @@ describe('expense voucher paid to', () => {
     expect(() => postDocument(db, bad)).toThrow(/add them as a vendor/);
   });
 });
+
+describe('link past bank payments to an employee', () => {
+  it('tags untagged bank expenses whose text mentions them, and only those', async () => {
+    const { linkEmployeeExpenses } = await import('../src/engine/employees.js');
+    const akash = saveEmployee(db, { name: 'Akash' });
+    const mk = (notes: string) => { const id = saveDocument(db, { doc_type: 'EXPENSE', doc_date: '2026-11-03', bank_account_id: bank, notes, gst_mode: 'non_gst', lines: [{ account_id: fuel, qty: 1, rate: 200000 }] }); postDocument(db, id); return id; };
+    mk('MB:SENT TO AKASH/RAJKOT TRIP');
+    mk('MB: SENT TO AKASH');
+    mk('UPI/SHIVPRAKASH HOS/528915594264');
+    const look = linkEmployeeExpenses(db, akash, 'sent to akash', false);
+    expect(look).toMatchObject({ count: 2, total: 400000 });
+    linkEmployeeExpenses(db, akash, 'SENT TO AKASH', true);
+    expect(employeeLedger(db, akash).map((r) => r.paid_direct)).toEqual([200000, 200000]);
+    expect(linkEmployeeExpenses(db, akash, 'SENT TO AKASH', false).count).toBe(0);
+    expect(() => linkEmployeeExpenses(db, akash, 'ak', false)).toThrow(/3 letters/);
+  });
+});
