@@ -31,7 +31,7 @@ export interface GstinInfo {
 }
 
 export function decodeGstin(raw: string): GstinInfo {
-  const g = String(raw ?? '').trim().toUpperCase();
+  const g = String(raw ?? '').replace(/[\s-]/g, '').toUpperCase();
   const valid = validGstin(g);
   const state_code = g.slice(0, 2);
   const pan = g.slice(2, 12);

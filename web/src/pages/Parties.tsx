@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Merge } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Combo } from '../components/Combo';
 import { api, inr, partyCodes, type Party } from '../api';
 import { useMeta } from '../hooks';
@@ -16,6 +17,26 @@ import { ContactsBook, type Contact } from '../components/ContactsBook';
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
 /** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
+function GstinResult({ r, selfId }: { r: GstinInfo; selfId?: number }) {
+  const dup = r.existing && r.existing.id !== selfId;
+  return (
+    <div className={`col-span-3 -mt-1 rounded-lg border px-3 py-2 text-xs ${r.online ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+      {r.online ? (
+        <p><b>Found on the GST portal:</b> {r.legal_name || r.name}{r.status ? ` · ${r.status}` : ''}{r.registered_on ? ` · registered ${r.registered_on}` : ''}. Name, state, PAN and {r.addresses?.length ?? 0} address(es) filled in below.</p>
+      ) : (
+        <>
+          <p><b>Filled in from the number:</b> state {r.state} ({r.state_code}), PAN {r.pan}{r.entity ? `, ${r.entity}` : ''}.</p>
+          <p className="mt-1">{r.note?.includes('look-up key') || !r.note
+            ? <>The registered name and address need a GST look-up key (the GST portal has no free service for apps). Add one in <Link className="font-medium underline" to="/settings">Settings › GSTIN look-up</Link>, or </>
+            : <>{r.note} You can also </>}
+            <a className="font-medium underline" href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noreferrer">search this GSTIN on the GST portal</a> and copy the name and address.</p>
+        </>
+      )}
+      {dup && <p className="mt-1 font-medium text-red-700">This GSTIN is already in your masters as {r.existing!.name}.</p>}
+    </div>
+  );
+}
+
 interface GstinInfo {
   gstin: string; valid: boolean; state_code: string; state: string; pan: string; entity: string; online: boolean;
   name?: string; legal_name?: string; status?: string; registered_on?: string; note?: string;
@@ -32,10 +53,12 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [addrDirty, setAddrDirty] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [gstNote, setGstNote] = useState('');
+  const [gstRes, setGstRes] = useState<GstinInfo | null>(null);
   const [fetching, setFetching] = useState(false);
   const open = async (p: Partial<Party>) => {
     setErr('');
     setGstNote('');
+    setGstRes(null);
     setAddrDirty(false);
     setAddresses(p.id ? await api.get<Address[]>(`/api/parties/${p.id}/addresses`) : []);
     setContacts(p.id ? await api.get<Contact[]>(`/api/parties/${p.id}/contacts`) : []);
@@ -43,13 +66,14 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   };
   // Fill the form from the GSTIN: state and PAN always; name and addresses when a look-up key is set.
   const fetchGstin = async () => {
-    const g = String(edit?.gstin ?? '').trim().toUpperCase();
+    const g = String(edit?.gstin ?? '').replace(/[\s-]/g, '').toUpperCase();
     if (!g) return setGstNote('Type the GSTIN first.');
     setFetching(true);
     setGstNote('');
+    setGstRes(null);
     try {
       const r = await api.get<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}`);
-      setEdit((x) => ({ ...x, gstin: r.gstin, state_code: r.state_code, state: r.state, name: x?.name || r.name || '', pan: r.pan } as Partial<Party>));
+      setEdit((x) => ({ ...x, gstin: r.gstin, state_code: r.state_code, state: r.state, name: x?.name || r.name || '', pan: r.pan } ));
       if (r.addresses?.length) {
         const have = new Set(addresses.map((a) => `${a.line1 ?? ''}|${a.pincode ?? ''}`.toLowerCase()));
         const fresh = r.addresses.filter((a) => !have.has(`${a.line1}|${a.pincode}`.toLowerCase()));
@@ -60,13 +84,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
         }));
         if (added.length) { setAddresses([...addresses, ...added]); setAddrDirty(true); }
       }
-      const bits = [
-        r.online ? `${r.legal_name || r.name}${r.status ? ` · ${r.status}` : ''}${r.registered_on ? ` · registered ${r.registered_on}` : ''}` : '',
-        `${r.state} · PAN ${r.pan}${r.entity ? ` · ${r.entity}` : ''}`,
-        r.existing && r.existing.id !== edit?.id ? `Already in your masters as ${r.existing.name}.` : '',
-        r.note ?? '',
-      ];
-      setGstNote(bits.filter(Boolean).join('. '));
+      setGstRes(r);
     } catch (e) {
       setGstNote((e as Error).message);
     } finally {
@@ -243,13 +261,15 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
               <Button size="sm" onClick={() => void fetchGstin()} disabled={fetching}>{fetching ? 'Fetching…' : 'Fetch details'}</Button>
             </div>
           </Field>
+          <Field label="PAN"><Input {...f('pan')} className="uppercase" maxLength={10} /></Field>
           <Field label="State">
             <Select value={edit?.state_code ?? ''} onChange={(e) => setEdit((x) => ({ ...x, state_code: e.target.value, state: meta.data?.states[e.target.value] ?? '' }))}>
               <option value=""></option>
               {Object.entries(meta.data?.states ?? {}).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
             </Select>
           </Field>
-          {gstNote && <p className="col-span-3 -mt-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{gstNote}</p>}
+          {gstNote && <div className="col-span-3 -mt-1"><Alert>{gstNote}</Alert></div>}
+          {gstRes && <GstinResult r={gstRes} selfId={edit?.id} />}
           <p className="col-span-3 -mb-1 text-xs text-slate-500">
             These are <b>{edit?.name || 'this party'}'s own</b> addresses. Billing = the address on their GST registration, printed as Bill to / Billed by.
             Shipping = {edit?.is_vendor && !edit?.is_customer ? 'where their goods are dispatched from' : 'where we deliver to them'}. Your own address (for delivery to you on purchase orders) comes from Settings › Company.
