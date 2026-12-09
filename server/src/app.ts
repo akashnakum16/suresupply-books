@@ -17,7 +17,8 @@ import {
   saveDocument,
 } from './engine/documents.js';
 import { fixedAssetRegister, nonStockPurchaseRegister, stockPurchaseRegister } from './engine/nonstock.js';
-import { lots, openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
+import { lotList } from './engine/lots.js';
+import { openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
 import { ageing, balanceSheet, cashFlow, fyStartFor } from './engine/statements.js';
 import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
 import { STATES, validGstin } from './engine/tax.js';
@@ -30,6 +31,7 @@ import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
@@ -43,7 +45,7 @@ export interface AppOptions {
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots', 'needs_qc'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -134,6 +136,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
   await registerPhase4(app, db);
   registerMasterRoutes(app, db);
+  registerLotRoutes(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({
@@ -236,8 +239,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return stockLedger(db, Number((req.params as { itemId: string }).itemId), q.from, q.to);
   });
   app.get('/api/stock/lots', async (req) => {
-    const q = req.query as { item_id?: string };
-    return lots(db, q.item_id ? Number(q.item_id) : undefined);
+    const q = req.query as { item_id?: string; q?: string };
+    return lotList(db, { item_id: q.item_id ? Number(q.item_id) : undefined, q: q.q || undefined });
   });
   app.get('/api/stock/returnables', async () => pendingReturnables(db));
   app.get('/api/stock/uninvoiced-challans', async () => pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE'));

@@ -11,6 +11,8 @@ let vendor: number, vendor2: number, customer: number, steel: number, bolt: numb
 
 beforeEach(() => {
   db = openDb(':memory:');
+  // Older tests post challans without picking lots: take the oldest lots automatically.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
   ensureGstr2bTables(db);
   ensureEwayTables(db);
   const set = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

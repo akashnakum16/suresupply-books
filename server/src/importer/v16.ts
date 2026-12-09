@@ -5,6 +5,7 @@
  * with its lines, links documents to their source lines (PO -> GRN -> bill, customer PO -> challan
  * -> invoice), posts them in date order and finally compares the result with the workbook's own totals.
  */
+import { reconcileUntraced } from '../engine/lots.js';
 import ExcelJS from 'exceljs';
 import { brandingFromWorkbook, saveBranding } from './branding.js';
 import { internalCode } from '../engine/masters.js';
@@ -692,6 +693,8 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
         }
       }
     }
+    // Excel dispatches often carry no lot: settle lot balances oldest first so the lot picker shows real stock.
+    if (opts.post !== false) reconcileUntraced(db);
 
     // ---------------------------------------------------------------- money (bank, receipts, payments, expenses)
     if (opts.post !== false) importMoney(db, wb, report, { issue, count });

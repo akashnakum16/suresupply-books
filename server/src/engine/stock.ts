@@ -77,6 +77,10 @@ export interface StockSummaryRow {
   at_vendor: number;
   /** With customers / others on a returnable outward challan (on approval, demo, returnable sample). */
   with_others: number;
+  /** Received, waiting for QC inspection. */
+  qc_hold: number;
+  /** Failed QC, waiting to go back to the vendor. */
+  rejected: number;
   on_order: number;
   avg_cost: number;
   value: number;
@@ -87,20 +91,25 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
   const main = locationId(db, 'MAIN');
   const vendor = locationId(db, 'VENDOR');
   const away = locationId(db, 'OUT');
+  const qc = locationId(db, 'QC');
+  const rej = locationId(db, 'REJ');
   const dateCond = upto ? 'AND s.entry_date <= @upto' : '';
   const rows = db
     .prepare(
       `SELECT i.id AS item_id, i.code, i.name, i.category, i.uom, i.reorder_level,
-              COALESCE(SUM(CASE WHEN s.location_id = @main AND s.qty > 0 THEN s.qty END),0) AS in_qty,
-              COALESCE(-SUM(CASE WHEN s.location_id = @main AND s.qty < 0 THEN s.qty END),0) AS out_qty,
+              -- Rows with no document only move stock between lots (see reconcileUntraced): not real ins and outs.
+              COALESCE(SUM(CASE WHEN s.location_id = @main AND s.qty > 0 AND s.document_id IS NOT NULL THEN s.qty END),0) AS in_qty,
+              COALESCE(-SUM(CASE WHEN s.location_id = @main AND s.qty < 0 AND s.document_id IS NOT NULL THEN s.qty END),0) AS out_qty,
               COALESCE(SUM(CASE WHEN s.location_id = @main THEN s.qty END),0) AS in_hand,
               COALESCE(SUM(CASE WHEN s.location_id = @vendor THEN s.qty END),0) AS at_vendor,
-              COALESCE(SUM(CASE WHEN s.location_id = @away THEN s.qty END),0) AS with_others
+              COALESCE(SUM(CASE WHEN s.location_id = @away THEN s.qty END),0) AS with_others,
+              COALESCE(SUM(CASE WHEN s.location_id = @qc THEN s.qty END),0) AS qc_hold,
+              COALESCE(SUM(CASE WHEN s.location_id = @rej THEN s.qty END),0) AS rejected
          FROM items i LEFT JOIN stock_entries s ON s.item_id = i.id ${dateCond}
         WHERE i.type = 'stock' AND i.active = 1
         GROUP BY i.id ORDER BY i.code`,
     )
-    .all({ main, vendor, away, ...(upto ? { upto } : {}) }) as Omit<StockSummaryRow, 'on_order' | 'avg_cost' | 'value' | 'status'>[];
+    .all({ main, vendor, away, qc, rej, ...(upto ? { upto } : {}) }) as Omit<StockSummaryRow, 'on_order' | 'avg_cost' | 'value' | 'status'>[];
   const costs = avgCosts(db, upto);
   const onOrder = openOrderQty(db, 'PURCHASE_ORDER', ['GRN', 'PURCHASE_BILL']);
   return rows.map((r) => {
@@ -113,10 +122,12 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
       in_hand: inHand,
       at_vendor: Math.round(r.at_vendor * 1000) / 1000,
       with_others: Math.round(r.with_others * 1000) / 1000,
+      qc_hold: Math.round(r.qc_hold * 1000) / 1000,
+      rejected: Math.round(r.rejected * 1000) / 1000,
       on_order: onOrder.get(r.item_id) ?? 0,
       avg_cost: avg,
-      // Returnable goods lying with a vendor, or out on approval / demo, are still our stock.
-      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0) + Math.max(r.with_others, 0)) * avg),
+      // Returnable goods lying with a vendor, or out on approval / demo, are still our stock; so are goods in QC or rejected but not yet returned.
+      value: Math.round((Math.max(inHand, 0) + Math.max(r.at_vendor, 0) + Math.max(r.with_others, 0) + Math.max(r.qc_hold, 0) + Math.max(r.rejected, 0)) * avg),
       status,
     };
   });
@@ -157,7 +168,8 @@ export function stockLedger(db: DB, itemId: number, from?: string, to?: string) 
     [k: string]: unknown;
   }[];
   let main = 0,
-    vendor = 0;
+    vendor = 0,
+    hold = 0;
   if (from) {
     const o = db
       .prepare(
@@ -165,35 +177,16 @@ export function stockLedger(db: DB, itemId: number, from?: string, to?: string) 
           WHERE s.item_id = ? AND s.entry_date < ? GROUP BY loc.code`,
       )
       .all(itemId, from) as { code: string; q: number }[];
-    for (const r of o) r.code === 'MAIN' ? (main = r.q) : (vendor += r.q);
+    for (const r of o) r.code === 'MAIN' ? (main = r.q) : r.code === 'QC' || r.code === 'REJ' ? (hold += r.q) : (vendor += r.q);
   }
-  const opening = { main, vendor };
+  const opening = { main, vendor, hold };
   const out = rows.map((r) => {
     if (r.location === 'MAIN') main += r.qty;
+    else if (r.location === 'QC' || r.location === 'REJ') hold += r.qty;
     else vendor += r.qty;
-    return { ...r, balance_main: Math.round(main * 1000) / 1000, balance_vendor: Math.round(vendor * 1000) / 1000 };
+    return { ...r, balance_main: Math.round(main * 1000) / 1000, balance_vendor: Math.round(vendor * 1000) / 1000, balance_hold: Math.round(hold * 1000) / 1000 };
   });
   return { opening, rows: out };
-}
-
-/** Lot-wise balance and where each lot went. */
-export function lots(db: DB, itemId?: number) {
-  return db
-    .prepare(
-      `SELECT s.lot_no, i.code AS item_code, i.name AS item_name,
-              MIN(CASE WHEN s.qty > 0 THEN s.entry_date END) AS first_in,
-              (SELECT p.name FROM stock_entries s2 JOIN parties p ON p.id = s2.party_id JOIN documents d2 ON d2.id = s2.document_id
-                WHERE s2.lot_no = s.lot_no AND d2.doc_type IN ('GRN','PURCHASE_BILL') LIMIT 1) AS source_vendor,
-              SUM(CASE WHEN s.qty > 0 AND d.doc_type IN ('GRN','PURCHASE_BILL','STOCK_ADJUSTMENT') THEN s.qty ELSE 0 END) AS received,
-              -SUM(CASE WHEN s.qty < 0 AND loc.code = 'MAIN' AND d.doc_type IN ('DELIVERY_CHALLAN','SALES_INVOICE','OUTWARD_CHALLAN') THEN s.qty ELSE 0 END) AS dispatched,
-              SUM(CASE WHEN d.doc_type = 'CUSTOMER_RETURN' THEN s.qty ELSE 0 END) AS returned,
-              SUM(CASE WHEN loc.code = 'MAIN' THEN s.qty ELSE 0 END) AS in_hand
-         FROM stock_entries s JOIN items i ON i.id = s.item_id JOIN documents d ON d.id = s.document_id
-         JOIN locations loc ON loc.id = s.location_id
-        WHERE s.lot_no IS NOT NULL AND s.lot_no != '' ${itemId ? 'AND s.item_id = @itemId' : ''}
-        GROUP BY s.lot_no, i.id ORDER BY first_in DESC`,
-    )
-    .all(itemId ? { itemId } : {});
 }
 
 /**

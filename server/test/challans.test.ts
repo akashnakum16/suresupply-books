@@ -11,6 +11,8 @@ let vendor: number, customer: number, vendorOnly: number, bench: number, qcAccou
 
 beforeEach(() => {
   db = openDb(':memory:');
+  // Older tests post challans without picking lots: take the oldest lots automatically.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
   db.prepare("UPDATE settings SET value = '24' WHERE key = 'state_code'").run();
   const p = db.prepare('INSERT INTO parties(code,name,is_customer,is_vendor,state_code) VALUES (?,?,?,?,?)');
   vendor = Number(p.run('052', 'Precious Enterprise', 0, 1, '24').lastInsertRowid);
@@ -204,7 +206,7 @@ describe('everyday purchases stay out of stock and COGS', () => {
     db.exec(`CREATE TABLE items_old (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT, hsn TEXT,
       uom TEXT NOT NULL DEFAULT 'Nos', gst_rate REAL NOT NULL DEFAULT 18, type TEXT NOT NULL DEFAULT 'stock' CHECK (type IN ('stock','service')),
       reorder_level REAL NOT NULL DEFAULT 0, purchase_account_id INTEGER, sales_account_id INTEGER, notes TEXT, active INTEGER NOT NULL DEFAULT 1);
-      INSERT INTO items_old SELECT * FROM items; DROP TABLE items; ALTER TABLE items_old RENAME TO items;
+      INSERT INTO items_old SELECT id,code,name,category,hsn,uom,gst_rate,type,reorder_level,purchase_account_id,sales_account_id,notes,active FROM items; DROP TABLE items; ALTER TABLE items_old RENAME TO items;
       DELETE FROM locations WHERE code = 'OUT'; DELETE FROM number_series WHERE doc_type IN ('MISC_INWARD','OUTWARD_CHALLAN');`);
     db.pragma('foreign_keys = ON');
     db.pragma('user_version = 1');
