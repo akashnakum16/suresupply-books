@@ -268,7 +268,7 @@ export const ARTICLES: Article[] = [
       { p: '[Customers](/customers) and [Vendors](/vendors) are separate lists with their own codes (C-001…, V-001…). A firm you both buy from and sell to is one record with both roles ticked; it shows in both lists, marked "also vendor" or "also customer".' },
       { steps: [
         'Open [Customers](/customers) or [Vendors](/vendors) and click **New**.',
-        'Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number. If a GST look-up key is saved in [Settings](/settings), the registered name, status and addresses also come from the GST portal and are added to the address book.',
+        'Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number straight away. Then the GST portal\'s own **Search Taxpayer** page opens in a small window with the GSTIN already typed: type the characters from the picture and press **Search**. The registered name, status and address come back into the form by themselves and the window closes. This is free (it is the same public search anyone can use).',
         'Check the name. Fetch details warns you if the GSTIN is already in your masters.',
         'In the **Address book**, click **Add address** for the billing address: label (Head office), lines, city, PIN and state.',
         'Add more addresses for delivery sites, a factory or a branch. Set **Use for** to billing, shipping or both, and pick the **default billing** and **default shipping** address.',
@@ -284,7 +284,7 @@ export const ARTICLES: Article[] = [
       ] },
       { p: '**Whose addresses are these?** Every address in a party\'s address book is **that party\'s own**, for a vendor as much as a customer. Billing is the address on their GST registration (Bill to on your sales, Billed by on their bills). Shipping is where you deliver to a customer, or where a vendor dispatches from. Your own address, including where vendors deliver to you on a purchase order, comes from [Settings](/settings) › Company.' },
       { tip: 'Unregistered parties: leave GSTIN empty and pick the state by hand. Place of supply depends on it.' },
-      { tip: 'The GST look-up key is optional and paid per look-up (Appyflow gives 50 free). Without it nothing leaves your computer and Fetch details fills only state and PAN.' },
+      { tip: 'Want it without the captcha? Save a GST look-up key in [Settings](/settings) (Appyflow, paid per look-up, 50 free). Tally does the same job through your e-invoice / e-way bill API login.' },
     ],
   },
   {
