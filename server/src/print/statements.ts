@@ -29,6 +29,9 @@ export const VOUCHER_FOLDERS: Record<string, string> = {
 
 function page(db: DB, title: string, body: string, meta: { docNo: string; party: string; date: string; folder: string; id?: number }, landscape = false) {
   const s = getSettings(db);
+  // "On Letterhead" leaves the top blank for pre-printed paper, same as invoices.
+  const letterhead = s.print_mode === 'On Letterhead';
+  const lhTop = Math.max(0, Number(s.letterhead_top_cm || 3.5) - 1);
   const logo = s.logo_data && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(s.logo_data) ? s.logo_data : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(meta.docNo)}</title>
 <style>
@@ -36,8 +39,10 @@ function page(db: DB, title: string, body: string, meta: { docNo: string; party:
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1e293b; padding-bottom: 8px; margin-bottom: 10px; }
-  .co { font-size: 16px; font-weight: 700; }
-  h1 { font-size: 14px; margin: 0 0 2px; letter-spacing: .5px; }
+  .co { font-size: 16px; font-weight: 700; color: #0f3d3a; }
+  .who { line-height: 1.45; color: #333; } .logo { max-height: 64px; max-width: 180px; object-fit: contain; }
+  .ptitle { text-align: center; margin: 2px 0 8px; } h1 { font-size: 14px; margin: 0; letter-spacing: .5px; text-transform: uppercase; }
+  ${letterhead ? `.lh-space { visibility: hidden; height: ${lhTop}cm; overflow: hidden; border: 0 !important; }` : ''}
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th, td { border: 1px solid #bbb; padding: 4px 6px; vertical-align: top; }
   th { background: #f1f5f9; font-size: 9.5px; text-align: left; }
@@ -63,8 +68,12 @@ function page(db: DB, title: string, body: string, meta: { docNo: string; party:
   }
 </script>
 <div class="page">
-  <div class="head"><div style="display:flex;gap:12px;align-items:center">${logo ? `<img src="${logo}" alt="" style="max-height:52px;max-width:160px;object-fit:contain">` : ''}<div><div class="co">${esc(s.company_name)}</div><div class="muted">${esc(s.address1)} ${esc(s.address2)}</div>
-    <div class="muted">GSTIN ${esc(s.gstin)}</div></div></div><div class="r"><h1>${esc(title)}</h1></div></div>
+  <div class="head lh-space"><div style="display:flex;gap:14px;align-items:center">${logo ? `<img class="logo" src="${logo}" alt="">` : ''}<div class="who"><div class="co">${esc(s.company_name)}</div>
+    ${s.address1 ? `<div>${esc(s.address1)}</div>` : ''}${s.address2 ? `<div>${esc(s.address2)}</div>` : ''}
+    <div>${s.gstin ? `GSTIN: <b>${esc(s.gstin)}</b>` : ''}${s.gstin && s.gstin.length === 15 ? ` · PAN: ${esc(s.gstin.slice(2, 12))}` : ''}${s.state ? ` · State: ${esc(s.state)}${s.state_code ? ` (${esc(s.state_code)})` : ''}` : ''}</div>
+    ${s.cin ? `<div>CIN: ${esc(s.cin)}</div>` : ''}
+    ${s.phone || s.email || s.website ? `<div>${[s.phone, s.email, s.website].filter(Boolean).map((x) => esc(x)).join(' · ')}</div>` : ''}</div></div></div>
+  <div class="ptitle"><h1>${esc(title)}</h1></div>
   ${body}
 </div></body></html>`;
 }
