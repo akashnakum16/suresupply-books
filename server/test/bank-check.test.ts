@@ -28,7 +28,7 @@ function excelLines() {
     ['2026-11-05', 'CHRG: SMS CHARGES', 'BNK-20261105-1', 2.36, 0, 8998.64],
   ]);
   importStatement(db, bank, r, 'Excel v16 import');
-  const ids = (db.prepare('SELECT id FROM bank_txns ORDER BY id').all() as { id: number }[]).map((x) => x.id);
+  const ids = (db.prepare("SELECT id FROM bank_txns WHERE batch = 'Excel v16 import' ORDER BY id").all() as { id: number }[]).map((x) => x.id);
   for (const id of ids) postTxn(db, id, { action: 'EXPENSE', account_id: charges });
 }
 
@@ -129,5 +129,28 @@ describe('statement formats', () => {
       [0, 500000, 1600000],
     ]);
     expect(parseAmount('2,500.50 Dr')).toBe(250050);
+  });
+});
+
+describe('statements from before the books start', () => {
+  it('older lines are kept for reference, not to-do, and the opening balance is checked against them', () => {
+    // Last year's file, newest first, ending at the 10,000 opening balance.
+    const old = rows([
+      ['2026-10-20', 'NEFT FROM CUSTOMER', 'N1', 0, 4000, 10000],
+      ['2026-10-02', 'BY CLG', 'C1', 0, 6000, 6000],
+    ]);
+    const r = importStatement(db, bank, old, 'old.csv');
+    expect(r.added).toBe(2);
+    expect(r.beforeStart).toBe(2);
+    expect(r.booksStart).toBe('2026-10-31');
+    expect(db.prepare("SELECT COUNT(*) AS c FROM bank_txns WHERE status = 'new'").get()).toEqual({ c: 0 });
+    excelLines();
+    const c = bankCheck(db, bank);
+    expect(c.opening).toEqual({ date: '2026-10-31', statement: 1000000, books: 1000000 });
+    expect(c.gap).toBe(0);
+    expect(c.beforeStart).toBe(2);
+    // The same three files again add nothing.
+    expect(importStatement(db, bank, old, 'old.csv').added).toBe(0);
+    expect(importStatement(db, bank, [...old].reverse(), 'old-sorted.csv').added).toBe(0);
   });
 });

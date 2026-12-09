@@ -10,7 +10,7 @@
 import type { DB } from '../db/index.js';
 import { audit } from '../db/index.js';
 import { UserError, cancelDocument } from './documents.js';
-import { sameTxn, postTxn, type BankTxn, type PostTxnInput } from './bank.js';
+import { sameTxn, postTxn, booksStart, type BankTxn, type PostTxnInput } from './bank.js';
 
 type Line = BankTxn & { batch: string | null; doc_no: string | null; doc_type: string | null; created_at: string };
 
@@ -130,11 +130,15 @@ export function bankCheck(db: DB, bankAccountId: number) {
 
   // Day by day: statement balance vs books, allowing for lines not yet booked (to do / ignored).
   const bookUpto = db.prepare('SELECT COALESCE(SUM(debit - credit),0) AS b FROM gl_entries WHERE account_id = ? AND entry_date <= ?');
-  const eod = statementEndOfDay(all, skip);
+  const start = booksStart(db, bankAccountId);
+  const eodAll = statementEndOfDay(all, skip);
+  // Days up to the opening balance are covered by it; checking starts the day after.
+  const eod = start ? eodAll.filter((d) => d.date > start) : eodAll;
+  const beforeStart = start ? all.filter((t) => t.txn_date <= start).length : 0;
   const days: { date: string; statement: number; books: number; unbooked: number; gap: number }[] = [];
   for (const d of eod) {
     const books = (bookUpto.get(bankAccountId, d.date) as { b: number }).b;
-    const unbooked = sum(all.filter((t) => t.txn_date <= d.date && !skip.has(t.id) && (t.status === 'new' || t.status === 'ignored')).map((t) => t.deposit - t.withdrawal));
+    const unbooked = sum(all.filter((t) => t.txn_date <= d.date && (!start || t.txn_date > start) && !skip.has(t.id) && (t.status === 'new' || t.status === 'ignored')).map((t) => t.deposit - t.withdrawal));
     days.push({ date: d.date, statement: d.balance, books, unbooked, gap: d.balance - books - unbooked });
   }
   let firstGap: (typeof days)[number] | null = null;
@@ -162,9 +166,13 @@ export function bankCheck(db: DB, bankAccountId: number) {
   }
 
   // Opening: the statement's balance before its first line vs the books the day before.
-  const first = all.find((t) => !skip.has(t.id) && t.balance !== null);
+  const first = all.find((t) => !skip.has(t.id) && t.balance !== null && (!start || t.txn_date > start));
   let opening: { date: string; statement: number; books: number } | null = null;
-  if (first) {
+  const lastBefore = start ? eodAll.filter((d) => d.date <= start).at(-1) : undefined;
+  if (start && lastBefore) {
+    // The statement's balance at the opening date vs the opening balance booked.
+    opening = { date: start, statement: lastBefore.balance, books: (bookUpto.get(bankAccountId, start) as { b: number }).b };
+  } else if (first) {
     const dayBefore = new Date(Date.parse(first.txn_date) - 864e5).toISOString().slice(0, 10);
     const sameDay = all.filter((t) => t.txn_date === first.txn_date && !skip.has(t.id) && t.balance !== null);
     const ends = new Set(sameDay.map((t) => t.balance!));
@@ -208,6 +216,8 @@ export function bankCheck(db: DB, bankAccountId: number) {
     lastAgree,
     gapDay: gapDay && { ...gapDay, gapBefore: days[days.findIndex((d) => d.date === gapDay!.date) - 1]?.gap ?? 0, gapAfter: firstGap!.gap },
     opening,
+    booksStart: start,
+    beforeStart,
     negativeCash,
     cashContras,
   };

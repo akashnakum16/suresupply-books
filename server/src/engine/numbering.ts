@@ -8,6 +8,7 @@ interface Series {
   pattern: string;
   next_seq: number;
   per_party: number;
+  seq_fy: string | null;
 }
 
 export function fyLabel(date: string, fyStartMonth = 4): string {
@@ -48,9 +49,33 @@ export function nextDocNo(db: DB, docType: string, date: string, partyId: number
     ).run(docType, partyId, seq + 1);
     return no;
   }
+  if (s.pattern.includes('{FY}')) {
+    // A year series restarts on 1 April and carries on from the highest number already used in that year.
+    const fy = fyLabel(date);
+    let seq = Math.max(s.seq_fy === fy ? s.next_seq : 1, highestInFy(db, docType, s, date, partyCode) + 1);
+    let no = render(s.pattern, s.prefix, date, partyCode, seq);
+    while (exists.get(docType, no)) no = render(s.pattern, s.prefix, date, partyCode, ++seq);
+    if (!s.seq_fy || fy >= s.seq_fy) db.prepare('UPDATE number_series SET next_seq = ?, seq_fy = ? WHERE doc_type = ?').run(seq + 1, fy, docType);
+    return no;
+  }
   let seq = s.next_seq;
   let no = render(s.pattern, s.prefix, date, partyCode, seq);
   while (exists.get(docType, no)) no = render(s.pattern, s.prefix, date, partyCode, ++seq);
   db.prepare('UPDATE number_series SET next_seq = ? WHERE doc_type = ?').run(seq + 1, docType);
   return no;
+}
+
+/** The highest serial of this type already used in the financial year of `date`, read back from the numbers themselves. */
+function highestInFy(db: DB, docType: string, s: Series, date: string, partyCode: string): number {
+  const marker = '\u0000';
+  const shape = render(s.pattern.replace(/\{SEQ:\d+\}/, marker), s.prefix, date, partyCode, 0);
+  const [before, after = ''] = shape.split(marker);
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const re = new RegExp(`^${esc(before)}(\\d+)${esc(after)}$`);
+  let max = 0;
+  for (const { doc_no } of db.prepare('SELECT doc_no FROM documents WHERE doc_type = ? AND doc_no LIKE ?').all(docType, `${before.replace(/[%_]/g, '')}%`) as { doc_no: string }[]) {
+    const m = re.exec(doc_no);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
 }

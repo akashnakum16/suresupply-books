@@ -4,7 +4,7 @@ import type { DB } from '../db/index.js';
 import { audit, systemAccount } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
-import { allAddresses, listAddresses } from '../engine/addresses.js';
+import { allAddresses, listAddresses, mergeParties } from '../engine/addresses.js';
 import { refreshMasters } from '../importer/v16masters.js';
 
 /** How an item is used. Stored as items.type plus the purchase ledger (fixed asset vs consumable). */
@@ -42,6 +42,7 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   // ---- address book ----
   app.get('/api/party-addresses', async () => allAddresses(db));
   app.get('/api/parties/:id/addresses', async (req) => listAddresses(db, Number((req.params as { id: string }).id)));
+  app.post('/api/parties/:id/merge', async (req) => mergeParties(db, Number((req.body as { into: number }).into), Number((req.params as { id: string }).id)));
 
   // ---- item kinds ----
   app.post('/api/items/set-kind', async (req) => {

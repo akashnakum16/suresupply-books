@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Merge } from 'lucide-react';
+import { Combo } from '../components/Combo';
 import { api, inr, partyCodes, type Party } from '../api';
 import { useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
@@ -28,6 +29,21 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
     setEdit(p);
   };
   const [edit, setEdit] = useState<Partial<Party> | null>(null);
+  const [merging, setMerging] = useState<Party | null>(null);
+  const [mergeInto, setMergeInto] = useState<number | null>(null);
+  const [mergeErr, setMergeErr] = useState('');
+  const doMerge = async () => {
+    if (!merging || !mergeInto) return;
+    setMergeErr('');
+    try {
+      const r = await api.post<{ kept: string; merged: string }>(`/api/parties/${merging.id}/merge`, { into: mergeInto });
+      toast(`${r.merged} merged into ${r.kept}. Its bills, payments and ledger are now under ${r.kept}.`);
+      setMerging(null);
+      await qc.invalidateQueries();
+    } catch (e) {
+      setMergeErr((e as Error).message);
+    }
+  };
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit) || addrDirty;
@@ -132,6 +148,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
                     onView={() => setLedger(p)}
                     onEdit={() => void open(p)}
                     onDelete={() => void deleteMaster('parties', p, () => qc.invalidateQueries({ queryKey: ['parties'] }))}
+                    extra={<button title="Merge a duplicate into another party" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800" onClick={() => { setMergeInto(null); setMerging(p); }}><Merge size={16} /></button>}
                   />
                 </td>
               </tr>
@@ -139,6 +156,25 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           })}
         </tbody>
       </Table>
+
+      <Modal open={!!merging} onClose={() => setMerging(null)} title={`Merge ${merging?.name ?? ''} into another party`}>
+        <div className="space-y-3 text-sm">
+          <p>Use this when the same firm was entered twice (for example "Amar Machine Tools" and "AMAR Machine Tools"). Every bill, payment, ledger entry and address of <b>{merging?.name}</b> moves to the party you pick, empty details are filled in from it, and <b>{merging?.name}</b> is removed.</p>
+          <Field label="Keep this party">
+            <Combo
+              options={data.filter((x) => x.id !== merging?.id).map((x) => ({ value: x.id, label: x.name, sub: [partyCodes(x), x.gstin].filter(Boolean).join(' · ') }))}
+              value={mergeInto}
+              onChange={setMergeInto}
+              placeholder="Search party"
+            />
+          </Field>
+          {mergeErr && <Alert>{mergeErr}</Alert>}
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setMerging(null)}>Cancel</Button>
+            <Button variant="primary" disabled={!mergeInto} onClick={() => void doMerge()}>Merge</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}

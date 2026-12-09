@@ -101,6 +101,7 @@ export const MODULES: NavModule[] = [
       { to: '/docs/EXPENSE', label: 'Expenses' },
       { to: '/docs/CONTRA', label: 'Contra' },
       { to: '/docs/JOURNAL', label: 'Journals' },
+      { to: '/knock-off', label: 'Knock-off' },
       { to: '/director', label: "Director's Money" },
     ],
   },

@@ -153,10 +153,12 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [st, setSt] = useState(status === 'todo' ? 'todo' : 'all');
-  const { data = [], isLoading } = useQuery({
+  const [oldest, setOldest] = useState(false);
+  const { data: raw = [], isLoading } = useQuery({
     queryKey: ['bank-txns', bank, st, q],
     queryFn: () => api.get<Txn[]>(`/api/bank/txns?bank=${bank}&status=${st}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   });
+  const data = oldest ? [...raw].reverse() : raw;
   const [posting, setPosting] = useState<Txn | null>(null);
   const [linking, setLinking] = useState<Txn | null>(null);
   const [reposting, setReposting] = useState<Txn | null>(null);
@@ -202,6 +204,10 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
             <option value="ignored">Ignored</option>
           </Select>
         )}
+        <Select className="!w-36" value={oldest ? 'old' : 'new'} onChange={(e) => setOldest(e.target.value === 'old')}>
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+        </Select>
         {status === 'todo' && ready.length > 0 && (
           <Button variant="primary" onClick={bulk}><CheckCheck size={15} /> Post {ready.length} sure match(es)</Button>
         )}
@@ -341,7 +347,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
             <Select value={action} onChange={(e) => { setAction(e.target.value); setAccountId(null); }}>
               {inflow ? <option value="RECEIPT">Receipt (customer, refund, interest, other income)</option> : <option value="PAYMENT">Payment (vendor bill, advance, tax, loan)</option>}
               {!inflow && <option value="EXPENSE">Expense (rent, fuel, bank charges…)</option>}
-              {inflow ? <option value="DIRECTOR_IN">Director / owner put money in (loan or capital)</option> : <option value="DIRECTOR_OUT">Paid to director (repaying his loan)</option>}
+              {inflow ? <option value="DIRECTOR_IN">Director / owner put money in (loan or capital)</option> : <option value="DIRECTOR_OUT">Paid to director (repaying the director's loan)</option>}
               <option value="CONTRA">Transfer between the company's own bank / cash accounts</option>
             </Select>
           </Field>
@@ -465,7 +471,7 @@ function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAcc
   const [password, setPassword] = useState('');
   const [needPassword, setNeedPassword] = useState(false);
   const [preview, setPreview] = useState<{ count: number; already: number; withdrawals: number; deposits: number; from: string; to: string; rows: { date: string; narration: string; ref: string | null; withdrawal: number; deposit: number; balance: number | null }[] } | null>(null);
-  const [res, setRes] = useState<{ rows: number; added: number; duplicates: number; duplicateRows: DupRow[]; matched: number; from: string; to: string } | null>(null);
+  const [res, setRes] = useState<{ rows: number; added: number; duplicates: number; duplicateRows: DupRow[]; matched: number; beforeStart: number; booksStart: string | null; from: string; to: string } | null>(null);
   const [showDups, setShowDups] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -538,6 +544,7 @@ function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAcc
         {res && (
           <Alert tone="ok">
             Imported {res.added} new line(s) from {fmtDate(res.from)} to {fmtDate(res.to)}. <b>{res.duplicates} skipped as already in the app</b>{res.duplicates ? <> (<button className="underline" onClick={() => setShowDups((x) => !x)}>{showDups ? 'hide' : 'show which'}</button>)</> : null}. {res.matched} matched to vouchers you had entered.{' '}
+            {res.beforeStart > 0 && res.booksStart && <>{res.beforeStart} line(s) dated on or before {fmtDate(res.booksStart)} are already inside your opening bank balance, so they are kept for reference and not posted.{' '}</>}
             <button className="font-medium underline" onClick={onDone}>Go to To do</button>
           </Alert>
         )}

@@ -68,6 +68,15 @@ function migrateV5(db: DB) {
   ensureSystemAccounts(db);
   ensureLists(db);
   migrateAddresses(db);
+  // Year series restart each April: remember which year next_seq belongs to.
+  const ns = (db.prepare('PRAGMA table_info(number_series)').all() as { name: string }[]).map((c) => c.name);
+  if (!ns.includes('seq_fy')) db.exec('ALTER TABLE number_series ADD COLUMN seq_fy TEXT');
+  // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
+  // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
+  db.prepare(
+    `UPDATE number_series SET pattern = '{P}/{FY}/{SEQ:4}', per_party = 0, next_seq = 1, seq_fy = NULL
+      WHERE pattern = '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}'`,
+  ).run();
 }
 
 /** v2: non-stock inward notes, outward challans, and a location for goods out on returnable challans. */
@@ -259,17 +268,17 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.
 const SERIES: [string, string, string, number][] = [
-  ['QUOTATION', 'QT', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['PROFORMA', 'PI', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['QUOTATION', 'QT', '{P}/{FY}/{SEQ:4}', 0],
+  ['PROFORMA', 'PI', '{P}/{FY}/{SEQ:4}', 0],
   ['SALES_ORDER', 'SO', '{P}{FY}/{SEQ:4}', 0],
-  ['DELIVERY_CHALLAN', 'DC', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['SALES_INVOICE', 'TI', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['CREDIT_NOTE', 'CN', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['DELIVERY_CHALLAN', 'DC', '{P}/{FY}/{SEQ:4}', 0],
+  ['SALES_INVOICE', 'TI', '{P}/{FY}/{SEQ:4}', 0],
+  ['CREDIT_NOTE', 'CN', '{P}/{FY}/{SEQ:4}', 0],
   ['CUSTOMER_RETURN', 'CRI', '{P}{FY}/{SEQ:4}', 0],
-  ['PURCHASE_ORDER', 'PO', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['PURCHASE_ORDER', 'PO', '{P}/{FY}/{SEQ:4}', 0],
   ['GRN', 'GRN', '{P}{FY}/{SEQ:4}', 0],
   ['PURCHASE_BILL', 'PB', '{P}{FY}/{SEQ:4}', 0],
-  ['VENDOR_DEBIT_NOTE', 'VDN', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['VENDOR_DEBIT_NOTE', 'VDN', '{P}/{FY}/{SEQ:4}', 0],
   ['MATERIAL_OUT', 'CH', '{P}{FY}/{SEQ:4}', 0],
   ['MATERIAL_IN', 'MRI', '{P}{FY}/{SEQ:4}', 0],
   ['STOCK_ADJUSTMENT', 'ADJ', '{P}{FY}/{SEQ:4}', 0],

@@ -115,13 +115,13 @@ export const TOURS: Tour[] = [
   {
     id: 'director',
     title: "Record the director's money",
-    summary: 'Loan from the director, expenses he pays himself, repayments and conversion to shares.',
+    summary: 'Loan from the director, expenses the director pays personally, repayments and conversion to shares.',
     group: 'Money',
     page: '/director',
     steps: [
-      { route: '/director', target: 'director-balances', title: 'What the company owes the director', body: 'The Director Loan Account is a liability: money the director gave the company, or company expenses he paid himself. Share capital is shown separately and grows only when shares are allotted.' },
+      { route: '/director', target: 'director-balances', title: 'What the company owes the director', body: 'The Director Loan Account is a liability: money the director gave the company, or company expenses the director paid personally. Share capital is shown separately and grows only when shares are allotted.' },
       { target: 'director-cases', title: 'Pick what happened', body: 'Director put money in, paid a company expense, was paid back, or the loan was turned into shares. Each card shows the entry the app makes. Fill in date and amount and press Post.' },
-      { route: '/banking?tab=check', target: 'bank-check', title: 'Already booked it as cash?', body: 'If his money was booked as a transfer from a "Director\'s cash" account, that account goes negative. Bank check lists those transfers with a Book as director loan button.' },
+      { route: '/banking?tab=check', target: 'bank-check', title: 'Already booked it as cash?', body: 'If the director\'s money was booked as a transfer from a "Director\'s cash" account, that account goes negative. Bank check lists those transfers with a Book as director loan button.' },
     ],
   },
   {
