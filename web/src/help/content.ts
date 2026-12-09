@@ -160,6 +160,28 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'audited-opening',
+    title: 'Start the year from the audited Tally balances',
+    category: 'Getting started',
+    summary: 'Bring the balances your CA finalised in Tally into the app as the new year\'s opening.',
+    routes: ['/audited-opening'],
+    body: [
+      { p: 'After the audit, the CA\'s Tally figures are the official closing balances. This screen makes the app hold exactly those figures on the year-end day (31-Mar), so the new year starts from them.' },
+      { steps: [
+        'Open [Audited Opening (Tally)](/audited-opening) under Settings.',
+        'Choose the audited trial balance: the decoded Tally workbook, or a trial balance exported from Tally to Excel or CSV (Ledger, Debit, Credit columns).',
+        'Check the year-end date (31-Mar of the audited year) and click **Read balances**.',
+        'Check **Goes to** for each Tally ledger. Banks, cash, GST, loans, customers and vendors are matched for you. Fixed assets are grouped into Furniture & Fixtures, Computers & Printers and Equipment & Tools. Profit and loss ledgers are left out because the year\'s result is already inside Reserves.',
+        'Click **Preview the journal**. Each line shows what the app holds now, the audited figure and the difference that will be booked.',
+        'Click **Post the audited opening**. A safety backup is taken first, then one journal dated on the year-end day is posted.',
+      ] },
+      { p: '**Reserves & Surplus** takes the balancing figure. The preview checks it against the audited Reserves, so a ledger left out or mapped twice shows up straight away.' },
+      { p: 'Accounts and parties the app holds on that day but the audited books do not (for example a bank suspense left by an import) are listed in yellow and brought to zero.' },
+      { tip: 'You can run it again, for example after the CA sends a revised trial balance. The earlier audited journal is cancelled and a new one posted, so nothing is counted twice. Entries from the new year are never touched.' },
+      { warn: 'Posting also locks the books up to the year-end day (untick the box to skip this), so nothing dated in the audited year can change the audited balances by mistake. To post again, clear the lock date in [Settings](/settings) first.' },
+    ],
+  },
+  {
     id: 'company-settings',
     title: 'Set up your company',
     category: 'Getting started',
