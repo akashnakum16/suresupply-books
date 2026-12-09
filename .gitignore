@@ -8,3 +8,4 @@ release/
 *.xlsm
 *.xlsx
 .env
+demo/dist
