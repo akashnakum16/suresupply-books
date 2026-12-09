@@ -31,6 +31,16 @@ export interface LotPick {
 
 /** v6: lot master, QC, allocations, customer batch numbers. Existing documents and lot numbers are kept as they are. */
 export function migrateLots(db: DB) {
+  ensureLotsSchema(db);
+  // Agreed with Akash 2026-12-09: goods must pass QC before they can be dispatched.
+  db.prepare("INSERT INTO settings(key,value) VALUES ('qc_on_inward','Y') ON CONFLICT(key) DO UPDATE SET value = 'Y'").run();
+  backfillLots(db);
+  reconcileUntraced(db);
+}
+
+/** Columns, tables and settings for lots. Runs on every open, so books that reached user_version 6
+ *  on an earlier build (before trace codes) still get every column added since. */
+export function ensureLotsSchema(db: DB) {
   const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
   const items = cols('items');
   if (!items.includes('track_lots')) db.exec('ALTER TABLE items ADD COLUMN track_lots INTEGER NOT NULL DEFAULT 1');
@@ -70,10 +80,6 @@ export function migrateLots(db: DB) {
   db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('lot_pick_required','Y')").run();
   // Per-install secret for trace codes. Never printed or exported in a report.
   db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('trace_secret', ?)").run(randomBytes(24).toString('hex'));
-  // Agreed with Akash 2026-12-09: goods must pass QC before they can be dispatched.
-  db.prepare("INSERT INTO settings(key,value) VALUES ('qc_on_inward','Y') ON CONFLICT(key) DO UPDATE SET value = 'Y'").run();
-  backfillLots(db);
-  reconcileUntraced(db);
 }
 
 /** One lot row for every lot number already in the stock ledger. */
