@@ -111,6 +111,10 @@ export interface Item {
   sales_account_id: number | null;
   notes: string | null;
   active: number;
+  /** Batch tracing: challans and invoices pick the lots they take goods from. */
+  track_lots?: number;
+  /** Inward goods wait in QC hold until inspected. */
+  needs_qc?: number;
 }
 
 export interface Account {
@@ -153,6 +157,18 @@ export interface DocLine {
   against_doc_no?: string | null;
   /** Purchase bills: line number of the finished item this line adds cost to. */
   component_of?: number | null;
+  /** GRN / purchase bill: the vendor's own batch, series or heat number. */
+  vendor_series?: string | null;
+  /** Challans and invoices: the customer delivery batch number. */
+  batch_no?: string | null;
+  /** Outgoing lines: lots the goods come from. */
+  lots?: LotPick[];
+}
+
+export interface LotPick {
+  lot_no: string | null;
+  qty: number;
+  location?: 'MAIN' | 'REJ';
 }
 
 export interface Doc {

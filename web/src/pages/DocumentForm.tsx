@@ -8,6 +8,7 @@ import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tab
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
+import { LotsCell } from '../components/LotPicker';
 import { usePartyAddresses } from '../components/AddressBook';
 import { toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
@@ -126,6 +127,17 @@ export default function DocumentForm() {
   const priced = info?.priced ?? true;
   const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
   const ledgerLines = type === 'PURCHASE_BILL' || type === 'MISC_INWARD';
+  // Batch tracing: lines that take goods out of the store pick the lots they come from.
+  const lotOutType = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE'].includes(type);
+  const showLotCol = isStockType || type === 'SALES_INVOICE' || type === 'VENDOR_DEBIT_NOTE';
+  const takesLots = (l: UiLine) => {
+    const it = items.data?.find((x) => x.id === l.item_id);
+    if (!lotOutType || !it || it.type !== 'stock' || it.track_lots === 0) return false;
+    if (type === 'STOCK_ADJUSTMENT') return (l.direction ?? 1) < 0;
+    if (type === 'SALES_INVOICE') return !l.skip_stock && doc?.affects_stock !== 0;
+    if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1;
+    return true;
+  };
 
   const partyOptions = useMemo(
     () =>
@@ -545,7 +557,7 @@ export default function DocumentForm() {
                 {priced && <th className="w-16 !text-right">GST %</th>}
                 {priced && <th className="w-28 !text-right">Taxable ₹</th>}
                 {priced && <th className="w-28 !text-right">Total ₹</th>}
-                {isStockType && <th className="w-44">Lot no</th>}
+                {showLotCol && <th className="w-44">{lotOutType ? 'Lots' : 'Lot no'}</th>}
                 {!editable && targets.length > 0 && <th className="w-40">Carried forward</th>}
                 {editable && <th className="w-8"></th>}
               </tr>
@@ -586,6 +598,9 @@ export default function DocumentForm() {
                           </label>
                         );
                       })()}
+                      {(type === 'GRN' || (type === 'PURCHASE_BILL' && !l.skip_stock)) && items.data?.find((x) => x.id === l.item_id)?.type === 'stock' && (
+                        <input className="mt-1 w-full rounded border border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-xs text-slate-600 outline-none focus:border-brand-300" value={l.vendor_series ?? ''} disabled={!editable} placeholder="Vendor's batch / series / heat no (for tracing)" onChange={(e) => setLine(l.key, { vendor_series: e.target.value })} />
+                      )}
                       {(l.against_doc_no || l.skip_stock === 1) && (
                         <div className="px-1 text-[11px] text-slate-400">
                           {l.against_doc_no && <>Against {l.against_doc_no}. </>}
@@ -609,7 +624,17 @@ export default function DocumentForm() {
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.gst_rate} disabled={!editable || doc.gst_mode === 'non_gst' || doc.gst_mode === 'exempt'} onChange={(e) => setLine(l.key, { gst_rate: Number(e.target.value) })} /></td>}
                     {priced && <td className="pt-4 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
                     {priced && <td className="pt-4 text-right font-semibold tabular-nums">{inr(editable ? c.total : l.total)}</td>}
-                    {isStockType && <td><Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} /></td>}
+                    {showLotCol && (
+                      <td>
+                        {takesLots(l) && l.item_id ? (
+                          <LotsCell itemId={l.item_id} qty={l.qty} lots={l.lots} editable={editable} batchNo={l.batch_no} allowRejected={type === 'VENDOR_DEBIT_NOTE' || type === 'MATERIAL_OUT' || type === 'STOCK_ADJUSTMENT'} onChange={(lots) => setLine(l.key, { lots, lot_no: '' })} />
+                        ) : isStockType ? (
+                          <Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} />
+                        ) : (
+                          <div className="pt-3 text-xs text-slate-500">{l.batch_no ? `Batch ${l.batch_no}` : l.skip_stock ? 'Lots from the challan' : l.lot_no ?? ''}</div>
+                        )}
+                      </td>
+                    )}
                     {!editable && targets.length > 0 && (
                       <td className="pt-3 text-xs text-slate-500">
                         {f ? Object.entries(f).map(([t, q]) => <div key={t}>{meta.data!.docTypes[t]?.label}: {fmtQty(q)}</div>) : '—'}

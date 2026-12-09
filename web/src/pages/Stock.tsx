@@ -16,6 +16,8 @@ interface Summary {
   in_hand: number;
   at_vendor: number;
   with_others: number;
+  qc_hold: number;
+  rejected: number;
   on_order: number;
   avg_cost: number;
   value: number;
@@ -71,7 +73,7 @@ function SummaryTab() {
       </div>
       <Table>
         <thead>
-          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th><th className="!text-right" title="Out on returnable challan: on approval, demo, returnable sample">With others</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
+          <tr><th>Code</th><th>Item</th><th>UOM</th><th className="!text-right">In</th><th className="!text-right">Out</th><th className="!text-right">In hand</th><th className="!text-right">At vendor</th><th className="!text-right" title="Out on returnable challan: on approval, demo, returnable sample">With others</th><th className="!text-right" title="Received, waiting for QC inspection, or rejected and waiting to go back to the vendor">QC hold / rejected</th><th className="!text-right">On order</th><th className="!text-right">Avg cost ₹</th><th className="!text-right">Value ₹</th><th>Status</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -84,6 +86,7 @@ function SummaryTab() {
               <td className="num font-semibold">{qty(r.in_hand)}</td>
               <td className="num">{r.at_vendor ? qty(r.at_vendor) : ''}</td>
               <td className="num">{r.with_others ? qty(r.with_others) : ''}</td>
+              <td className="num">{r.qc_hold || r.rejected ? <Link className="text-amber-700 hover:underline" to="/qc">{[r.qc_hold ? `${qty(r.qc_hold)} in QC` : '', r.rejected ? `${qty(r.rejected)} rejected` : ''].filter(Boolean).join(' · ')}</Link> : ''}</td>
               <td className="num">{r.on_order ? qty(r.on_order) : ''}</td>
               <td className="num">{inr(r.avg_cost)}</td>
               <td className="num">{inr(r.value)}</td>
@@ -115,7 +118,7 @@ export function ItemLedger({ itemId }: { itemId: number }) {
             <td className="whitespace-nowrap">{fmtDate(r.entry_date)}</td>
             <td><Link className="text-brand-600" to={`/docs/${r.doc_type}/${r.document_id}`}>{r.doc_no}</Link></td>
             <td>{r.party_name}</td>
-            <td>{r.location === 'MAIN' ? 'Store' : r.location === 'OUT' ? 'With others' : 'Vendor'}</td>
+            <td>{r.location === 'MAIN' ? 'Store' : r.location === 'OUT' ? 'With others' : r.location === 'QC' ? 'QC hold' : r.location === 'REJ' ? 'Rejected' : 'Vendor'}</td>
             <td className="text-xs">{r.lot_no}</td>
             <td className={cx('num', r.qty < 0 ? 'text-red-600' : 'text-emerald-700')}>{r.qty > 0 ? '+' : ''}{qty(r.qty)}</td>
             <td className="num">{qty(r.balance_main)}</td>
@@ -128,26 +131,61 @@ export function ItemLedger({ itemId }: { itemId: number }) {
   );
 }
 
+interface LotRow {
+  lot_id: number;
+  lot_no: string;
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  first_in: string;
+  source_vendor: string | null;
+  source_type: string | null;
+  source_no: string | null;
+  vendor_series: string | null;
+  qc_status: string;
+  received: number;
+  dispatched: number;
+  returned: number;
+  before_tracing: number;
+  in_hand: number;
+  in_qc: number;
+  rejected: number;
+  away: number;
+}
+
+const QC_TONE: Record<string, string> = { accepted: 'ok', pending: 'low', partly_accepted: 'low', rejected: 'negative' };
+export const qcLabel = (s: string) => ({ accepted: 'Accepted', pending: 'QC pending', partly_accepted: 'Part accepted', rejected: 'Rejected' })[s] ?? s;
+export const QcPill = ({ status }: { status: string }) => <Pill tone={QC_TONE[status] ?? 'info'}>{qcLabel(status)}</Pill>;
+
 function LotsTab() {
   const [q, setQ] = useState('');
-  const { data = [] } = useQuery({ queryKey: ['lots'], queryFn: () => api.get<{ lot_no: string; item_code: string; item_name: string; first_in: string; source_vendor: string; received: number; dispatched: number; returned: number; in_hand: number }[]>('/api/stock/lots') });
-  const rows = data.filter((r) => !q || `${r.lot_no} ${r.item_code} ${r.item_name} ${r.source_vendor ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const [onlyStock, setOnlyStock] = useState(false);
+  const { data = [] } = useQuery({ queryKey: ['lots'], queryFn: () => api.get<LotRow[]>('/api/stock/lots') });
+  const rows = data
+    .filter((r) => !q || `${r.lot_no} ${r.item_code} ${r.item_name} ${r.source_vendor ?? ''} ${r.vendor_series ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+    .filter((r) => !onlyStock || r.in_hand || r.in_qc || r.rejected || r.away);
   return (
     <>
-      <Input className="mb-3 !w-72" placeholder="Search lot, item, vendor" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mb-3 flex items-center gap-3">
+        <Input className="!w-80" placeholder="Search lot, vendor series, item, vendor" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="flex items-center gap-1.5 text-sm text-slate-600"><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Only lots with stock</label>
+        <Link className="ml-auto text-sm text-brand-600 hover:underline" to="/trace">Trace a bill or lot →</Link>
+      </div>
       <Table>
-        <thead><tr><th>Lot no</th><th>Item</th><th>Source vendor</th><th>First in</th><th className="!text-right">Received</th><th className="!text-right">Dispatched</th><th className="!text-right">Cust. returned</th><th className="!text-right">In hand</th></tr></thead>
+        <thead><tr><th>Lot no</th><th>Item</th><th>Vendor / series</th><th>First in</th><th>QC</th><th className="!text-right">Received</th><th className="!text-right">Dispatched</th><th className="!text-right">Cust. returned</th><th className="!text-right">In hand</th><th className="!text-right">QC / rejected</th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={`${r.lot_no}-${r.item_code}`}>
-              <td className="font-mono text-xs">{r.lot_no}</td>
+            <tr key={r.lot_id}>
+              <td className="font-mono text-xs"><Link className="text-brand-600 hover:underline" to={`/trace?lot=${encodeURIComponent(r.lot_no)}&item=${r.item_id}`}>{r.lot_no}</Link></td>
               <td>{r.item_name}<div className="text-xs text-slate-400">{r.item_code}</div></td>
-              <td>{r.source_vendor}</td>
+              <td>{r.source_vendor}{r.vendor_series && <div className="text-xs text-slate-500">Series {r.vendor_series}</div>}</td>
               <td>{fmtDate(r.first_in)}</td>
+              <td><QcPill status={r.qc_status} /></td>
               <td className="num">{qty(r.received)}</td>
-              <td className="num">{qty(r.dispatched)}</td>
+              <td className="num" title={r.before_tracing ? `${qty(r.before_tracing)} used before lot tracing started` : undefined}>{qty(r.dispatched + r.before_tracing)}</td>
               <td className="num">{r.returned ? qty(r.returned) : ''}</td>
               <td className="num font-semibold">{qty(r.in_hand)}</td>
+              <td className="num">{r.in_qc || r.rejected ? `${r.in_qc ? qty(r.in_qc) : '–'} / ${r.rejected ? qty(r.rejected) : '–'}` : ''}</td>
             </tr>
           ))}
         </tbody>
