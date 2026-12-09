@@ -21,10 +21,10 @@ interface Summary {
 }
 
 const CASES: { kind: Kind; icon: typeof Receipt; title: string; when: string; entry: string }[] = [
-  { kind: 'money_in', icon: ArrowDownToLine, title: 'Director put money in', when: 'He paid money into the company bank, or handed cash to the business.', entry: 'Bank (or Cash) Dr · Director Loan Account Cr' },
-  { kind: 'paid_expense', icon: Receipt, title: 'Director paid a company expense', when: 'He paid a bill, fuel, courier or a purchase from his own pocket or card.', entry: 'Expense Dr · Director Loan Account Cr' },
-  { kind: 'repay', icon: ArrowUpFromLine, title: 'Company paid the director back', when: 'The company returned part or all of his money.', entry: 'Director Loan Account Dr · Bank Cr' },
-  { kind: 'to_capital', icon: Repeat, title: 'Loan turned into shares', when: 'Shares were allotted to him against the money he lent (board resolution, PAS-3 filed).', entry: 'Director Loan Account Dr · Share Capital Cr' },
+  { kind: 'money_in', icon: ArrowDownToLine, title: 'Director put money in', when: 'The director paid money into the company bank, or handed cash to the business.', entry: 'Bank (or Cash) Dr · Director Loan Account Cr' },
+  { kind: 'paid_expense', icon: Receipt, title: 'Director paid a company expense', when: 'The director paid a bill, fuel, courier or a purchase from their own pocket or card.', entry: 'Expense Dr · Director Loan Account Cr' },
+  { kind: 'repay', icon: ArrowUpFromLine, title: 'Company paid the director back', when: 'The company returned part or all of the director\'s money.', entry: 'Director Loan Account Dr · Bank Cr' },
+  { kind: 'to_capital', icon: Repeat, title: 'Loan turned into shares', when: 'Shares were allotted to the director against the money lent (board resolution, PAS-3 filed).', entry: 'Director Loan Account Dr · Share Capital Cr' },
 ];
 
 export default function DirectorPage() {
@@ -56,7 +56,7 @@ export default function DirectorPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Director's money" subtitle="Keep the director's own money apart from the company's. Money he brings in is a loan to the company (or share capital), never company cash." />
+      <PageHeader title="Director's money" subtitle="Keep the director's own money apart from the company's. Money the director brings in is a loan to the company (or share capital), never company cash." />
       <div data-tour="director-balances" className="grid gap-3 md:grid-cols-3">
         <Kpi label="Company owes the director (Director Loan Account)" value={`₹${inr(data?.loanBalance ?? 0)}`} sub={data && data.loanBalance < 0 ? 'Negative: the director owes the company. Check the entries below.' : 'Shown under Loans on the balance sheet'} />
         <Kpi label="Share capital" value={`₹${inr(data?.capitalBalance ?? 0)}`} sub="Only money for which shares were allotted" />
@@ -118,14 +118,14 @@ export default function DirectorPage() {
       <Card title="How to keep it right">
         <div className="grid gap-4 text-sm text-slate-700 md:grid-cols-2">
           <div className="space-y-2">
-            <p><b>The company and the director are two different persons.</b> The company's books show only the company's money. When the director gives money, the company owes it back to him: that is the <b>Director Loan Account</b> (a liability, shown under Loans).</p>
-            <p><b>Don't open a "Director's cash" account.</b> A cash account means cash the company holds. If you book his money as a transfer from it, that account goes negative, because the company never had that cash.</p>
+            <p><b>The company and the director are two different persons.</b> The company's books show only the company's money. When the director gives money, the company owes it back to the director: that is the <b>Director Loan Account</b> (a liability, shown under Loans).</p>
+            <p><b>Don't open a "Director's cash" account.</b> A cash account means cash the company holds. If you book the director's money as a transfer from it, that account goes negative, because the company never had that cash.</p>
             <p><b>Loan or capital?</b> In a private limited company, money becomes share capital only when shares are allotted (board resolution and PAS-3 with the ROC). Until then it is a loan. When shares are allotted, use <i>Loan turned into shares</i>.</p>
           </div>
           <div className="space-y-2">
-            <p><b>Expenses he pays himself</b> are still the company's expenses (with GST input if the bill is in the company's GSTIN). Book them here or as an Expense with <i>Paid from: Director Loan Account</i>.</p>
+            <p><b>Expenses the director pays personally</b> are still the company's expenses (with GST input if the bill is in the company's GSTIN). Book them here or as an Expense with <i>Paid from: Director Loan Account</i>.</p>
             <p><b>Cash in hand is negative?</b> Some cash expenses were booked without saying where the cash came from. If the director paid them, enter the total as <i>Director put money in</i> into Cash in Hand.</p>
-            <p><b>Rules worth knowing:</b> a private company may take loans from its directors (Companies (Acceptance of Deposits) Rules, 2014). The director should give a written declaration that the money is his own and not borrowed. Ask your CA about interest and TDS if any interest is paid.</p>
+            <p><b>Rules worth knowing:</b> a private company may take loans from its directors (Companies (Acceptance of Deposits) Rules, 2014). The director should give a written declaration that the money is the director's own and not borrowed. Ask your CA about interest and TDS if any interest is paid.</p>
           </div>
         </div>
       </Card>

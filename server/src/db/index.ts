@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ensureCostingSchema } from './costing-schema.js';
 import { migratePartyCodes } from '../engine/masters.js';
+import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { migrateAddresses } from '../engine/addresses.js';
 
@@ -68,6 +69,39 @@ function migrateV5(db: DB) {
   ensureSystemAccounts(db);
   ensureLists(db);
   migrateAddresses(db);
+  // Year series restart each April: remember which year next_seq belongs to.
+  const ns = (db.prepare('PRAGMA table_info(number_series)').all() as { name: string }[]).map((c) => c.name);
+  if (!ns.includes('seq_fy')) db.exec('ALTER TABLE number_series ADD COLUMN seq_fy TEXT');
+  // Employees are parties too, with their own running account (advances given, claims owed).
+  const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
+  if (!pc.includes('is_employee')) db.exec('ALTER TABLE parties ADD COLUMN is_employee INTEGER NOT NULL DEFAULT 0');
+  if (!pc.includes('bank_details')) db.exec('ALTER TABLE parties ADD COLUMN bank_details TEXT');
+  ensureFilesTable(db);
+  ensureQc(db);
+  const dl = (db.prepare('PRAGMA table_info(document_lines)').all() as { name: string }[]).map((c) => c.name);
+  if (!dl.includes('breakup')) db.exec('ALTER TABLE document_lines ADD COLUMN breakup TEXT');
+  // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
+  // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
+  db.prepare(
+    `UPDATE number_series SET pattern = '{P}/{FY}/{SEQ:4}', per_party = 0, next_seq = 1, seq_fy = NULL
+      WHERE pattern = '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}'`,
+  ).run();
+}
+
+/** Scanned bills and vouchers attached to documents. Kept inside the books file so backups carry them. */
+export function ensureFilesTable(db: DB) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_files (
+      id          INTEGER PRIMARY KEY,
+      document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      name        TEXT NOT NULL,
+      mime        TEXT,
+      size        INTEGER NOT NULL,
+      data        BLOB NOT NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_docfiles_doc ON document_files(document_id);
+  `);
 }
 
 /** v2: non-stock inward notes, outward challans, and a location for goods out on returnable challans. */
@@ -227,6 +261,7 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   MISC_EXP: ['Miscellaneous Expenses', 'expense', 'Admin & General', 'General Office'],
   // v5: money the director lends the company (or the company owes the director for expenses paid personally).
   DIRECTOR_LOAN: ['Director Loan Account', 'liability', 'Loans', 'Unsecured Loans'],
+  EMPLOYEES: ['Employee Advances & Claims', 'asset', 'Current Assets', 'Loans & Advances'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
@@ -259,17 +294,17 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.
 const SERIES: [string, string, string, number][] = [
-  ['QUOTATION', 'QT', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['PROFORMA', 'PI', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['QUOTATION', 'QT', '{P}/{FY}/{SEQ:4}', 0],
+  ['PROFORMA', 'PI', '{P}/{FY}/{SEQ:4}', 0],
   ['SALES_ORDER', 'SO', '{P}{FY}/{SEQ:4}', 0],
-  ['DELIVERY_CHALLAN', 'DC', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['SALES_INVOICE', 'TI', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
-  ['CREDIT_NOTE', 'CN', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['DELIVERY_CHALLAN', 'DC', '{P}/{FY}/{SEQ:4}', 0],
+  ['SALES_INVOICE', 'TI', '{P}/{FY}/{SEQ:4}', 0],
+  ['CREDIT_NOTE', 'CN', '{P}/{FY}/{SEQ:4}', 0],
   ['CUSTOMER_RETURN', 'CRI', '{P}{FY}/{SEQ:4}', 0],
-  ['PURCHASE_ORDER', 'PO', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['PURCHASE_ORDER', 'PO', '{P}/{FY}/{SEQ:4}', 0],
   ['GRN', 'GRN', '{P}{FY}/{SEQ:4}', 0],
   ['PURCHASE_BILL', 'PB', '{P}{FY}/{SEQ:4}', 0],
-  ['VENDOR_DEBIT_NOTE', 'VDN', '{P}{DD}{MM}{YY}{PARTY}{SEQ:3}', 1],
+  ['VENDOR_DEBIT_NOTE', 'VDN', '{P}/{FY}/{SEQ:4}', 0],
   ['MATERIAL_OUT', 'CH', '{P}{FY}/{SEQ:4}', 0],
   ['MATERIAL_IN', 'MRI', '{P}{FY}/{SEQ:4}', 0],
   ['STOCK_ADJUSTMENT', 'ADJ', '{P}{FY}/{SEQ:4}', 0],

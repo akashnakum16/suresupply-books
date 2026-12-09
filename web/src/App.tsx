@@ -11,6 +11,9 @@ import GstReturns from './money/GstReturns';
 import FilesPage from './money/Files';
 import Parties from './pages/Parties';
 import DirectorPage from './money/Director';
+import KnockOffPage from './money/KnockOff';
+import EmployeesPage from './money/Employees';
+import QualityCheckPage from './pages/QualityCheck';
 import ListsPage from './pages/Lists';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
@@ -41,6 +44,9 @@ const PAGES: [string, ReactNode][] = [
   ['/customers', <Parties key="c" role="customer" />],
   ['/vendors', <Parties key="v" role="vendor" />],
   ['/director', <DirectorPage />],
+  ['/knock-off', <KnockOffPage />],
+  ['/employees', <EmployeesPage />],
+  ['/qc', <QualityCheckPage />],
   ['/lists', <ListsPage />],
   ['/items', <Items />],
   ['/accounts', <Accounts />],

@@ -33,6 +33,7 @@ import { registerCosting } from './routes/costing.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
+import { fyLabel } from './engine/numbering.js';
 
 export interface AppOptions {
   db: DB;
@@ -162,7 +163,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.put('/api/number-series/:type', async (req) => {
     const t = (req.params as { type: string }).type;
     const b = req.body as { prefix: string; pattern: string; next_seq: number; per_party: number };
-    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, t);
+    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=?, seq_fy=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, fyLabel(new Date().toISOString().slice(0, 10)), t);
     return { ok: true };
   });
 

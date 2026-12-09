@@ -1,10 +1,12 @@
+import { Attachments, flushPendingFiles } from '../components/Attachments';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, ArrowLeft } from 'lucide-react';
 import { api, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
-import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
@@ -15,7 +17,12 @@ import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsav
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
 
 /** Line as edited on screen: rate in rupees. */
-type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null };
+type Part = { head: string; amount: number };
+type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null; /** Rate build-up in rupees. */ parts?: Part[] | null };
+const partsFrom = (b: DocLine['breakup']): Part[] | null => {
+  const arr = typeof b === 'string' ? (JSON.parse(b) as Part[]) : b;
+  return arr?.length ? arr.map((p) => ({ head: p.head, amount: p.amount / 100 })) : null;
+};
 
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
@@ -105,7 +112,7 @@ export default function DocumentForm() {
     if (id && existing.data) {
       loadedDoc.current = existing.data;
       setDoc(existing.data);
-      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100 }));
+      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100, parts: partsFrom(l.breakup), breakup: null }));
       for (const l of loaded) l.component_key = l.component_of ? (loaded[l.component_of - 1]?.key ?? null) : null;
       setLines(loaded);
       setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
@@ -163,6 +170,7 @@ export default function DocumentForm() {
   const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound + enteredRoundOff) : (doc?.total ?? 0);
 
   const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
+  const [building, setBuilding] = useState<string | null>(null);
   const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   const addressBook = usePartyAddresses();
@@ -190,9 +198,10 @@ export default function DocumentForm() {
       ...doc,
       doc_type: type,
       freight: doc.freight,
-      lines: kept.map(({ key: _k, component_key, ...l }) => ({
+      lines: kept.map(({ key: _k, component_key, parts, ...l }) => ({
         ...l,
         rate: Math.round(l.rate * 10000) / 100,
+        breakup: parts?.length ? parts.map((p) => ({ head: p.head, amount: Math.round(p.amount * 10000) / 100 })) : null,
         component_of: type === 'PURCHASE_BILL' && component_key ? (pos.get(component_key) ?? null) : null,
       })),
     };
@@ -254,6 +263,7 @@ export default function DocumentForm() {
       const body = payload();
       if (!body) return;
       const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      await flushPendingFiles(res.id);
       // The draft is safely stored from here on, even if posting fails below.
       clearRecovery(formKey);
       clearRecovery(`${type}:${res.id}`);
@@ -529,6 +539,22 @@ export default function DocumentForm() {
         </div>
       </Card>
 
+      {building && (() => {
+        const l = lines.find((x) => x.key === building);
+        if (!l) return null;
+        return (
+          <BuildUp
+            title={l.description || l.item_code || 'this line'}
+            parts={l.parts ?? []}
+            editable={editable}
+            onClose={() => setBuilding(null)}
+            onSave={(parts) => {
+              setLine(l.key, parts.length ? { parts, rate: Math.round(parts.reduce((a, p) => a + p.amount, 0) * 100) / 100 } : { parts: null });
+              setBuilding(null);
+            }}
+          />
+        );
+      })()}
       <Card tour="doc-lines" title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
         <div className="-mx-[18px] -mb-[18px] overflow-x-auto">
           <table className="w-full text-[13px] [&_td]:px-2 [&_td]:py-2 [&_td:first-child]:pl-[18px] [&_th]:px-2 [&_th]:py-2.5 [&_th:first-child]:pl-[18px] [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600">
@@ -604,7 +630,16 @@ export default function DocumentForm() {
                     )}
                     <td><Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setLine(l.key, { qty: Number(e.target.value) })} /></td>
                     <td><Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} /></td>
-                    {(priced || type === 'STOCK_ADJUSTMENT') && <td><Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} /></td>}
+                    {(priced || type === 'STOCK_ADJUSTMENT') && (
+                      <td>
+                        <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />
+                        {priced && info?.side === 'sales' && (
+                          <button type="button" className="mt-0.5 block w-full text-right text-[11px] text-brand-700 hover:underline disabled:text-slate-400" disabled={!editable && !l.parts?.length} onClick={() => setBuilding(l.key)}>
+                            {l.parts?.length ? `${l.parts.length} cost heads` : 'Build-up'}
+                          </button>
+                        )}
+                      </td>
+                    )}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.discount_pct} disabled={!editable} onChange={(e) => setLine(l.key, { discount_pct: Number(e.target.value) })} /></td>}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.gst_rate} disabled={!editable || doc.gst_mode === 'non_gst' || doc.gst_mode === 'exempt'} onChange={(e) => setLine(l.key, { gst_rate: Number(e.target.value) })} /></td>}
                     {priced && <td className="pt-4 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
@@ -632,6 +667,7 @@ export default function DocumentForm() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
+          <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} /></div>
           <div className="grid grid-cols-2 gap-3">
             {billingAddresses.length > 1 && (
               <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">
@@ -764,5 +800,42 @@ function Row({ label, v }: { label: string; v: number }) {
       <dt className="text-slate-600">{label}</dt>
       <dd className="tabular-nums">{inr(v)}</dd>
     </div>
+  );
+}
+
+/** Unit-rate build-up from cost heads (RM, process, jigs, logistics…). The rate becomes their sum. */
+function BuildUp({ title, parts, editable, onClose, onSave }: { title: string; parts: Part[]; editable: boolean; onClose: () => void; onSave: (p: Part[]) => void }) {
+  const heads = useListValues('cost_head');
+  const [rows, setRows] = useState<{ head: string; amount: string }[]>(parts.length ? parts.map((p) => ({ head: p.head, amount: String(p.amount) })) : [{ head: '', amount: '' }]);
+  const total = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  return (
+    <Modal open onClose={onClose} title={`Price build-up: ${title}`}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Add what goes into one unit's price. The rate on the line becomes the total. The customer sees one rate on the invoice; the build-up stays with the line for your records and margin checks.</p>
+        <datalist id="cost-heads">{(heads.data ?? []).filter((h) => h.active).map((h) => <option key={h.id} value={h.value} />)}</datalist>
+        <Table>
+          <thead><tr><th>Cost head</th><th className="!text-right">₹ per unit</th><th /></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td><Input list="cost-heads" value={r.head} disabled={!editable} placeholder="RM cost, Process charge…" onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, head: e.target.value } : x)))} /></td>
+                <td><Input type="number" step="any" className="text-right" value={r.amount} disabled={!editable} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} /></td>
+                <td>{editable && rows.length > 1 && <button className="p-1 text-slate-400 hover:text-red-600" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={14} /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+        <div className="flex items-center justify-between">
+          {editable ? <Button size="sm" onClick={() => setRows([...rows, { head: '', amount: '' }])}><Plus size={14} /> Cost head</Button> : <span />}
+          <span>Rate per unit <b>₹{inr(Math.round(total * 100))}</b></span>
+        </div>
+        <p className="text-xs text-slate-500">Cost heads are edited in <Link className="underline" to="/lists">Settings › Dropdown Lists</Link>.</p>
+        <div className="flex justify-end gap-2">
+          {editable && parts.length > 0 && <Button onClick={() => onSave([])}>Remove build-up</Button>}
+          <Button onClick={onClose}>{editable ? 'Cancel' : 'Close'}</Button>
+          {editable && <Button variant="primary" onClick={() => onSave(rows.filter((r) => r.head.trim() && Number(r.amount)).map((r) => ({ head: r.head.trim(), amount: Number(r.amount) })))}>Use as rate</Button>}
+        </div>
+      </div>
+    </Modal>
   );
 }

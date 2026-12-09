@@ -153,6 +153,8 @@ export interface DocLine {
   against_doc_no?: string | null;
   /** Purchase bills: line number of the finished item this line adds cost to. */
   component_of?: number | null;
+  /** Sales: unit-rate build-up from cost heads. From the server: JSON text, paise. */
+  breakup?: string | { head: string; amount: number }[] | null;
 }
 
 export interface Doc {

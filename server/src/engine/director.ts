@@ -2,8 +2,8 @@
  * Director's money. A company's money and the director's own money are kept apart:
  *  - money the director brings in is a loan to the company (Director Loan Account, a liability)
  *    or, once shares are allotted for it, share capital (equity);
- *  - an expense the director pays from his own pocket is still the company's expense, and the
- *    company owes him that amount (paid from: Director Loan Account);
+ *  - an expense the director pays from their own pocket is still the company's expense, and the
+ *    company owes the director that amount (paid from: Director Loan Account);
  *  - money the company gives back reduces the loan.
  * Never book it as a transfer from a "Director's cash" account: that account would go negative,
  * because the company never had that cash.

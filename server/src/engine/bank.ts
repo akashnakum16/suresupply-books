@@ -263,9 +263,33 @@ export function importStatement(db: DB, bankAccountId: number, rows: StatementRo
       else duplicates.push({ date: r.date, narration: r.narration, withdrawal: r.withdrawal, deposit: r.deposit, existing: { id: 0, txn_date: r.date, narration: r.narration, status: 'same file', doc_no: null, batch: null } });
     }
   })();
+  const beforeStart = markBeforeStart(db, bankAccountId);
   const matched = autoMatch(db, bankAccountId);
-  audit(db, 'bank_import', 'account', bankAccountId, { rows: rows.length, added, duplicates: duplicates.length, matched });
-  return { rows: rows.length, added, duplicates: duplicates.length, duplicateRows: duplicates, matched, from, to };
+  audit(db, 'bank_import', 'account', bankAccountId, { rows: rows.length, added, duplicates: duplicates.length, matched, beforeStart });
+  return { rows: rows.length, added, duplicates: duplicates.length, duplicateRows: duplicates, matched, beforeStart, booksStart: booksStart(db, bankAccountId), from, to };
+}
+
+/** The date of this bank's opening balance entry, if one was booked. Statement lines on or before it are already inside that balance. */
+export function booksStart(db: DB, bankAccountId: number): string | null {
+  const r = db
+    .prepare(
+      `SELECT MIN(d.doc_date) AS d FROM documents d
+         JOIN gl_entries b ON b.document_id = d.id AND b.account_id = ?
+         JOIN gl_entries o ON o.document_id = d.id AND o.account_id = ?
+        WHERE d.status = 'posted'`,
+    )
+    .get(bankAccountId, systemAccount(db, 'OPENING')) as { d: string | null };
+  return r.d;
+}
+
+/** Statement lines dated on or before the opening balance are not to-do: their effect is already in the opening figure. */
+export function markBeforeStart(db: DB, bankAccountId: number): number {
+  const start = booksStart(db, bankAccountId);
+  if (!start) return 0;
+  const [y, m, d] = start.split('-');
+  return db
+    .prepare(`UPDATE bank_txns SET status = 'ignored', note = ? WHERE bank_account_id = ? AND status = 'new' AND txn_date <= ?`)
+    .run(`Before your books start: already inside the opening balance of ${d}-${m}-${y}`, bankAccountId, start).changes;
 }
 
 /** Net movement of each posted voucher on a bank account (+ money in). */
@@ -504,8 +528,10 @@ export function postTxn(db: DB, txnId: number, input: PostTxnInput) {
         party_id: input.account_id ? null : input.party_id ?? null,
         tds_amount: tds,
         allocations: input.allocations?.length ? input.allocations : null,
-        lines: [{ qty: 1, rate: amount + tds, account_id: input.account_id ?? null, description: input.description ?? null }],
+        // A ledger that keeps a per-person account (employees) carries the person on the line.
+        lines: [{ qty: 1, rate: amount + tds, account_id: input.account_id ?? null, party_id: input.account_id ? input.party_id ?? null : null, description: input.description ?? null }],
       };
+      if (input.account_id && input.account_id === systemAccount(db, 'EMPLOYEES') && !input.party_id) throw new UserError('Pick the employee');
       if (!input.account_id && !input.party_id) throw new UserError('Pick a party or a ledger');
     } else if (input.action === 'EXPENSE') {
       if (!input.account_id) throw new UserError('Pick the expense head');

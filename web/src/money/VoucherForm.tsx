@@ -1,4 +1,5 @@
 // Receipts, payments, expenses, contra and journal vouchers.
+import { Attachments, flushPendingFiles } from '../components/Attachments';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -231,6 +232,7 @@ export default function VoucherForm() {
       const body = payload();
       if (!body) return;
       const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      await flushPendingFiles(res.id);
       if (andPost) {
         try {
           const r = await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`);
@@ -420,6 +422,7 @@ export default function VoucherForm() {
             <Field label="Narration" className="w-96">
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!editable} />
             </Field>
+            <div className="w-96"><Attachments docId={id} /></div>
           </div>
           <div className="min-w-64 space-y-1 text-sm">
             {type === 'JOURNAL' ? (

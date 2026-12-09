@@ -1,0 +1,177 @@
+/**
+ * Employee money. Each employee has a running account in "Employee Advances & Claims":
+ *  - Dr (positive): the employee holds company money (an advance not yet accounted for);
+ *  - Cr (negative): the company owes the employee (expenses they paid, not yet reimbursed).
+ * The everyday cases:
+ *  - advance: company pays the employee before they spend (Employee Dr, Bank Cr);
+ *  - claim: the employee's voucher, line by line to expense heads, with GST input when the bill is
+ *    in the company's GSTIN (Expense Dr, Employee Cr);
+ *  - bill paid: the employee paid a vendor's GST purchase bill. The bill is entered as a normal
+ *    purchase bill (so the GST inward is not missed) and knocked off by this journal
+ *    (Vendor Dr, Employee Cr);
+ *  - reimburse: company pays the employee what it owes (Employee Dr, Bank Cr);
+ *  - return: the employee gives back an unused advance (Bank Dr, Employee Cr).
+ */
+import type { DB } from '../db/index.js';
+import { audit, systemAccount } from '../db/index.js';
+import { UserError, saveDocument, postDocument, type DocIn } from './documents.js';
+import { openBills } from './allocations.js';
+
+export type EmployeeEntryKind = 'advance' | 'reimburse' | 'return' | 'claim' | 'bill_paid';
+
+export interface ClaimLine {
+  account_id: number;
+  amount: number; // paise, as on the bill (GST included)
+  gst_rate?: number;
+  description?: string | null;
+}
+
+export interface EmployeeEntry {
+  kind: EmployeeEntryKind;
+  employee_id: number;
+  date: string;
+  amount?: number; // paise (advance, reimburse, return, bill_paid)
+  account_id?: number | null; // bank or cash (advance, reimburse, return)
+  ref?: string | null;
+  description?: string | null;
+  lines?: ClaimLine[]; // claim
+  itc?: boolean; // claim: the bills are in the company's GSTIN
+  bill_ids?: number[]; // bill_paid: purchase bills the employee paid
+}
+
+export function listEmployees(db: DB) {
+  const emp = systemAccount(db, 'EMPLOYEES');
+  return db
+    .prepare(
+      `SELECT p.id, p.code, p.name, p.mobile, p.email, p.bank_details, p.active,
+              COALESCE((SELECT SUM(g.debit - g.credit) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id),0) AS balance,
+              (SELECT MAX(g.entry_date) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id) AS last_entry
+         FROM parties p WHERE p.is_employee = 1 ORDER BY p.active DESC, p.name`,
+    )
+    .all(emp, emp) as { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null }[];
+}
+
+export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: string | null; email?: string | null; bank_details?: string | null; active?: number }) {
+  const name = String(e.name ?? '').trim();
+  if (!name) throw new UserError('Enter the employee name');
+  if (e.id) {
+    db.prepare('UPDATE parties SET name = ?, mobile = ?, email = ?, bank_details = ?, active = ?, is_employee = 1 WHERE id = ?').run(name, e.mobile || null, e.email || null, e.bank_details || null, e.active ?? 1, e.id);
+    return e.id;
+  }
+  const n = (db.prepare("SELECT COUNT(*) AS n FROM parties WHERE code LIKE 'EMP-%'").get() as { n: number }).n;
+  let i = n + 1;
+  while (db.prepare('SELECT 1 FROM parties WHERE code = ?').get(`EMP-${String(i).padStart(3, '0')}`)) i++;
+  const id = Number(
+    db
+      .prepare('INSERT INTO parties(code,name,is_customer,is_vendor,is_employee,mobile,email,bank_details) VALUES (?,?,0,0,1,?,?,?)')
+      .run(`EMP-${String(i).padStart(3, '0')}`, name, e.mobile || null, e.email || null, e.bank_details || null).lastInsertRowid,
+  );
+  audit(db, 'create', 'party', id, { employee: name });
+  return id;
+}
+
+export function employeeLedger(db: DB, employeeId: number) {
+  const emp = systemAccount(db, 'EMPLOYEES');
+  const rows = db
+    .prepare(
+      `SELECT g.entry_date, g.debit, g.credit, g.narration, d.id AS document_id, d.doc_type, d.doc_no, d.notes, d.party_ref
+         FROM gl_entries g LEFT JOIN documents d ON d.id = g.document_id
+        WHERE g.account_id = ? AND g.party_id = ? ORDER BY g.entry_date, g.id`,
+    )
+    .all(emp, employeeId) as { entry_date: string; debit: number; credit: number; narration: string | null; document_id: number | null; doc_type: string | null; doc_no: string | null; notes: string | null; party_ref: string | null }[];
+  let run = 0;
+  return rows.map((r) => ({ ...r, balance: (run += r.debit - r.credit) }));
+}
+
+export function postEmployeeEntry(db: DB, e: EmployeeEntry) {
+  const emp = systemAccount(db, 'EMPLOYEES');
+  const who = db.prepare('SELECT id, name FROM parties WHERE id = ? AND is_employee = 1').get(e.employee_id) as { id: number; name: string } | undefined;
+  if (!who) throw new UserError('Pick the employee');
+  if (!e.date) throw new UserError('Enter the date');
+  const note = e.description?.trim() || null;
+  const amount = Math.round(Number(e.amount ?? 0));
+  const money = (type: 'PAYMENT' | 'RECEIPT', text: string): DocIn => {
+    if (!(amount > 0)) throw new UserError('Enter the amount');
+    if (!e.account_id) throw new UserError('Pick the bank or cash account');
+    return {
+      doc_type: type,
+      doc_date: e.date,
+      bank_account_id: e.account_id,
+      party_ref: e.ref || null,
+      notes: note ?? `${text}: ${who.name}`,
+      lines: [{ qty: 1, rate: amount, account_id: emp, party_id: who.id, description: note ?? text }],
+    };
+  };
+  let doc: DocIn;
+  switch (e.kind) {
+    case 'advance':
+      doc = money('PAYMENT', 'Advance to employee');
+      break;
+    case 'reimburse':
+      doc = money('PAYMENT', 'Reimbursement to employee');
+      break;
+    case 'return':
+      doc = money('RECEIPT', 'Unused advance returned by employee');
+      break;
+    case 'claim': {
+      const lines = (e.lines ?? []).filter((l) => l.account_id && Math.round(Number(l.amount)) > 0);
+      if (!lines.length) throw new UserError('Add at least one line: the expense head and the amount');
+      const gross = lines.reduce((a, l) => a + Math.round(Number(l.amount)), 0);
+      const withGst = lines.some((l) => Number(l.gst_rate ?? 0) > 0);
+      doc = {
+        doc_type: 'EXPENSE',
+        doc_date: e.date,
+        bank_account_id: emp,
+        party_id: who.id,
+        party_ref: e.ref || null,
+        reason: 'Paid by employee',
+        notes: note ?? `Expense voucher of ${who.name}`,
+        gst_mode: withGst ? 'gst' : 'non_gst',
+        itc_eligible: withGst ? !!e.itc : false,
+        lines: lines.map((l) => {
+          const rate = Number(l.gst_rate ?? 0);
+          const amt = Math.round(Number(l.amount));
+          return { qty: 1, rate: rate ? Math.round(amt / (1 + rate / 100)) : amt, account_id: l.account_id, gst_rate: rate, description: l.description ?? null };
+        }),
+      };
+      const id = saveDocument(db, doc);
+      const saved = db.prepare('SELECT total FROM documents WHERE id = ?').get(id) as { total: number };
+      if (saved.total !== gross) saveDocument(db, { ...doc, round_off: gross - saved.total }, id);
+      const res = postDocument(db, id);
+      return { document_id: id, warnings: res.warnings };
+    }
+    case 'bill_paid': {
+      const ids = e.bill_ids ?? [];
+      if (!ids.length) throw new UserError('Pick the purchase bill the employee paid');
+      const bills = openBills(db, 'payable').filter((b) => ids.includes(b.id));
+      if (bills.length !== ids.length) throw new UserError('A picked bill is not open any more');
+      const vendors = new Set(bills.map((b) => b.party_id));
+      if (vendors.size > 1) throw new UserError('Pick bills of one vendor at a time');
+      const total = amount > 0 ? amount : bills.reduce((a, b) => a + b.balance, 0);
+      let left = total;
+      const allocations = bills.map((b) => {
+        const a = Math.min(left, b.balance);
+        left -= a;
+        return { to_doc_id: b.id, amount: a };
+      });
+      if (left > 0) throw new UserError('The amount is more than the open balance of the picked bills');
+      doc = {
+        doc_type: 'JOURNAL',
+        doc_date: e.date,
+        party_ref: e.ref || null,
+        notes: note ?? `${bills.map((b) => b.doc_no).join(', ')} paid by ${who.name}`,
+        allocations: allocations.filter((a) => a.amount > 0),
+        lines: [
+          { qty: 1, rate: total, account_id: systemAccount(db, 'CREDITORS'), party_id: bills[0].party_id, direction: 1, description: `Bill paid by ${who.name}` },
+          { qty: 1, rate: total, account_id: emp, party_id: who.id, direction: -1, description: `Paid vendor bill ${bills.map((b) => b.doc_no).join(', ')}` },
+        ],
+      };
+      break;
+    }
+    default:
+      throw new UserError('Pick what happened');
+  }
+  const id = saveDocument(db, doc);
+  const res = postDocument(db, id);
+  return { document_id: id, warnings: res.warnings };
+}

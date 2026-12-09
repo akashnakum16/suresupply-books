@@ -7,6 +7,7 @@ import { challanPurposes, inwardCategories } from './lists.js';
 const SALES_TYPES = Object.entries(DOC_TYPES).filter(([, t]) => t.side === 'sales').map(([k]) => `'${k}'`).join(',');
 const PARTY_CODE_SQL = `CASE WHEN d.doc_type IN (${SALES_TYPES}) THEN COALESCE(p.customer_code, p.vendor_code, p.code) ELSE COALESCE(p.vendor_code, p.customer_code, p.code) END`;
 import { autoAllocate, validateAllocations } from './allocations.js';
+import { qcOnInward } from './qc.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
@@ -40,6 +41,8 @@ export interface LineIn {
    * given by its position (1-based) in `lines`. It keeps its own GST but adds to that line's stock cost.
    */
   component_of?: number | null;
+  /** Sales side: how the unit rate is built up from cost heads (RM, process, jigs, logistics…). Rate = their sum. */
+  breakup?: { head: string; amount: number }[] | null;
 }
 
 export interface DocIn {
@@ -155,6 +158,8 @@ export interface LineRow {
   party_id: number | null;
   /** line_no of the finished-goods line this line adds cost to (purchase bills). */
   component_of: number | null;
+  /** JSON: [{ head, amount }] unit-rate build-up from cost heads. */
+  breakup: string | null;
 }
 
 interface ItemRow {
@@ -219,7 +224,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const computed = lines.map((l) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
-      const rate = Math.round((Number(l.rate) || 0) * 100) / 100;
+      const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
+      const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
+      const rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
       const t = info.priced
         ? computeLine({ qty: Number(l.qty), rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
         : { taxable: Math.round(Number(l.qty) * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(Number(l.qty) * rate) };
@@ -231,6 +238,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
         rate,
         component_of: input.doc_type === 'PURCHASE_BILL' && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
+        breakup: parts.length && info.side === 'sales' ? JSON.stringify(parts.map((b) => ({ head: String(b.head).trim(), amount: Math.round(Number(b.amount) * 100) / 100 }))) : null,
         ...t,
       };
     });
@@ -321,8 +329,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup)`);
     computed.forEach((l, i) =>
       insL.run({
         document_id: docId,
@@ -347,6 +355,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         against_line_id: l.against_line_id ?? null,
         party_id: l.party_id ?? null,
         component_of: l.component_of === i + 1 ? null : l.component_of,
+        breakup: l.breakup ?? null,
       }),
     );
     if (input.allocations) {
@@ -513,6 +522,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
       discount_pct: l.discount_pct,
       gst_rate: l.gst_rate || undefined,
       lot_no: l.lot_no,
+      breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
       skip_stock:
         (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') ||
         ((src.doc_type === 'DELIVERY_CHALLAN' || src.doc_type === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE')
@@ -703,10 +713,11 @@ function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boo
       if (r.entry_date >= date && bal < -0.0005) {
         const it = db.prepare('SELECT code, name FROM items WHERE id = ?').get(s.item_id) as { code: string; name: string };
         const code = (db.prepare('SELECT code FROM locations WHERE id = ?').get(s.location_id) as { code: string }).code;
-        const loc = code === 'MAIN' ? 'in stock' : code === 'OUT' ? 'out on that challan' : 'at vendor';
+        const loc = code === 'MAIN' ? 'in stock' : code === 'OUT' ? 'out on that challan' : code === 'QC' ? 'under inspection' : code === 'REJ' ? 'in rejected stock' : 'at vendor';
+        const held = code === 'MAIN' ? (db.prepare("SELECT COALESCE(SUM(qty),0) AS q FROM stock_entries WHERE item_id = ? AND location_id = (SELECT id FROM locations WHERE code = 'QC')").get(s.item_id) as { q: number }).q : 0;
         throw new UserError(
           `Not enough ${it.name} (${it.code}) ${loc} on ${r.entry_date}: short by ${Math.abs(Math.round(bal * 1000) / 1000)}. ` +
-            'Record the purchase or material inward first.',
+            (held > 0.0005 ? `${Math.round(held * 1000) / 1000} are still under inspection: accept them in Stock › Quality Check first.` : 'Record the purchase or material inward first.'),
         );
       }
     }
@@ -733,6 +744,8 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
   const main = locationId(db, 'MAIN');
   const vendor = locationId(db, 'VENDOR');
   const away = locationId(db, 'OUT');
+  // Goods bought in wait for inspection before they can be used or sold.
+  const inward = qcOnInward(db) ? locationId(db, 'QC') : main;
   const srcReturnable = (lineId: number | null) =>
     (db.prepare('SELECT d.return_expected FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?').get(lineId) as
       | { return_expected: number }
@@ -750,7 +763,7 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
     switch (doc.doc_type) {
       case 'GRN': {
         const lot = base.lot_no || nextLot(db, partyCode, it.code);
-        push(main, l.qty, l.taxable ? netRate : l.rate, lot);
+        push(inward, l.qty, l.taxable ? netRate : l.rate, lot);
         break;
       }
       case 'PURCHASE_BILL': {
@@ -760,7 +773,7 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
           .filter((c) => c.component_of === l.line_no)
           .reduce((a, c) => a + c.taxable + (doc.gst_mode === 'gst' && doc.itc_eligible !== 1 ? c.cgst + c.sgst + c.igst : 0), 0);
         const rate = comp && l.qty ? Math.round(((l.taxable + nonItcTax + comp) / l.qty) * 100) / 100 : netRate;
-        push(main, l.qty, rate, base.lot_no || nextLot(db, partyCode, it.code));
+        push(inward, l.qty, rate, base.lot_no || nextLot(db, partyCode, it.code));
         break;
       }
       case 'DELIVERY_CHALLAN':
@@ -920,7 +933,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       for (const l of doc.lines) {
         const pid = l.party_id ?? (l.account_id ? null : doc.party_id);
         const account = l.account_id ?? partyAccount(db, pid, inflow ? 'DEBTORS' : 'CREDITORS');
-        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS');
+        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           inflow
@@ -933,7 +946,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     case 'EXPENSE': {
       const itc = doc.itc_eligible === 1 && (doc.gst_mode === 'gst' || doc.gst_mode === 'rcm');
       // Paid now: straight from bank / cash. Unpaid: owed to the payee.
-      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, debit: 0, credit: doc.total, narration: nar });
+      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, party_id: doc.bank_account_id === acc('EMPLOYEES') ? pid : null, debit: 0, credit: doc.total, narration: nar });
       else out.push({ account_id: acc('CREDITORS'), party_id: pid, debit: 0, credit: doc.total, narration: nar });
       for (const l of doc.lines) {
         const extra = !itc && doc.gst_mode === 'gst' ? l.cgst + l.sgst + l.igst : 0;
@@ -965,7 +978,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     }
     case 'JOURNAL': {
       for (const l of doc.lines) {
-        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS');
+        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           (l.direction ?? 1) >= 0
@@ -1044,6 +1057,7 @@ function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>)
     const cred = systemAccount(db, 'CREDITORS');
     for (const l of doc.lines) {
       if ((l.account_id === deb || l.account_id === cred) && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the party for Debtors / Creditors`);
+      if (l.account_id === systemAccount(db, 'EMPLOYEES') && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the employee`);
     }
   }
 }
