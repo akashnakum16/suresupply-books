@@ -7,7 +7,7 @@ import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
-import { migrateLots } from '../engine/lots.js';
+import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 
 export type DB = Database.Database;
 
@@ -67,6 +67,8 @@ export function migrate(db: DB) {
     migrateLots(db);
     db.pragma('user_version = 6');
   }
+  // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
+  ensureLotsSchema(db);
 }
 
 function ensureV5Schema(db: DB) {
