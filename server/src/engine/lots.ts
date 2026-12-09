@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId } from '../db/index.js';
 
@@ -36,6 +37,7 @@ export function migrateLots(db: DB) {
   const lines = cols('document_lines');
   if (!lines.includes('vendor_series')) db.exec('ALTER TABLE document_lines ADD COLUMN vendor_series TEXT');
   if (!lines.includes('batch_no')) db.exec('ALTER TABLE document_lines ADD COLUMN batch_no TEXT');
+  if (!lines.includes('trace_code')) db.exec('ALTER TABLE document_lines ADD COLUMN trace_code TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS lots (
       id             INTEGER PRIMARY KEY,
@@ -63,8 +65,13 @@ export function migrateLots(db: DB) {
     );
     CREATE INDEX IF NOT EXISTS ix_lot_alloc_line ON lot_allocations(line_id);
     CREATE INDEX IF NOT EXISTS ix_lines_batch ON document_lines(batch_no);
+    CREATE INDEX IF NOT EXISTS ix_lines_trace_code ON document_lines(trace_code);
   `);
   db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('lot_pick_required','Y')").run();
+  // Per-install secret for trace codes. Never printed or exported in a report.
+  db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('trace_secret', ?)").run(randomBytes(24).toString('hex'));
+  // Agreed with Akash 2026-12-09: goods must pass QC before they can be dispatched.
+  db.prepare("INSERT INTO settings(key,value) VALUES ('qc_on_inward','Y') ON CONFLICT(key) DO UPDATE SET value = 'Y'").run();
   backfillLots(db);
   reconcileUntraced(db);
 }
@@ -255,6 +262,39 @@ export function splitQty(picks: LotPick[], qty: number): LotPick[] {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Trace codes
+// ---------------------------------------------------------------------------
+
+/** No 0/O, 1/I/L, so a code read off a printout over the phone can't be mistaken. */
+const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+/**
+ * The code printed on a customer's challan / invoice line instead of any lot or vendor detail.
+ * It is a keyed hash (HMAC with this install's secret) of the line, so it carries no readable
+ * information: nobody can work out the vendor, our lot or even the date from it. Only this app,
+ * which keeps the code against the line, can decode it back to the vendor lots (Batch Trace).
+ */
+export function makeTraceCode(db: DB, lineId: number): string {
+  const secret = (db.prepare("SELECT value FROM settings WHERE key = 'trace_secret'").get() as { value: string } | undefined)?.value;
+  if (!secret) throw new Error('trace_secret missing');
+  for (let salt = 0; ; salt++) {
+    const h = createHmac('sha256', secret).update(`line:${lineId}:${salt}`).digest();
+    let code = '';
+    for (let i = 0; i < 8; i++) code += CODE_ALPHABET[h[i] % CODE_ALPHABET.length];
+    code = `${code.slice(0, 4)}-${code.slice(4)}`;
+    const clash = db.prepare('SELECT 1 FROM document_lines WHERE trace_code = ? AND id != ?').get(code, lineId);
+    if (!clash) return code;
+  }
+}
+
+/** Accepts a code typed loosely: any case, with or without the dash or spaces. */
+export function normaliseTraceCode(q: string): string | null {
+  const c = q.toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (c.length !== 8 || [...c].some((ch) => !CODE_ALPHABET.includes(ch))) return null;
+  return `${c.slice(0, 4)}-${c.slice(4)}`;
+}
+
 /** Doc types whose stock-out lines are drawn from lots. */
 export const LOT_OUT_TYPES = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE'];
 /** Doc types that give the customer a delivery batch number. */
@@ -394,7 +434,7 @@ export function traceDocument(db: DB, docId: number) {
   if (!doc) throw new LotError('Document not found');
   const lines = db
     .prepare(
-      `SELECT l.id, l.line_no, l.item_id, i.code AS item_code, COALESCE(l.description, i.name) AS description, l.qty, l.uom, l.batch_no, l.lot_no
+      `SELECT l.id, l.line_no, l.item_id, i.code AS item_code, COALESCE(l.description, i.name) AS description, l.qty, l.uom, l.batch_no, l.trace_code, l.lot_no
          FROM document_lines l JOIN items i ON i.id = l.item_id WHERE l.document_id = ? AND i.type = 'stock' ORDER BY l.line_no`,
     )
     .all(docId) as { id: number; line_no: number; item_id: number; qty: number; batch_no: string | null; lot_no: string | null }[];
@@ -404,6 +444,7 @@ export function traceDocument(db: DB, docId: number) {
       const sl = stockLineOf(db, l.id);
       const via = sl && sl !== l.id ? (db.prepare('SELECT d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, l.batch_no FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?').get(sl) as { batch_no: string | null }) : null;
       let parts: { lot_no: string | null; qty: number }[] = [];
+      let share: { qty: number; of: number } | null = null;
       if (sl) {
         const total = (db.prepare('SELECT qty FROM document_lines WHERE id = ?').get(sl) as { qty: number }).qty;
         parts = db
@@ -414,8 +455,9 @@ export function traceDocument(db: DB, docId: number) {
               GROUP BY NULLIF(lot_no,'') ORDER BY MIN(id)`,
           )
           .all(sl, sl, sl) as { lot_no: string | null; qty: number }[];
-        // An invoice for part of a challan: show this line's share, lot by lot in the challan's order.
-        if (sl !== l.id && total > l.qty + 0.0005) parts = splitQty(parts as LotPick[], l.qty);
+        // An invoice for part of a challan: which pieces it billed is not recorded anywhere, so show the
+        // challan's lots in full and say how much of the challan this line bills.
+        if (sl !== l.id && Math.abs(total - l.qty) > 0.0005) share = { qty: l.qty, of: total };
       } else if (l.lot_no) {
         parts = [{ lot_no: l.lot_no, qty: l.qty }];
       }
@@ -423,6 +465,7 @@ export function traceDocument(db: DB, docId: number) {
         ...l,
         batch_no: l.batch_no ?? via?.batch_no ?? null,
         via,
+        share,
         lots: parts.map((p) => lotInfo(db, p.lot_no, l.item_id, Math.round(p.qty * 1000) / 1000)),
         untraced: !parts.length || parts.every((p) => !p.lot_no),
       };
@@ -471,6 +514,17 @@ export function traceSearch(db: DB, q: string) {
   const s = q.trim();
   if (!s) return [];
   const like = `%${s}%`;
+  const code = normaliseTraceCode(s);
+  if (code) {
+    const hit = db
+      .prepare(
+        `SELECT 'code' AS kind, d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, p.name AS party_name, NULL AS lot_no, l.item_id, i.code AS item_code, l.trace_code AS detail
+           FROM document_lines l JOIN documents d ON d.id = l.document_id LEFT JOIN parties p ON p.id = d.party_id JOIN items i ON i.id = l.item_id
+          WHERE l.trace_code = ?`,
+      )
+      .all(code);
+    if (hit.length) return hit;
+  }
   const docs = db
     .prepare(
       `SELECT 'document' AS kind, d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, p.name AS party_name, NULL AS lot_no, NULL AS item_id, NULL AS item_code, NULL AS detail

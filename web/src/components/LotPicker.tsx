@@ -13,13 +13,14 @@ interface Avail {
 
 /** Which lots a challan / invoice line takes its goods from, and how much from each. */
 export function LotsCell({
-  itemId, qty, lots, editable, batchNo, allowRejected, onChange,
-}: { itemId: number; qty: number; lots: LotPick[] | undefined; editable: boolean; batchNo?: string | null; allowRejected?: boolean; onChange: (l: LotPick[]) => void }) {
+  itemId, qty, lots, editable, batchNo, traceCode, auto, allowRejected, onChange,
+}: { itemId: number; qty: number; lots: LotPick[] | undefined; editable: boolean; batchNo?: string | null; traceCode?: string | null; auto?: boolean; allowRejected?: boolean; onChange: (l: LotPick[]) => void }) {
   const [open, setOpen] = useState(false);
   const picked = lots ?? [];
   const sum = Math.round(picked.reduce((a, p) => a + Number(p.qty), 0) * 1000) / 1000;
   const ok = picked.length > 0 && Math.abs(sum - qty) < 0.0005;
   const label = !picked.length ? 'Pick lots' : picked.length === 1 ? (picked[0].lot_no ?? 'Untraced stock') : `${picked.length} lots`;
+  const hint = !picked.length ? null : !ok ? `${fmtQty(sum)} of ${fmtQty(qty)} in store` : auto && editable ? 'oldest first · change' : null;
   return (
     <div className="pt-1">
       <button
@@ -29,9 +30,10 @@ export function LotsCell({
         title={picked.map((p) => `${p.lot_no ?? 'untraced'}: ${fmtQty(p.qty)}${p.location === 'REJ' ? ' (rejected)' : ''}`).join('\n')}
       >
         <span className="font-mono">{label}</span>
-        {picked.length > 0 && !ok && <span className="block">{fmtQty(sum)} of {fmtQty(qty)}</span>}
+        {hint && <span className="block text-[11px] opacity-80">{hint}</span>}
       </button>
       {batchNo && <div className="px-1 pt-0.5 text-[11px] text-slate-500">Batch {batchNo}</div>}
+      {traceCode && <div className="px-1 text-[11px] text-slate-500" title="Printed for the customer. Only this app can decode it to the vendor lots (Batch Trace).">Trace code <span className="font-mono">{traceCode}</span></div>}
       {open && <LotPicker itemId={itemId} qty={qty} lots={picked} editable={editable} allowRejected={allowRejected} onClose={() => setOpen(false)} onSave={(l) => { onChange(l); setOpen(false); }} />}
     </div>
   );

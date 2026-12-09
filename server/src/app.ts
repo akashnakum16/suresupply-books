@@ -151,16 +151,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }));
 
   // ---- settings ----
-  app.get('/api/settings', async () => getSettings(db));
+  // The trace-code secret never leaves the server: without it nobody can link a printed code to a vendor.
+  const publicSettings = () => {
+    const { trace_secret: _secret, ...rest } = getSettings(db) as Record<string, string>;
+    return rest;
+  };
+  app.get('/api/settings', async () => publicSettings());
   app.put('/api/settings', async (req) => {
-    const body = req.body as Record<string, string>;
+    const body = { ...(req.body as Record<string, string>) };
+    delete body.trace_secret;
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
     audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : v])));
-    return getSettings(db);
+    return publicSettings();
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
   app.put('/api/number-series/:type', async (req) => {

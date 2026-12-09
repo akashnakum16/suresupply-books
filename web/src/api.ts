@@ -161,6 +161,8 @@ export interface DocLine {
   vendor_series?: string | null;
   /** Challans and invoices: the customer delivery batch number. */
   batch_no?: string | null;
+  /** Challans and invoices: the code printed for the customer; only the app can decode it to the vendor lots. */
+  trace_code?: string | null;
   /** Outgoing lines: lots the goods come from. */
   lots?: LotPick[];
 }

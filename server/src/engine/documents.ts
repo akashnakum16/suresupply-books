@@ -11,7 +11,7 @@ import { qcOnInward } from './qc.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
-import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
+import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
 export class UserError extends Error {
   status = 400;
@@ -46,6 +46,8 @@ export interface LineIn {
   vendor_series?: string | null;
   /** Challans and invoices: the customer delivery batch number (blank = numbered from the document on posting). */
   batch_no?: string | null;
+  /** Set by the app when posted (see makeTraceCode); kept when a draft or amended document is saved again. */
+  trace_code?: string | null;
   /** Outgoing lines: the lots these goods are taken from, and how much from each. */
   lots?: LotPick[] | null;
   /** Sales side: how the unit rate is built up from cost heads (RM, process, jigs, logistics…). Rate = their sum. */
@@ -167,6 +169,7 @@ export interface LineRow {
   component_of: number | null;
   vendor_series: string | null;
   batch_no: string | null;
+  trace_code: string | null;
   /** JSON: [{ head, amount }] unit-rate build-up from cost heads. */
   breakup: string | null;
 }
@@ -339,8 +342,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code)`);
     computed.forEach((l, i) => {
       const res = insL.run({
         document_id: docId,
@@ -368,6 +371,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         breakup: l.breakup ?? null,
         vendor_series: l.vendor_series?.trim() || null,
         batch_no: l.batch_no?.trim() || null,
+        trace_code: l.trace_code?.trim() || null,
       });
       if (l.lots?.length) saveLineLots(db, Number(res.lastInsertRowid), l.lots);
     });
@@ -539,6 +543,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
       vendor_series: l.vendor_series,
       // An invoice for goods on a challan keeps the challan's customer batch.
       batch_no: target === 'SALES_INVOICE' ? l.batch_no : null,
+      trace_code: target === 'SALES_INVOICE' ? l.trace_code : null,
       breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
       skip_stock:
         (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') ||
@@ -790,10 +795,15 @@ function afterStockPosted(db: DB, doc: NonNullable<ReturnType<typeof getDocument
   // Customer delivery batch number: kept from the challan when invoiced, else numbered from this document.
   if (BATCH_TYPES.includes(doc.doc_type)) {
     const set = db.prepare("UPDATE document_lines SET batch_no = ? WHERE id = ? AND (batch_no IS NULL OR batch_no = '')");
+    const setCode = db.prepare("UPDATE document_lines SET trace_code = ? WHERE id = ? AND (trace_code IS NULL OR trace_code = '')");
     for (const l of doc.lines) {
-      if (l.batch_no || item(db, l.item_id)?.type !== 'stock') continue;
-      const src = l.against_line_id ? (db.prepare('SELECT batch_no FROM document_lines WHERE id = ?').get(l.against_line_id) as { batch_no: string | null } | undefined)?.batch_no : null;
-      set.run(src || `${doc.doc_no}/${l.line_no}`, l.id);
+      if (item(db, l.item_id)?.type !== 'stock') continue;
+      const src = l.against_line_id
+        ? (db.prepare('SELECT batch_no, trace_code FROM document_lines WHERE id = ?').get(l.against_line_id) as { batch_no: string | null; trace_code: string | null } | undefined)
+        : undefined;
+      if (!l.batch_no) set.run(src?.batch_no || `${doc.doc_no}/${l.line_no}`, l.id);
+      // The trace code follows the goods: an invoice for a challan's goods prints the challan line's code.
+      setCode.run(src?.trace_code || makeTraceCode(db, l.id), l.id);
     }
   }
 }
