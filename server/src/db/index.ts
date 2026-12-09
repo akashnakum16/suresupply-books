@@ -281,6 +281,8 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   // v5: money the director lends the company (or the company owes the director for expenses paid personally).
   DIRECTOR_LOAN: ['Director Loan Account', 'liability', 'Loans', 'Unsecured Loans'],
   EMPLOYEES: ['Employee Advances & Claims', 'asset', 'Current Assets', 'Loans & Advances'],
+  // Money an employee lends the company (kept per person, like Tally's "loan from employee").
+  EMP_LOANS: ['Loans from Employees', 'liability', 'Loans', 'Unsecured Loans'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {

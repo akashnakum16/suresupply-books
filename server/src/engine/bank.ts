@@ -531,7 +531,7 @@ export function postTxn(db: DB, txnId: number, input: PostTxnInput) {
         // A ledger that keeps a per-person account (employees) carries the person on the line.
         lines: [{ qty: 1, rate: amount + tds, account_id: input.account_id ?? null, party_id: input.account_id ? input.party_id ?? null : null, description: input.description ?? null }],
       };
-      if (input.account_id && input.account_id === systemAccount(db, 'EMPLOYEES') && !input.party_id) throw new UserError('Pick the employee');
+      if (input.account_id && (input.account_id === systemAccount(db, 'EMPLOYEES') || input.account_id === systemAccount(db, 'EMP_LOANS')) && !input.party_id) throw new UserError('Pick the employee');
       if (!input.account_id && !input.party_id) throw new UserError('Pick a party or a ledger');
     } else if (input.action === 'EXPENSE') {
       if (!input.account_id) throw new UserError('Pick the expense head');

@@ -22,7 +22,7 @@ import {
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
-import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, type EmployeeEntry } from '../engine/employees.js';
+import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
 import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
@@ -96,6 +96,10 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     const b = (req.body ?? {}) as { match?: string; apply?: boolean };
     return linkEmployeeExpenses(db, Number((req.params as { id: string }).id), b.match ?? '', !!b.apply);
   });
+  app.post('/api/employees/:id/receipts', async (req) => employeeReceipts(db, Number((req.params as { id: string }).id), ((req.body ?? {}) as { match?: string }).match ?? ''));
+  app.post('/api/employees/:id/book-as-loan', async (req) =>
+    bookAsEmployeeLoan(db, Number((req.params as { id: string }).id), ((req.body ?? {}) as { txn_ids?: number[] }).txn_ids ?? [], (t, input) => repostTxn(db, t, input)),
+  );
   app.post('/api/employees/entry', async (req) => postEmployeeEntry(db, req.body as EmployeeEntry));
 
   // ---- bank and cash accounts ----

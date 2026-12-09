@@ -2,7 +2,7 @@
 // reimbursements and returned advances, each employee with their own running account.
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownToLine, ArrowUpFromLine, FileCheck2, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, FileCheck2, Landmark, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
@@ -10,9 +10,9 @@ import { toast } from '../components/Feedback';
 import { useQuickLedger } from '../components/QuickCreate';
 import { toPaise, useAccountOptions, useBankAccounts } from './shared';
 
-type Kind = 'advance' | 'claim' | 'bill_paid' | 'reimburse' | 'return';
-interface Emp { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null }
-interface LedgerRow { entry_date: string; debit: number; credit: number; narration: string | null; doc_no: string | null; doc_type: string | null; notes: string | null; party_ref: string | null; balance: number; paid_direct?: number }
+type Kind = 'advance' | 'claim' | 'bill_paid' | 'reimburse' | 'return' | 'loan_in' | 'loan_repay';
+interface Emp { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null; loan?: number }
+interface LedgerRow { entry_date: string; debit: number; credit: number; narration: string | null; doc_no: string | null; doc_type: string | null; notes: string | null; party_ref: string | null; balance: number; paid_direct?: number; loan?: number; loan_balance?: number }
 interface OpenBill { id: number; doc_no: string; doc_date: string; party_id: number; party_ref: string | null; balance: number }
 
 const CASES: { kind: Kind; icon: typeof Wallet; title: string; when: string }[] = [
@@ -21,6 +21,8 @@ const CASES: { kind: Kind; icon: typeof Wallet; title: string; when: string }[] 
   { kind: 'bill_paid', icon: FileCheck2, title: 'Employee paid a vendor bill', when: 'A GST purchase bill paid by the employee. Enter the bill in Purchases first, then knock it off here.' },
   { kind: 'reimburse', icon: Wallet, title: 'Reimburse', when: 'Company pays the employee what it owes them.' },
   { kind: 'return', icon: ArrowDownToLine, title: 'Advance returned', when: 'The employee gives back money not spent.' },
+  { kind: 'loan_in', icon: Landmark, title: 'Employee lends money', when: 'The employee puts their own money into the company as a loan (Loans from Employees, in their name).' },
+  { kind: 'loan_repay', icon: Landmark, title: 'Repay their loan', when: 'The company pays back money the employee lent it.' },
 ];
 
 const balText = (b: number) => (b === 0 ? 'Settled' : b > 0 ? `Holds ₹${inr(b)} of company money` : `Company owes ₹${inr(-b)}`);
@@ -59,7 +61,7 @@ export default function EmployeesPage() {
               {list.data.map((e) => (
                 <button key={e.id} onClick={() => setSel(e.id)} className={cx('block w-full px-2 py-2 text-left text-sm hover:bg-slate-50', sel === e.id && 'bg-brand-50', !e.active && 'opacity-50')}>
                   <div className="font-medium">{e.name}</div>
-                  <div className={cx('text-xs', e.balance > 0 ? 'text-amber-700' : e.balance < 0 ? 'text-red-600' : 'text-slate-500')}>{balText(e.balance)}</div>
+                  <div className={cx('text-xs', e.balance > 0 ? 'text-amber-700' : e.balance < 0 ? 'text-red-600' : 'text-slate-500')}>{balText(e.balance)}{e.loan ? ` · Lent company ₹${inr(e.loan)}` : ''}</div>
                 </button>
               ))}
             </div>
@@ -139,7 +141,7 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
   return (
     <div className="space-y-4">
       <Card title={emp.name} actions={<Button onClick={onEdit}>Edit</Button>}>
-        <div className="mb-3 text-sm text-slate-600">{balText(emp.balance)}{emp.bank_details ? ` · Pays to: ${emp.bank_details}` : ''}</div>
+        <div className="mb-3 text-sm text-slate-600">{balText(emp.balance)}{emp.loan ? ` · Has lent the company ₹${inr(emp.loan)}` : ''}{emp.bank_details ? ` · Pays to: ${emp.bank_details}` : ''}</div>
         <div className="mb-3 grid gap-2 md:grid-cols-5" data-tour="emp-cases">
           {CASES.map((c) => (
             <button key={c.kind} onClick={() => { setKind(c.kind); setErr(''); }} className={cx('rounded-lg border p-2.5 text-left text-xs', kind === c.kind ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}>
@@ -153,8 +155,8 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
         <div className="grid gap-3 md:grid-cols-4">
           <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           {kind !== 'claim' && <Field label={kind === 'bill_paid' ? 'Amount (blank = full bill)' : 'Amount ₹'}><Input value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>}
-          {(kind === 'advance' || kind === 'reimburse' || kind === 'return') && (
-            <Field label={kind === 'return' ? 'Went into' : 'Paid from'}><Combo options={bankOptions} value={account} onChange={setAccount} placeholder="Bank or cash" /></Field>
+          {(kind === 'advance' || kind === 'reimburse' || kind === 'return' || kind === 'loan_in' || kind === 'loan_repay') && (
+            <Field label={kind === 'return' || kind === 'loan_in' ? 'Went into' : 'Paid from'}><Combo options={bankOptions} value={account} onChange={setAccount} placeholder="Bank or cash" /></Field>
           )}
           <Field label={kind === 'claim' ? 'Voucher no.' : 'Cheque / UTR / ref'}><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
           <Field label="Note"><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
@@ -211,10 +213,11 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
         <div className="mt-3 flex justify-end"><Button variant="primary" disabled={busy} onClick={() => void post()}>Post</Button></div>
       </Card>
       <LinkPastPayments emp={emp} />
+      <MoneyFromThem emp={emp} />
       <Card title="Account">
         {!ledger.data?.length ? <Empty>No entries yet.</Empty> : (
           <Table className="max-h-96">
-            <thead><tr><th>Date</th><th>Voucher</th><th>Details</th><th className="!text-right">Given / paid to them</th><th className="!text-right">Spent / returned</th><th className="!text-right">Balance</th></tr></thead>
+            <thead><tr><th>Date</th><th>Voucher</th><th>Details</th><th className="!text-right">Given / paid to them</th><th className="!text-right">Spent / returned</th><th className="!text-right">Balance</th>{ledger.data.some((r) => r.loan) && <th className="!text-right">Loan to company</th>}</tr></thead>
             <tbody>
               {[...ledger.data].reverse().map((r, i) => (
                 <tr key={i} className={r.paid_direct ? 'text-slate-500' : ''}>
@@ -223,7 +226,8 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
                   <td className="max-w-80 truncate" title={r.narration ?? ''}>{r.paid_direct ? `Paid direct (expense): ${r.notes ?? r.narration ?? ''}` : r.notes ?? r.narration}</td>
                   <td className="num">{r.paid_direct ? <span title="Paid straight from bank or cash; does not change the balance">₹{inr(r.paid_direct)} (direct)</span> : r.debit ? `₹${inr(r.debit)}` : ''}</td>
                   <td className="num">{r.credit ? `₹${inr(r.credit)}` : ''}</td>
-                  <td className="num">{r.balance === 0 ? '—' : r.balance > 0 ? `₹${inr(r.balance)} with them` : `₹${inr(-r.balance)} owed`}</td>
+                  <td className="num">{r.loan ? '' : r.balance === 0 ? '—' : r.balance > 0 ? `₹${inr(r.balance)} with them` : `₹${inr(-r.balance)} owed`}</td>
+                  {ledger.data!.some((x) => x.loan) && <td className="num">{r.loan ? `${r.loan > 0 ? '+' : '−'}₹${inr(Math.abs(r.loan))} → ₹${inr(r.loan_balance ?? 0)}` : ''}</td>}
                 </tr>
               ))}
             </tbody>
@@ -268,6 +272,64 @@ function LinkPastPayments({ emp }: { emp: Emp }) {
           <tbody>
             {found.rows.map((r) => <tr key={r.id}><td>{fmtDate(r.doc_date)}</td><td>{r.doc_no}</td><td className="max-w-96 truncate" title={r.narration}>{r.narration}</td><td className="num">₹{inr(r.total)}</td></tr>)}
             <tr className="font-semibold"><td colSpan={3}>{found.count} payments</td><td className="num">₹{inr(found.total)}</td></tr>
+          </tbody>
+        </Table>
+      ))}
+    </Card>
+  );
+}
+
+/** Bank receipts from this person booked elsewhere (e.g. Share Capital): re-book the ticked ones as a loan from them. */
+function MoneyFromThem({ emp }: { emp: Emp }) {
+  const qc = useQueryClient();
+  const [match, setMatch] = useState(emp.name.split(/\s+/)[0].toUpperCase());
+  const [rows, setRows] = useState<{ txn_id: number; txn_date: string; narration: string; amount: number; doc_no: string; booked_to: string | null; is_loan: number }[] | null>(null);
+  const [pick, setPick] = useState<number[]>([]);
+  const [err, setErr] = useState('');
+  const find = async () => {
+    setErr('');
+    try {
+      const r = await api.post<NonNullable<typeof rows>>(`/api/employees/${emp.id}/receipts`, { match });
+      setRows(r);
+      setPick([]);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const move = async () => {
+    setErr('');
+    try {
+      await api.post(`/api/employees/${emp.id}/book-as-loan`, { txn_ids: pick });
+      toast(`${pick.length} receipt${pick.length === 1 ? '' : 's'} re-booked as a loan from ${emp.name}.`);
+      await qc.invalidateQueries();
+      await find();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const total = (rows ?? []).filter((r) => pick.includes(r.txn_id)).reduce((a, r) => a + r.amount, 0);
+  return (
+    <Card title="Money received from this person">
+      <p className="mb-2 text-sm text-slate-600">Bank receipts from {emp.name} and how they are booked. If money they put in was booked as share capital or something else but is really a loan from them, tick those lines and re-book them as a loan in their name. The old voucher is cancelled and a new one is posted from the same bank line.</p>
+      {err && <div className="mb-2"><Alert>{err}</Alert></div>}
+      <div className="flex gap-2">
+        <Input className="!w-72" value={match} onChange={(e) => { setMatch(e.target.value); setRows(null); }} placeholder="How the bank writes the name" />
+        <Button onClick={() => void find()}>Find</Button>
+        {pick.length > 0 && <Button variant="primary" onClick={() => void move()}>Book {pick.length} as loan from {emp.name} (₹{inr(total)})</Button>}
+      </div>
+      {rows && (rows.length === 0 ? <p className="mt-2 text-sm text-slate-500">No booked bank receipts found with that text.</p> : (
+        <Table className="mt-2 max-h-72">
+          <thead><tr><th></th><th>Date</th><th>Bank text</th><th>Booked to now</th><th className="!text-right">Amount</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.txn_id}>
+                <td>{r.is_loan ? '' : <input type="checkbox" checked={pick.includes(r.txn_id)} onChange={(e) => setPick((p) => (e.target.checked ? [...p, r.txn_id] : p.filter((x) => x !== r.txn_id)))} />}</td>
+                <td className="whitespace-nowrap">{fmtDate(r.txn_date)}</td>
+                <td className="max-w-80 truncate" title={r.narration}>{r.narration}</td>
+                <td className={cx(r.is_loan ? 'text-emerald-700' : /capital/i.test(r.booked_to ?? '') ? 'text-amber-700' : '')}>{r.is_loan ? `Loan from ${emp.name}` : r.booked_to}</td>
+                <td className="num">₹{inr(r.amount)}</td>
+              </tr>
+            ))}
           </tbody>
         </Table>
       ))}

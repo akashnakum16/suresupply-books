@@ -104,3 +104,28 @@ describe('link past bank payments to an employee', () => {
     expect(() => linkEmployeeExpenses(db, akash, 'ak', false)).toThrow(/3 letters/);
   });
 });
+
+describe('loan from an employee', () => {
+  it('re-books receipts booked as share capital into a loan in their name, and repays it', async () => {
+    const { employeeReceipts, bookAsEmployeeLoan } = await import('../src/engine/employees.js');
+    const { repostTxn } = await import('../src/engine/bankcheck.js');
+    const akash = saveEmployee(db, { name: 'Akash' });
+    const capital = systemAccount(db, 'CAPITAL');
+    importStatement(db, bank, [
+      { date: '2025-05-01', narration: 'MB:RECEIVED FROM AKASH NAKUM/MAY INVESTMENT', deposit: 3500000, withdrawal: 0 },
+      { date: '2025-06-01', narration: 'MB:RECEIVED FROM AKASH NAKUM/JUNE INVESTMENT', deposit: 3500000, withdrawal: 0 },
+    ] as never, 'test');
+    const txns = db.prepare('SELECT id FROM bank_txns ORDER BY id').all() as { id: number }[];
+    for (const t of txns) postTxn(db, t.id, { action: 'RECEIPT', account_id: capital });
+    expect(-bal(capital)).toBe(7000000);
+    const found = employeeReceipts(db, akash, 'akash');
+    expect(found.map((r) => r.booked_to)).toEqual(['Share Capital', 'Share Capital']);
+    bookAsEmployeeLoan(db, akash, found.map((r) => r.txn_id), (t, i) => repostTxn(db, t, i));
+    expect(bal(capital)).toBe(0);
+    expect(-bal(systemAccount(db, 'EMP_LOANS'))).toBe(7000000);
+    expect(listEmployees(db).find((e) => e.id === akash)!.loan).toBe(7000000);
+    expect(employeeReceipts(db, akash, 'akash').every((r) => r.is_loan)).toBe(true);
+    postEmployeeEntry(db, { kind: 'loan_repay', employee_id: akash, date: '2026-12-01', amount: 2000000, account_id: bank });
+    expect(employeeLedger(db, akash).at(-1)!.loan_balance).toBe(5000000);
+  });
+});

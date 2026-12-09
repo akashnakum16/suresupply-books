@@ -1102,7 +1102,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       for (const l of doc.lines) {
         const pid = l.party_id ?? (l.account_id ? null : doc.party_id);
         const account = l.account_id ?? partyAccount(db, pid, inflow ? 'DEBTORS' : 'CREDITORS');
-        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES');
+        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES') || account === acc('EMP_LOANS');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           inflow
@@ -1151,7 +1151,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     }
     case 'JOURNAL': {
       for (const l of doc.lines) {
-        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES');
+        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES') || l.account_id === acc('EMP_LOANS');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           (l.direction ?? 1) >= 0
@@ -1232,7 +1232,7 @@ function validateMoney(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>)
     const cred = systemAccount(db, 'CREDITORS');
     for (const l of doc.lines) {
       if ((l.account_id === deb || l.account_id === cred) && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the party for Debtors / Creditors`);
-      if (l.account_id === systemAccount(db, 'EMPLOYEES') && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the employee`);
+      if ((l.account_id === systemAccount(db, 'EMPLOYEES') || l.account_id === systemAccount(db, 'EMP_LOANS')) && !l.party_id) throw new UserError(`Line ${l.line_no}: pick the employee`);
     }
   }
 }
