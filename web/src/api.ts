@@ -81,12 +81,16 @@ export interface Party {
   vendor_code: string | null;
   name: string;
   is_customer: number;
+  pan?: string | null;
+  is_employee?: number;
+  vendor_class?: 'partner' | 'supplier' | 'casual';
   is_vendor: number;
   gstin: string | null;
   state: string | null;
   state_code: string | null;
   address: string | null;
   ship_to: string | null;
+  addresses?: unknown[];
   contact_person: string | null;
   mobile: string | null;
   email: string | null;
@@ -110,6 +114,8 @@ export interface Item {
   sales_account_id: number | null;
   notes: string | null;
   active: number;
+  /** Batch tracing: challans and invoices pick the lots they take goods from. */
+  track_lots?: number;
 }
 
 export interface Account {
@@ -152,6 +158,22 @@ export interface DocLine {
   against_doc_no?: string | null;
   /** Purchase bills: line number of the finished item this line adds cost to. */
   component_of?: number | null;
+  /** Sales: unit-rate build-up from cost heads. From the server: JSON text, paise. */
+  breakup?: string | { head: string; amount: number }[] | null;
+  /** GRN / purchase bill: the vendor's own batch, series or heat number. */
+  vendor_series?: string | null;
+  /** Challans and invoices: the customer delivery batch number. */
+  batch_no?: string | null;
+  /** Challans and invoices: the code printed for the customer; only the app can decode it to the vendor lots. */
+  trace_code?: string | null;
+  /** Outgoing lines: lots the goods come from. */
+  lots?: LotPick[];
+}
+
+export interface LotPick {
+  lot_no: string | null;
+  qty: number;
+  location?: 'MAIN' | 'REJ';
 }
 
 export interface Doc {
@@ -176,6 +198,7 @@ export interface Doc {
   return_due: string | null;
   affects_stock: number | null;
   ship_to: string | null;
+  bill_to?: string | null;
   terms: string | null;
   validity: string | null;
   transporter: string | null;

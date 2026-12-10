@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart';
 import { existsSync } from 'node:fs';
 import type { DB } from './db/index.js';
 import { audit, getSettings } from './db/index.js';
-import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, INWARD_CATEGORIES, CHALLAN_PURPOSES, isDocType } from './engine/doctypes.js';
+import { DOC_TYPES, MOVEMENT_TYPES, DN_REASONS, ADJ_REASONS, isDocType } from './engine/doctypes.js';
 import {
   UserError,
   amendDocument,
@@ -17,19 +17,26 @@ import {
   saveDocument,
 } from './engine/documents.js';
 import { fixedAssetRegister, nonStockPurchaseRegister, stockPurchaseRegister } from './engine/nonstock.js';
-import { lots, openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
+import { lotList } from './engine/lots.js';
+import { openOrders, pendingReturnables, stockLedger, stockSummary, unbilledInwardNotes } from './engine/stock.js';
 import { ageing, balanceSheet, cashFlow, fyStartFor } from './engine/statements.js';
 import { controlChecks, dashboard, partyBalances, partyLedger, pendingCoverage, profitAndLoss, trialBalance } from './engine/reports.js';
 import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
 import { importBranding } from './importer/branding.js';
+import { planAuditedOpening, postAuditedOpening, readAuditedFile, suggestMapping, type PreviewRow } from './engine/yearend.js';
 import { deleteMaster, nextPartyCode, prepareParty, usage } from './engine/masters.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerLotRoutes } from './routes/lots.js';
+import { registerMasterRoutes } from './routes/masters.js';
+import { saveAddresses, saveContacts } from './engine/addresses.js';
+import { challanPurposes, inwardCategories } from './engine/lists.js';
+import { fyLabel } from './engine/numbering.js';
 
 export interface AppOptions {
   db: DB;
@@ -39,8 +46,8 @@ export interface AppOptions {
   system?: SystemContext;
 }
 
-const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active'];
+const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -49,7 +56,15 @@ function pick(body: Record<string, unknown>, fields: string[]) {
   return o;
 }
 
-function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accounts', fields: string[], validate?: (o: Record<string, unknown>, id?: number) => void) {
+function crud(
+  app: FastifyInstance,
+  db: DB,
+  table: 'parties' | 'items' | 'accounts',
+  fields: string[],
+  validate?: (o: Record<string, unknown>, id?: number) => void,
+  /** Runs after a save, with the whole body (e.g. the party's address book). */
+  after?: (id: number, body: Record<string, unknown>) => void,
+) {
   app.get(`/api/${table}`, async (req) => {
     const q = (req.query as { q?: string; all?: string }).q;
     const all = (req.query as { all?: string }).all;
@@ -68,9 +83,13 @@ function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accoun
     validate?.(o);
     const cols = Object.keys(o);
     try {
-      const r = db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(o);
-      audit(db, 'create', table, Number(r.lastInsertRowid), o);
-      return { id: Number(r.lastInsertRowid) };
+      const id = db.transaction(() => {
+        const r = db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(o);
+        after?.(Number(r.lastInsertRowid), req.body as Record<string, unknown>);
+        return Number(r.lastInsertRowid);
+      })();
+      audit(db, 'create', table, id, o);
+      return { id };
     } catch (e) {
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
@@ -80,10 +99,13 @@ function crud(app: FastifyInstance, db: DB, table: 'parties' | 'items' | 'accoun
     const o = pick(req.body as Record<string, unknown>, fields);
     validate?.(o, id);
     const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
-    if (!sets) return { id };
     try {
-      db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
+      db.transaction(() => {
+        if (sets) db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
+        after?.(id, req.body as Record<string, unknown>);
+      })();
     } catch (e) {
+      if (e instanceof UserError) throw e;
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
     audit(db, 'update', table, id, o);
@@ -115,6 +137,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
   await registerPhase4(app, db);
+  registerMasterRoutes(app, db);
+  registerLotRoutes(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({
@@ -122,28 +146,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     movementTypes: MOVEMENT_TYPES,
     dnReasons: DN_REASONS,
     adjReasons: ADJ_REASONS,
-    inwardCategories: INWARD_CATEGORIES,
-    challanPurposes: CHALLAN_PURPOSES,
+    inwardCategories: inwardCategories(db),
+    challanPurposes: challanPurposes(db),
     states: STATES,
   }));
 
   // ---- settings ----
-  app.get('/api/settings', async () => getSettings(db));
+  // The trace-code secret never leaves the server: without it nobody can link a printed code to a vendor.
+  const publicSettings = () => {
+    const { trace_secret: _secret, ...rest } = getSettings(db) as Record<string, string>;
+    return rest;
+  };
+  app.get('/api/settings', async () => publicSettings());
   app.put('/api/settings', async (req) => {
-    const body = req.body as Record<string, string>;
+    const body = { ...(req.body as Record<string, string>) };
+    delete body.trace_secret;
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
-    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : v])));
-    return getSettings(db);
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : v])));
+    return publicSettings();
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
   app.put('/api/number-series/:type', async (req) => {
     const t = (req.params as { type: string }).type;
     const b = req.body as { prefix: string; pattern: string; next_seq: number; per_party: number };
-    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, t);
+    db.prepare('UPDATE number_series SET prefix=?, pattern=?, next_seq=?, per_party=?, seq_fy=? WHERE doc_type=?').run(b.prefix, b.pattern, b.next_seq, b.per_party ? 1 : 0, fyLabel(new Date().toISOString().slice(0, 10)), t);
     return { ok: true };
   });
 
@@ -151,6 +181,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/api/parties/next-codes', async () => ({ customer: nextPartyCode(db, 'customer'), vendor: nextPartyCode(db, 'vendor') }));
   crud(app, db, 'parties', PARTY_FIELDS, (o, id) => {
     prepareParty(db, o, id);
+    if (o.vendor_class != null && !['partner', 'supplier', 'casual'].includes(String(o.vendor_class))) throw new UserError('Vendor type must be partner, supplier or casual');
     if (o.gstin) {
       o.gstin = String(o.gstin).toUpperCase().trim();
       if (!validGstin(o.gstin as string)) throw new UserError(`GSTIN ${o.gstin} looks wrong. Check the 15 characters.`);
@@ -158,6 +189,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       o.pan ??= (o.gstin as string).slice(2, 12);
     }
     if (o.state_code && !o.state) o.state = STATES[String(o.state_code).padStart(2, '0')] ?? null;
+  }, (id, body) => {
+    // The address book (sent as `addresses`) owns address and ship_to.
+    if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
+    if (Array.isArray(body.contacts)) saveContacts(db, id, body.contacts as never);
   });
   crud(app, db, 'items', ITEM_FIELDS);
   crud(app, db, 'accounts', ACCOUNT_FIELDS);
@@ -214,8 +249,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return stockLedger(db, Number((req.params as { itemId: string }).itemId), q.from, q.to);
   });
   app.get('/api/stock/lots', async (req) => {
-    const q = req.query as { item_id?: string };
-    return lots(db, q.item_id ? Number(q.item_id) : undefined);
+    const q = req.query as { item_id?: string; q?: string };
+    return lotList(db, { item_id: q.item_id ? Number(q.item_id) : undefined, q: q.q || undefined });
   });
   app.get('/api/stock/returnables', async () => pendingReturnables(db));
   app.get('/api/stock/uninvoiced-challans', async () => pendingCoverage(db, 'DELIVERY_CHALLAN', 'SALES_INVOICE'));
@@ -288,6 +323,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const res = await importBranding(db, await file.toBuffer());
     if (!res.saved.length) throw new UserError('No logo, stamp or signature pictures were found in that workbook');
     return res;
+  });
+
+  // ---- audited year-end (CA-finalised Tally balances as the new year's opening) ----
+  app.post('/api/yearend/read', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the audited trial balance file (Excel or CSV)');
+    return { rows: suggestMapping(db, await readAuditedFile(await file.toBuffer(), file.filename)) };
+  });
+  app.post('/api/yearend/preview', async (req) => {
+    const b = req.body as { as_of: string; rows: PreviewRow[] };
+    return planAuditedOpening(db, b.as_of, b.rows ?? [], true);
+  });
+  app.post('/api/yearend/post', async (req) => {
+    const b = req.body as { as_of: string; rows: PreviewRow[]; note?: string; lock?: boolean };
+    if (opts.system) backup(db, opts.system.backupDir, 'safety', { why: 'before-audited-opening' });
+    return postAuditedOpening(db, b.as_of, b.rows ?? [], b.note, { lock: b.lock !== false });
   });
 
   registerMoneyRoutes(app, db);

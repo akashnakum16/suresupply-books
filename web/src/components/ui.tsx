@@ -1,5 +1,5 @@
 import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { FileDown, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { locate } from '../nav';
 
@@ -78,13 +78,79 @@ export function Card({ title, actions, children, className, tour }: { title?: Re
 }
 
 /** Page title with the mockup's breadcrumb (Home / Sales / Tax Invoices) above it. */
-export function PageHeader({ title, subtitle, actions, badge }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; badge?: ReactNode }) {
+/**
+ * Sends what the report screen shows (below its header) to the server as a printable page with the
+ * company letterhead and logo; it opens in a window with Print and Save PDF.
+ */
+// The print page has none of the app's Tailwind classes, so copy the layout that the screen
+// actually uses (flex rows, grids, gaps, alignment, weight) onto the copy as inline styles.
+const LAYOUT_PROPS = ['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap', 'column-gap', 'row-gap',
+  'grid-template-columns', 'grid-column', 'text-align', 'font-weight', 'font-style', 'white-space', 'padding-left', 'padding-right',
+  'margin-top', 'margin-bottom', 'flex-grow', 'flex-shrink', 'flex-basis' ] as const;
+function inlineLayout(src: HTMLElement, dst: HTMLElement) {
+  if (!(src instanceof HTMLElement) || !(dst instanceof HTMLElement)) return;
+  const cs = getComputedStyle(src);
+  if (cs.display === 'none') { dst.setAttribute('data-noprint', ''); return; }
+  const style = LAYOUT_PROPS.map((k) => {
+    const v = cs.getPropertyValue(k);
+    // Screen pixel widths would overflow the paper: keep the column count, share the width.
+    if (k === 'grid-template-columns' && v && v !== 'none') return `${k}:repeat(${v.trim().split(/\s+/).length},minmax(0,1fr))`;
+    if (!v || v === 'normal' || v === 'none' || v === 'auto' || v === '0px' || v === 'start' || (k === 'font-weight' && v === '400')) return '';
+    return `${k}:${v}`;
+  }).filter(Boolean).join(';');
+  const bw = cs.getPropertyValue('border-top-width');
+  const border = bw && bw !== '0px' ? `;border-top:${bw} ${cs.getPropertyValue('border-top-style')} ${cs.getPropertyValue('border-top-color')}` : '';
+  if (style || border) dst.setAttribute('style', `${dst.getAttribute('style') ?? ''};${style}${border}`);
+  const a = src.children, b = dst.children;
+  for (let i = 0; i < a.length && i < b.length; i++) inlineLayout(a[i] as HTMLElement, b[i] as HTMLElement);
+}
+
+async function reportPdf(header: HTMLElement) {
+  const root = header.parentElement;
+  if (!root) return;
+  const title = header.querySelector('h1')?.textContent?.trim() || 'Report';
+  const tab = root.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+  // Live input values aren't part of a clone: copy them over as text.
+  const live = Array.from(root.querySelectorAll('input, select, textarea')) as (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[];
+  live.forEach((el, i) => el.setAttribute('data-pdf-i', String(i)));
+  const wrap = document.createElement('div');
+  for (const child of Array.from(root.children)) {
+    if (child === header) continue;
+    const copy = child.cloneNode(true) as HTMLElement;
+    inlineLayout(child as HTMLElement, copy);
+    wrap.appendChild(copy);
+  }
+  live.forEach((el) => el.removeAttribute('data-pdf-i'));
+  wrap.querySelectorAll('input, select, textarea').forEach((el) => {
+    const src = live[Number(el.getAttribute('data-pdf-i'))];
+    const type = (src as HTMLInputElement)?.type;
+    const text = !src ? '' : src instanceof HTMLSelectElement ? src.selectedOptions[0]?.text ?? '' : type === 'checkbox' || type === 'radio' ? ((src as HTMLInputElement).checked ? '✓' : '') : src.value;
+    const span = document.createElement('span');
+    span.textContent = ` ${text || (type === 'date' ? 'today' : '')} `;
+    el.replaceWith(span);
+  });
+  wrap.querySelectorAll('button, [role="tablist"], [data-noprint], svg.lucide, a[href^="#"]').forEach((el) => {
+    if (el.tagName === 'BUTTON' && el.closest('td') && el.textContent?.trim()) el.replaceWith(document.createTextNode(el.textContent.trim()));
+    else el.remove();
+  });
+  const wide = Math.max(0, ...Array.from(wrap.querySelectorAll('tr')).map((tr) => tr.children.length)) > 8;
+  const res = await fetch('/api/print/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: tab ? `${title}: ${tab}` : title, html: wrap.innerHTML, landscape: wide }),
+  });
+  const { id } = (await res.json()) as { id: string };
+  window.open(`/api/print/report/${id}`, '_blank');
+}
+
+export function PageHeader({ title, subtitle, actions, badge, pdf }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; badge?: ReactNode; /** Show a PDF button that prints the report below with the letterhead. */ pdf?: boolean }) {
+  const headRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const { module, page } = locate(pathname);
   const crumbs = module && module.key !== 'home' ? [module.label, ...(page && page.label !== module.label ? [page.label] : [])] : [];
   const isList = page && page.to === pathname;
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div ref={headRef} className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
         {crumbs.length > 0 && (
           <div className="mb-0.5 text-xs text-slate-500">
@@ -103,7 +169,12 @@ export function PageHeader({ title, subtitle, actions, badge }: { title: ReactNo
         </h1>
         {subtitle && <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {(actions || pdf) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {pdf && <Button onClick={() => headRef.current && void reportPdf(headRef.current)} title="Open this report as a page with your letterhead, to print or save as PDF"><FileDown size={15} /> PDF</Button>}
+        </div>
+      )}
     </div>
   );
 }

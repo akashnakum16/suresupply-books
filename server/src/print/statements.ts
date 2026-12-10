@@ -29,14 +29,20 @@ export const VOUCHER_FOLDERS: Record<string, string> = {
 
 function page(db: DB, title: string, body: string, meta: { docNo: string; party: string; date: string; folder: string; id?: number }, landscape = false) {
   const s = getSettings(db);
+  // "On Letterhead" leaves the top blank for pre-printed paper, same as invoices.
+  const letterhead = s.print_mode === 'On Letterhead';
+  const lhTop = Math.max(0, Number(s.letterhead_top_cm || 3.5) - 1);
+  const logo = s.logo_data && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(s.logo_data) ? s.logo_data : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(meta.docNo)}</title>
 <style>
   @page { size: A4 ${landscape ? 'landscape' : ''}; margin: 1cm; }
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1e293b; padding-bottom: 8px; margin-bottom: 10px; }
-  .co { font-size: 16px; font-weight: 700; }
-  h1 { font-size: 14px; margin: 0 0 2px; letter-spacing: .5px; }
+  .co { font-size: 16px; font-weight: 700; color: #0f3d3a; }
+  .who { line-height: 1.45; color: #333; } .logo { max-height: 64px; max-width: 180px; object-fit: contain; }
+  .ptitle { text-align: center; margin: 2px 0 8px; } h1 { font-size: 14px; margin: 0; letter-spacing: .5px; text-transform: uppercase; }
+  ${letterhead ? `.lh-space { visibility: hidden; height: ${lhTop}cm; overflow: hidden; border: 0 !important; }` : ''}
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th, td { border: 1px solid #bbb; padding: 4px 6px; vertical-align: top; }
   th { background: #f1f5f9; font-size: 9.5px; text-align: left; }
@@ -62,8 +68,12 @@ function page(db: DB, title: string, body: string, meta: { docNo: string; party:
   }
 </script>
 <div class="page">
-  <div class="head"><div><div class="co">${esc(s.company_name)}</div><div class="muted">${esc(s.address1)} ${esc(s.address2)}</div>
-    <div class="muted">GSTIN ${esc(s.gstin)}</div></div><div class="r"><h1>${esc(title)}</h1></div></div>
+  <div class="head lh-space"><div style="display:flex;gap:14px;align-items:center">${logo ? `<img class="logo" src="${logo}" alt="">` : ''}<div class="who"><div class="co">${esc(s.company_name)}</div>
+    ${s.address1 ? `<div>${esc(s.address1)}</div>` : ''}${s.address2 ? `<div>${esc(s.address2)}</div>` : ''}
+    <div>${s.gstin ? `GSTIN: <b>${esc(s.gstin)}</b>` : ''}${s.gstin && s.gstin.length === 15 ? ` · PAN: ${esc(s.gstin.slice(2, 12))}` : ''}${s.state ? ` · State: ${esc(s.state)}${s.state_code ? ` (${esc(s.state_code)})` : ''}` : ''}</div>
+    ${s.cin ? `<div>CIN: ${esc(s.cin)}</div>` : ''}
+    ${s.phone || s.email || s.website ? `<div>${[s.phone, s.email, s.website].filter(Boolean).map((x) => esc(x)).join(' · ')}</div>` : ''}</div></div></div>
+  <div class="ptitle"><h1>${esc(title)}</h1></div>
   ${body}
 </div></body></html>`;
 }
@@ -194,3 +204,44 @@ export function renderStockLedger(db: DB, itemId: number, from?: string, to?: st
   return page(db, 'STOCK LEDGER', body, { docNo: `Stock ledger ${it.code} ${today}`, party: 'Internal', date: today, folder: 'Stock Ledgers' }, true);
 }
 
+
+/**
+ * Any on-screen report as a printable page with the company letterhead. The screen sends the
+ * report's own markup (tables, totals), already stripped of buttons and inputs.
+ */
+const reports = new Map<string, { title: string; subtitle: string; html: string; landscape: boolean }>();
+export function storeReport(r: { title: string; subtitle?: string; html: string; landscape?: boolean }) {
+  const id = Math.random().toString(36).slice(2, 10);
+  // Only markup: no scripts, handlers, frames or remote resources.
+  const html = String(r.html ?? '')
+    .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?(script|style|iframe|object|embed|link|meta|base|form)\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*("|')\s*(javascript|https?):[^"']*\2/gi, '');
+  reports.set(id, { title: String(r.title ?? 'Report').slice(0, 200), subtitle: String(r.subtitle ?? '').slice(0, 300), html, landscape: !!r.landscape });
+  while (reports.size > 30) reports.delete(reports.keys().next().value!);
+  return id;
+}
+
+export function renderStoredReport(db: DB, id: string): string {
+  const r = reports.get(id);
+  if (!r) throw new UserError('This report view has expired. Press PDF on the report again.');
+  const today = new Date().toISOString().slice(0, 10);
+  const css = `<style>
+    .rep h2, .rep h3 { font-size: 12px; margin: 12px 0 4px; }
+    .rep .sub { color: #555; margin-bottom: 6px; }
+    .rep table { page-break-inside: auto; } .rep tr { page-break-inside: avoid; }
+    .rep td, .rep th { font-size: 9.5px; }
+    .rep .num, .rep [class*="text-right"] { text-align: right; white-space: nowrap; }
+    .rep [class*="font-semibold"], .rep [class*="font-bold"] { font-weight: 700; }
+    .rep [class*="text-red"] { color: #b91c1c; }
+    .rep [class*="grid"] { display: block; }
+  </style>`;
+  return page(
+    db,
+    r.title,
+    `${css}<div class="rep">${r.subtitle ? `<div class="sub">${esc(r.subtitle)}</div>` : ''}${r.html}<div class="muted" style="margin-top:12px">Printed ${fd(today)}</div></div>`,
+    { docNo: `${r.title} ${today}`.replace(/[\\/:*?"<>|]/g, '-'), party: 'Reports', date: today, folder: 'Reports' },
+    r.landscape,
+  );
+}

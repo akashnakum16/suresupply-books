@@ -11,18 +11,25 @@ import {
   bankAccounts,
   importStatement,
   linkTxn,
+  markBeforeStart,
   listTxns,
   markCleared,
   matchCandidates,
   parseStatement,
   postTxn,
   reconciliation,
+  sameTxn,
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
+import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
+import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
+import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
+import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
+import { listValues } from '../engine/lists.js';
 import { PAY_MODES } from '../engine/doctypes.js';
-import { renderAccountLedger, renderPartyStatement, renderStockLedger } from '../print/statements.js';
+import { renderAccountLedger, renderPartyStatement, renderStockLedger, renderStoredReport, storeReport } from '../print/statements.js';
 
 const num = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
@@ -38,7 +45,62 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     if (q.kind !== 'receivable' && q.kind !== 'payable') throw new UserError('kind must be receivable or payable');
     return billOutstanding(db, q.kind, { partyId: num(q.party_id), upto: q.upto });
   });
-  app.get('/api/pay-modes', async () => PAY_MODES);
+  const kindOf = (k?: string): BillKind => {
+    if (k !== 'receivable' && k !== 'payable') throw new UserError('kind must be receivable or payable');
+    return k;
+  };
+  app.get('/api/knock-off', async (req) => knockOffDesk(db, kindOf((req.query as { kind?: string }).kind)));
+  app.get('/api/knock-off/party/:id', async (req) => partyKnockOff(db, kindOf((req.query as { kind?: string }).kind), Number((req.params as { id: string }).id)));
+  app.post('/api/knock-off', async (req) => {
+    const b = req.body as { from_id: number; to_id: number; amount: number };
+    knockOff(db, Number(b.from_id), Number(b.to_id), Math.round(Number(b.amount)));
+    return { ok: true };
+  });
+  app.delete('/api/knock-off/:id', async (req) => {
+    undoKnockOff(db, Number((req.params as { id: string }).id));
+    return { ok: true };
+  });
+  app.post('/api/knock-off/auto', async (req) => {
+    const b = req.body as { kind: string; party_id?: number };
+    return autoKnockOff(db, kindOf(b.kind), b.party_id ? Number(b.party_id) : null);
+  });
+  app.get('/api/pay-modes', async () => {
+    try {
+      const v = listValues(db, 'pay_mode');
+      return v.length ? v : PAY_MODES;
+    } catch {
+      return PAY_MODES;
+    }
+  });
+
+  // ---- bank check: duplicates, where books and statement part ways, negative cash ----
+  app.get('/api/bank/check', async (req) => {
+    const bank = Number((req.query as { bank?: string }).bank);
+    markBeforeStart(db, bank); // lines imported before this rule existed
+    return bankCheck(db, bank);
+  });
+  app.post('/api/bank/check/fix-duplicates', async (req) => {
+    const b = req.body as { bank: number; ids?: number[] };
+    return fixDuplicates(db, Number(b.bank), b.ids);
+  });
+  app.post('/api/bank/txns/:id/repost', async (req) => repostTxn(db, Number((req.params as { id: string }).id), req.body as PostTxnInput));
+
+  // ---- director's money ----
+  app.get('/api/director', async () => directorSummary(db));
+  app.post('/api/director/entry', async (req) => postDirectorEntry(db, req.body as DirectorEntry));
+  app.get('/api/employees', async () => listEmployees(db));
+  app.post('/api/employees', async (req) => ({ id: saveEmployee(db, req.body as Parameters<typeof saveEmployee>[1]) }));
+  app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));
+  app.get('/api/employees/:id/ledger', async (req) => employeeLedger(db, Number((req.params as { id: string }).id)));
+  app.post('/api/employees/:id/link-expenses', async (req) => {
+    const b = (req.body ?? {}) as { match?: string; apply?: boolean };
+    return linkEmployeeExpenses(db, Number((req.params as { id: string }).id), b.match ?? '', !!b.apply);
+  });
+  app.post('/api/employees/:id/receipts', async (req) => employeeReceipts(db, Number((req.params as { id: string }).id), ((req.body ?? {}) as { match?: string }).match ?? ''));
+  app.post('/api/employees/:id/book-as-loan', async (req) =>
+    bookAsEmployeeLoan(db, Number((req.params as { id: string }).id), ((req.body ?? {}) as { txn_ids?: number[] }).txn_ids ?? [], (t, input) => repostTxn(db, t, input)),
+  );
+  app.post('/api/employees/entry', async (req) => postEmployeeEntry(db, req.body as EmployeeEntry));
 
   // ---- bank and cash accounts ----
   app.get('/api/bank/accounts', async () => bankAccounts(db));
@@ -58,14 +120,31 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     if (!file) throw new UserError('Choose the statement file (CSV or Excel)');
     const bank = Number((file.fields.bank_account_id as { value?: string } | undefined)?.value ?? (req.query as { bank?: string }).bank);
     if (!bank) throw new UserError('Pick the bank account');
-    const rows = await parseStatement(await file.toBuffer(), file.filename);
+    const rows = await parseStatement(await file.toBuffer(), file.filename, (file.fields.password as { value?: string } | undefined)?.value);
     return importStatement(db, bank, rows, `${file.filename} @ ${new Date().toISOString()}`);
   });
   app.post('/api/bank/statements/preview', async (req) => {
     const file = await req.file();
     if (!file) throw new UserError('Choose the statement file');
-    const rows = await parseStatement(await file.toBuffer(), file.filename);
-    return { count: rows.length, rows: rows.slice(0, 20) };
+    const rows = await parseStatement(await file.toBuffer(), file.filename, (file.fields.password as { value?: string } | undefined)?.value);
+    const bank = Number((file.fields.bank_account_id as { value?: string } | undefined)?.value);
+    // How many of these lines are already in the app (from an earlier file or the Excel import).
+    let already = 0;
+    if (bank) {
+      const near = db
+        .prepare(`SELECT txn_date, narration, ref_no, withdrawal, deposit, balance, id FROM bank_txns WHERE bank_account_id = ? AND txn_date BETWEEN date(?, '-5 days') AND date(?, '+5 days')`)
+        .all(bank, rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date), rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date)) as { id: number; txn_date: string; narration: string; ref_no: string | null; withdrawal: number; deposit: number; balance: number | null }[];
+      const taken = new Set<number>();
+      for (const r of rows) {
+        const t = near.find((e) => !taken.has(e.id) && sameTxn(r, e));
+        if (t) {
+          taken.add(t.id);
+          already++;
+        }
+      }
+    }
+    const total = (k: 'withdrawal' | 'deposit') => rows.reduce((a, r) => a + r[k], 0);
+    return { count: rows.length, already, withdrawals: total('withdrawal'), deposits: total('deposit'), from: rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date), to: rows.reduce((a, r) => (r.date > a ? r.date : a), rows[0].date), rows: rows.slice(0, 20) };
   });
   app.get('/api/bank/txns', async (req) => {
     const q = req.query as { bank?: string; status?: string; from?: string; to?: string; q?: string };
@@ -158,6 +237,11 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   app.get('/api/ledger/:accountId/print', async (req, reply) => {
     const q = req.query as { from?: string; to?: string };
     return html(reply, renderAccountLedger(db, Number((req.params as { accountId: string }).accountId), q.from || undefined, q.to || undefined));
+  });
+  app.post('/api/print/report', async (req) => ({ id: storeReport(req.body as { title: string; subtitle?: string; html: string; landscape?: boolean }) }));
+  app.get('/api/print/report/:id', async (req, reply) => {
+    reply.type('text/html');
+    return renderStoredReport(db, (req.params as { id: string }).id);
   });
   app.get('/api/stock/ledger/:itemId/print', async (req, reply) => {
     const q = req.query as { from?: string; to?: string };

@@ -46,6 +46,17 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
   MISC_INWARD: 'Inward Notes (Non-stock)', OUTWARD_CHALLAN: 'Outward Challans',
 };
 
+/**
+ * What a printed line says about its batch. Lot numbers carry the vendor's code, so they print only on
+ * our own inward papers. Anything that goes to a customer or another vendor shows the customer batch
+ * and the trace code: a keyed hash only this app can decode back to the vendor lots (Batch Trace).
+ */
+const INTERNAL_LOT_DOCS = ['GRN', 'MATERIAL_IN', 'STOCK_ADJUSTMENT'];
+function lineTrace(docType: string, l: { batch_no?: string | null; trace_code?: string | null; lot_no?: string | null }) {
+  if (INTERNAL_LOT_DOCS.includes(docType)) return l.lot_no ? ' · Lot ' + esc(l.lot_no) : '';
+  return (l.batch_no ? ' · Batch ' + esc(l.batch_no) : '') + (l.trace_code ? ' · Trace code ' + esc(l.trace_code) : '');
+}
+
 export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, copiesOverride?: string): string {
   const d = getDocument(db, id);
   if (!d) throw new UserError('Document not found');
@@ -97,7 +108,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
     .map(
       (l, i) => `<tr>
       <td class="c">${i + 1}</td>
-      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${l.lot_no ? ' · Lot ' + esc(l.lot_no) : ''}</div>` : ''}</td>
+      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${lineTrace(d.doc_type, l)}</div>` : ''}</td>
       <td class="c">${esc(l.hsn)}</td>
       <td class="r">${qtyFmt(l.qty)}</td>
       <td class="c">${esc(l.uom)}</td>
@@ -158,7 +169,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   <div class="grid2">
     <div><div class="lbl">${partyLabel}</div>
       <div style="font-weight:700;font-size:12px">${esc(d.party_name)}</div>
-      <div>${esc(d.party_address)}</div>
+      <div>${esc(d.bill_to || d.party_address)}</div>
       ${d.party_gstin ? `<div>GSTIN: <b>${esc(d.party_gstin)}</b></div>` : ''}
       ${d.party_state ? `<div>State: ${esc(d.party_state)}</div>` : ''}
       ${d.ship_to ? `<div style="margin-top:6px"><span class="lbl">Ship To</span><div>${esc(d.ship_to)}</div></div>` : ''}

@@ -1,20 +1,30 @@
+import { Attachments, flushPendingFiles } from '../components/Attachments';
+import { QuickBillButton } from '../components/QuickBill';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, ArrowLeft } from 'lucide-react';
 import { api, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
-import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
+import { LotsCell } from '../components/LotPicker';
+import { usePartyAddresses } from '../components/AddressBook';
 import { toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
 
 /** Line as edited on screen: rate in rupees. */
-type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null };
+type Part = { head: string; amount: number };
+type UiLine = Omit<DocLine, 'rate'> & { rate: number; key: string; /** Key of the finished-item line this line adds cost to. */ component_key?: string | null; /** Rate build-up in rupees. */ parts?: Part[] | null; /** Lots were filled in by the app (oldest first), not picked by hand: refill when the qty changes. */ lots_auto?: boolean };
+const partsFrom = (b: DocLine['breakup']): Part[] | null => {
+  const arr = typeof b === 'string' ? (JSON.parse(b) as Part[]) : b;
+  return arr?.length ? arr.map((p) => ({ head: p.head, amount: p.amount / 100 })) : null;
+};
 
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
@@ -104,7 +114,7 @@ export default function DocumentForm() {
     if (id && existing.data) {
       loadedDoc.current = existing.data;
       setDoc(existing.data);
-      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100 }));
+      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100, parts: partsFrom(l.breakup), breakup: null }));
       for (const l of loaded) l.component_key = l.component_of ? (loaded[l.component_of - 1]?.key ?? null) : null;
       setLines(loaded);
       setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
@@ -125,6 +135,47 @@ export default function DocumentForm() {
   const priced = info?.priced ?? true;
   const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
   const ledgerLines = type === 'PURCHASE_BILL' || type === 'MISC_INWARD';
+  // Batch tracing: lines that take goods out of the store pick the lots they come from.
+  const lotOutType = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE'].includes(type);
+  const showLotCol = isStockType || type === 'SALES_INVOICE' || type === 'VENDOR_DEBIT_NOTE';
+  const takesLots = (l: UiLine) => {
+    const it = items.data?.find((x) => x.id === l.item_id);
+    if (!lotOutType || !it || it.type !== 'stock' || it.track_lots === 0) return false;
+    if (type === 'STOCK_ADJUSTMENT') return (l.direction ?? 1) < 0;
+    if (type === 'SALES_INVOICE') return !l.skip_stock && doc?.affects_stock !== 0;
+    if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1;
+    return true;
+  };
+
+  // The app does the lot work: each line that takes goods from the store gets the oldest accepted lots
+  // as soon as its item and qty are known, and again when the qty changes. Picking by hand stops that.
+  const lotWants = editable
+    ? lines
+        .filter((l) => l.item_id && l.qty > 0 && takesLots(l))
+        .filter((l) => !l.lots?.length || (l.lots_auto && Math.abs(l.lots.reduce((a, p) => a + Number(p.qty), 0) - l.qty) > 0.0005))
+        .map((l) => `${l.key}:${l.item_id}:${l.qty}`)
+    : [];
+  const lotWantKey = lotWants.join('|');
+  useEffect(() => {
+    if (!lotWantKey) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      for (const w of lotWantKey.split('|')) {
+        const [key, itemId, q] = w.split(':');
+        void api
+          .get<{ suggestion: { picks: { lot_no: string | null; qty: number; location?: 'MAIN' | 'REJ' }[]; short: number } | null }>(`/api/lots/available?item_id=${itemId}&qty=${q}`)
+          .then((r) => {
+            if (stale || !r.suggestion) return;
+            setLines((ls) => ls.map((x) => (x.key === key && String(x.qty) === q && String(x.item_id) === itemId ? { ...x, lots: r.suggestion!.picks, lots_auto: true, lot_no: '' } : x)));
+          })
+          .catch(() => undefined);
+      }
+    }, 400);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [lotWantKey]);
 
   const partyOptions = useMemo(
     () =>
@@ -162,11 +213,19 @@ export default function DocumentForm() {
   const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound + enteredRoundOff) : (doc?.total ?? 0);
 
   const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
+  const [building, setBuilding] = useState<string | null>(null);
   const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const addressBook = usePartyAddresses();
+  const partyAddresses = (doc?.party_id && addressBook.data?.[doc.party_id]) || [];
+  const billingAddresses = partyAddresses.filter((a) => a.kind !== 'shipping');
+  const shippingAddresses = partyAddresses.filter((a) => a.kind !== 'billing');
   const pickParty = (pid: number | null) => {
     const p = parties.data?.find((x) => x.id === pid);
-    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, ship_to: d.ship_to || p?.ship_to || '' } : d));
+    const book = (pid && addressBook.data?.[pid]) || [];
+    const ship = book.find((a) => a.is_default_shipping);
+    const bill = book.find((a) => a.is_default_billing);
+    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, bill_to: '', ship_to: (ship && ship.id !== bill?.id ? ship.text : '') || p?.ship_to || '' } : d));
   };
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
@@ -182,9 +241,10 @@ export default function DocumentForm() {
       ...doc,
       doc_type: type,
       freight: doc.freight,
-      lines: kept.map(({ key: _k, component_key, ...l }) => ({
+      lines: kept.map(({ key: _k, component_key, parts, ...l }) => ({
         ...l,
         rate: Math.round(l.rate * 10000) / 100,
+        breakup: parts?.length ? parts.map((p) => ({ head: p.head, amount: Math.round(p.amount * 10000) / 100 })) : null,
         component_of: type === 'PURCHASE_BILL' && component_key ? (pos.get(component_key) ?? null) : null,
       })),
     };
@@ -246,6 +306,7 @@ export default function DocumentForm() {
       const body = payload();
       if (!body) return;
       const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      await flushPendingFiles(res.id);
       // The draft is safely stored from here on, even if posting fails below.
       clearRecovery(formKey);
       clearRecovery(`${type}:${res.id}`);
@@ -377,8 +438,9 @@ export default function DocumentForm() {
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
           <ArrowRightLeft size={16} className="text-brand-600" />
           <span className="text-slate-700">Create next document:</span>
+          {type === 'GRN' && targets.some(([t]) => t === 'PURCHASE_BILL') && <QuickBillButton grnId={Number(id)} grnNo={doc.doc_no ?? ''} />}
           {targets.map(([t, ti]) => (
-            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{targetLabel(t, ti.label)}</Button>
+            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{type === 'GRN' && t === 'PURCHASE_BILL' ? 'Vendor bill, line by line' : targetLabel(t, ti.label)}</Button>
           ))}
         </div>
       )}
@@ -387,7 +449,7 @@ export default function DocumentForm() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {info.party !== 'none' && (
             <Field label={info.party === 'vendor' ? 'Vendor' : info.party === 'any' ? 'Party (customer or vendor)' : 'Customer'} className="col-span-2" tour="doc-party">
-              <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} />
+              <Combo options={partyOptions} value={doc.party_id} onChange={pickParty} disabled={!editable} placeholder="Type name, code or GSTIN" autoFocus={!id} manage={{ to: info?.side === 'sales' ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}
           <Field label="Date">
@@ -521,6 +583,22 @@ export default function DocumentForm() {
         </div>
       </Card>
 
+      {building && (() => {
+        const l = lines.find((x) => x.key === building);
+        if (!l) return null;
+        return (
+          <BuildUp
+            title={l.description || l.item_code || 'this line'}
+            parts={l.parts ?? []}
+            editable={editable}
+            onClose={() => setBuilding(null)}
+            onSave={(parts) => {
+              setLine(l.key, parts.length ? { parts, rate: Math.round(parts.reduce((a, p) => a + p.amount, 0) * 100) / 100 } : { parts: null });
+              setBuilding(null);
+            }}
+          />
+        );
+      })()}
       <Card tour="doc-lines" title="Lines" actions={editable && <Button size="sm" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={14} /> Add line</Button>}>
         <div className="-mx-[18px] -mb-[18px] overflow-x-auto">
           <table className="w-full text-[13px] [&_td]:px-2 [&_td]:py-2 [&_td:first-child]:pl-[18px] [&_th]:px-2 [&_th]:py-2.5 [&_th:first-child]:pl-[18px] [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600">
@@ -537,7 +615,7 @@ export default function DocumentForm() {
                 {priced && <th className="w-16 !text-right">GST %</th>}
                 {priced && <th className="w-28 !text-right">Taxable ₹</th>}
                 {priced && <th className="w-28 !text-right">Total ₹</th>}
-                {isStockType && <th className="w-44">Lot no</th>}
+                {showLotCol && <th className="w-44">{lotOutType ? 'Lots' : 'Lot no'}</th>}
                 {!editable && targets.length > 0 && <th className="w-40">Carried forward</th>}
                 {editable && <th className="w-8"></th>}
               </tr>
@@ -550,7 +628,7 @@ export default function DocumentForm() {
                   <tr key={l.key} className="border-t border-slate-100 align-top">
                     <td className="pt-4 text-slate-500">{i + 1}</td>
                     <td>
-                      <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" />
+                      <Combo options={itemOptions} value={l.item_id} onChange={(v) => pickItem(l.key, v)} disabled={!editable} placeholder="Search item code or name" manage={{ to: '/items', label: 'Edit items' }} />
                       {ledgerLines && !l.item_id && (
                         <Select className="mt-1" value={l.account_id ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { account_id: e.target.value ? Number(e.target.value) : null })}>
                           <option value="">or pick an expense ledger head…</option>
@@ -578,6 +656,9 @@ export default function DocumentForm() {
                           </label>
                         );
                       })()}
+                      {(type === 'GRN' || (type === 'PURCHASE_BILL' && !l.skip_stock)) && items.data?.find((x) => x.id === l.item_id)?.type === 'stock' && (
+                        <input className="mt-1 w-full rounded border border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-xs text-slate-600 outline-none focus:border-brand-300" value={l.vendor_series ?? ''} disabled={!editable} placeholder="Vendor's batch / series / heat no (for tracing)" onChange={(e) => setLine(l.key, { vendor_series: e.target.value })} />
+                      )}
                       {(l.against_doc_no || l.skip_stock === 1) && (
                         <div className="px-1 text-[11px] text-slate-400">
                           {l.against_doc_no && <>Against {l.against_doc_no}. </>}
@@ -596,12 +677,31 @@ export default function DocumentForm() {
                     )}
                     <td><Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setLine(l.key, { qty: Number(e.target.value) })} /></td>
                     <td><Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} /></td>
-                    {(priced || type === 'STOCK_ADJUSTMENT') && <td><Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} /></td>}
+                    {(priced || type === 'STOCK_ADJUSTMENT') && (
+                      <td>
+                        <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />
+                        {priced && info?.side === 'sales' && (
+                          <button type="button" className="mt-0.5 block w-full text-right text-[11px] text-brand-700 hover:underline disabled:text-slate-400" disabled={!editable && !l.parts?.length} onClick={() => setBuilding(l.key)}>
+                            {l.parts?.length ? `${l.parts.length} cost heads` : 'Build-up'}
+                          </button>
+                        )}
+                      </td>
+                    )}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.discount_pct} disabled={!editable} onChange={(e) => setLine(l.key, { discount_pct: Number(e.target.value) })} /></td>}
                     {priced && <td><Input type="number" step="any" className="text-right" value={l.gst_rate} disabled={!editable || doc.gst_mode === 'non_gst' || doc.gst_mode === 'exempt'} onChange={(e) => setLine(l.key, { gst_rate: Number(e.target.value) })} /></td>}
                     {priced && <td className="pt-4 text-right tabular-nums">{inr(editable ? c.taxable : l.taxable)}</td>}
                     {priced && <td className="pt-4 text-right font-semibold tabular-nums">{inr(editable ? c.total : l.total)}</td>}
-                    {isStockType && <td><Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} /></td>}
+                    {showLotCol && (
+                      <td>
+                        {takesLots(l) && l.item_id ? (
+                          <LotsCell itemId={l.item_id} qty={l.qty} lots={l.lots} editable={editable} batchNo={l.batch_no} traceCode={l.trace_code} auto={l.lots_auto} allowRejected={type === 'VENDOR_DEBIT_NOTE' || type === 'MATERIAL_OUT' || type === 'STOCK_ADJUSTMENT'} onChange={(lots) => setLine(l.key, { lots, lot_no: '', lots_auto: false })} />
+                        ) : isStockType ? (
+                          <Input value={l.lot_no ?? ''} disabled={!editable} placeholder={type === 'GRN' ? 'Auto' : ''} onChange={(e) => setLine(l.key, { lot_no: e.target.value })} />
+                        ) : (
+                          <div className="pt-3 text-xs text-slate-500">{l.batch_no ? `Batch ${l.batch_no}` : l.skip_stock ? 'Lots from the challan' : l.lot_no ?? ''}</div>
+                        )}
+                      </td>
+                    )}
                     {!editable && targets.length > 0 && (
                       <td className="pt-3 text-xs text-slate-500">
                         {f ? Object.entries(f).map(([t, q]) => <div key={t}>{meta.data!.docTypes[t]?.label}: {fmtQty(q)}</div>) : '—'}
@@ -624,9 +724,28 @@ export default function DocumentForm() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
+          <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} /></div>
           <div className="grid grid-cols-2 gap-3">
-            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN') && (
-              <Field label="Ship to" className="col-span-2"><Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} /></Field>
+            {billingAddresses.length > 1 && (
+              <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">
+                <Select value={doc.bill_to ?? ''} disabled={!editable} onChange={(e) => set('bill_to', e.target.value)}>
+                  <option value="">Default: {billingAddresses.find((a) => a.is_default_billing)?.text ?? billingAddresses[0].text}</option>
+                  {billingAddresses.filter((a) => !a.is_default_billing).map((a) => <option key={a.id} value={a.text}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
+                </Select>
+              </Field>
+            )}
+            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN' || type === 'DELIVERY_CHALLAN') && (
+              <Field label="Ship to" className="col-span-2" hint={shippingAddresses.length ? 'Pick from the address book or type a one-off address' : 'Add delivery sites in the party\'s address book to pick them here'}>
+                <div className="space-y-1.5">
+                  {shippingAddresses.length > 0 && editable && (
+                    <Select value={shippingAddresses.find((a) => a.text === doc.ship_to)?.id ?? ''} onChange={(e) => set('ship_to', shippingAddresses.find((a) => a.id === Number(e.target.value))?.text ?? '')}>
+                      <option value="">{doc.ship_to ? 'Typed address (below)' : 'Same as billing address'}</option>
+                      {shippingAddresses.map((a) => <option key={a.id} value={a.id}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
+                    </Select>
+                  )}
+                  <Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} placeholder="Leave blank when it is the billing address" />
+                </div>
+              </Field>
             )}
             {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT' || type === 'OUTWARD_CHALLAN') && (
               <>
@@ -738,5 +857,42 @@ function Row({ label, v }: { label: string; v: number }) {
       <dt className="text-slate-600">{label}</dt>
       <dd className="tabular-nums">{inr(v)}</dd>
     </div>
+  );
+}
+
+/** Unit-rate build-up from cost heads (RM, process, jigs, logistics…). The rate becomes their sum. */
+function BuildUp({ title, parts, editable, onClose, onSave }: { title: string; parts: Part[]; editable: boolean; onClose: () => void; onSave: (p: Part[]) => void }) {
+  const heads = useListValues('cost_head');
+  const [rows, setRows] = useState<{ head: string; amount: string }[]>(parts.length ? parts.map((p) => ({ head: p.head, amount: String(p.amount) })) : [{ head: '', amount: '' }]);
+  const total = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  return (
+    <Modal open onClose={onClose} title={`Price build-up: ${title}`}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Add what goes into one unit's price. The rate on the line becomes the total. The customer sees one rate on the invoice; the build-up stays with the line for your records and margin checks.</p>
+        <datalist id="cost-heads">{(heads.data ?? []).filter((h) => h.active).map((h) => <option key={h.id} value={h.value} />)}</datalist>
+        <Table>
+          <thead><tr><th>Cost head</th><th className="!text-right">₹ per unit</th><th /></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td><Input list="cost-heads" value={r.head} disabled={!editable} placeholder="RM cost, Process charge…" onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, head: e.target.value } : x)))} /></td>
+                <td><Input type="number" step="any" className="text-right" value={r.amount} disabled={!editable} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} /></td>
+                <td>{editable && rows.length > 1 && <button className="p-1 text-slate-400 hover:text-red-600" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={14} /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+        <div className="flex items-center justify-between">
+          {editable ? <Button size="sm" onClick={() => setRows([...rows, { head: '', amount: '' }])}><Plus size={14} /> Cost head</Button> : <span />}
+          <span>Rate per unit <b>₹{inr(Math.round(total * 100))}</b></span>
+        </div>
+        <p className="text-xs text-slate-500">Cost heads are edited in <Link className="underline" to="/lists">Settings › Dropdown Lists</Link>.</p>
+        <div className="flex justify-end gap-2">
+          {editable && parts.length > 0 && <Button onClick={() => onSave([])}>Remove build-up</Button>}
+          <Button onClick={onClose}>{editable ? 'Cancel' : 'Close'}</Button>
+          {editable && <Button variant="primary" onClick={() => onSave(rows.filter((r) => r.head.trim() && Number(r.amount)).map((r) => ({ head: r.head.trim(), amount: Number(r.amount) })))}>Use as rate</Button>}
+        </div>
+      </div>
+    </Modal>
   );
 }

@@ -278,6 +278,7 @@ export function importMoney(db: DB, wb: ExcelJS.Workbook, report: ImportReport, 
         issue(
           `${label}: Excel booked this ₹${(amount / 100).toFixed(2)} twice, as an expense (${elRows.map((x) => str(x['Ledger Head (L3)'])).join(', ')}) and as payment ${str(dup['Payment No'])} of ${party.name}'s bill ${str(dup['Bill / Vendor (Opt.)'])}. It is imported once, as the bill payment, so the cost isn't counted twice.`,
         );
+        report.duplicates?.push({ kind: 'Money booked twice in Excel', detail: `${label}: expense row and payment ${str(dup['Payment No'])} to ${party.name}`, action: 'Imported once, as the bill payment' });
         docId = post({ ...base, doc_type: 'PAYMENT', party_id: party.id, allocations: bill ? [{ to_doc_id: bill.id, amount: Math.min(amount, bill.balance) }] : null, lines: [{ qty: 1, rate: amount }] }, label);
       } else if (inflow) {
         // Refund of an expense: credit the same head.
@@ -314,7 +315,7 @@ export function importMoney(db: DB, wb: ExcelJS.Workbook, report: ImportReport, 
     const date = iso(x['Date'])!;
     const mode = str(x['Pay Mode']);
     const fromCash = /cash/i.test(mode) || !mode;
-    const acc = fromCash ? cash : ensureAccount('Director / Owner Current Account', 'liability', 'Loans', 'Director Account');
+    const acc = fromCash ? cash : systemAccount(db, 'DIRECTOR_LOAN');
     const amount = rupees(x['Total']);
     if (!amount) continue;
     const label = `Expense ${date} ${str(x['Bill / Ref No'])} ${str(x['Ledger Head (L3)'])}`;

@@ -24,6 +24,9 @@ function seedMasters() {
 
 beforeEach(() => {
   db = openDb(':memory:');
+  // Older tests post challans without picking lots: take the oldest lots automatically.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
   seedMasters();
 });
 

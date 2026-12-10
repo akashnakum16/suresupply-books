@@ -10,6 +10,11 @@ import Books from './money/Books';
 import GstReturns from './money/GstReturns';
 import FilesPage from './money/Files';
 import Parties from './pages/Parties';
+import DirectorPage from './money/Director';
+import KnockOffPage from './money/KnockOff';
+import EmployeesPage from './money/Employees';
+import QualityCheckPage from './pages/QualityCheck';
+import ListsPage from './pages/Lists';
 import Items from './pages/Items';
 import Accounts from './pages/Accounts';
 import Stock from './pages/Stock';
@@ -17,6 +22,7 @@ import Reports from './pages/Reports';
 import Registers from './pages/Registers';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
+import AuditedOpeningPage from './pages/AuditedOpening';
 import Returnables from './pages/Returnables';
 import { useCanOpen, useMeta, useSettings } from './hooks';
 import { cx, Modal, Empty, PageHeader } from './components/ui';
@@ -31,11 +37,19 @@ import ToursPage from './help/ToursPage';
 import { tourForPage } from './help/tours';
 import { MODULES, ROUTED_PATHS, locate, pageMatches } from './nav';
 import { SaveStatus } from './components/SaveStatus';
+import TracePage from './pages/Trace';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
 const PAGES: [string, ReactNode][] = [
   ['/', <Dashboard />],
   ['/parties', <Parties />],
+  ['/customers', <Parties key="c" role="customer" />],
+  ['/vendors', <Parties key="v" role="vendor" />],
+  ['/director', <DirectorPage />],
+  ['/knock-off', <KnockOffPage />],
+  ['/employees', <EmployeesPage />],
+  ['/qc', <QualityCheckPage />],
+  ['/lists', <ListsPage />],
   ['/items', <Items />],
   ['/accounts', <Accounts />],
   ['/stock', <Stock />],
@@ -44,6 +58,7 @@ const PAGES: [string, ReactNode][] = [
   ['/registers', <Registers />],
   ['/settings', <SettingsPage />],
   ['/import', <ImportPage />],
+  ['/audited-opening', <AuditedOpeningPage />],
   ['/tours', <ToursPage />],
   ['/help', <HelpCenter />],
   ['/help/:id', <HelpCenter />],
@@ -55,6 +70,7 @@ const PAGES: [string, ReactNode][] = [
   ['/gst-returns', <GstReturns />],
   ['/files', <FilesPage />],
   ['/costing', <CostingPage />],
+  ['/trace', <TracePage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 
