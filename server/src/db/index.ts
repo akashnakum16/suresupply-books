@@ -7,6 +7,7 @@ import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
+import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 
 export type DB = Database.Database;
 
@@ -62,6 +63,12 @@ export function migrate(db: DB) {
   // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
   // user_version 5 on an earlier build of this release still get everything added after.
   ensureV5Schema(db);
+  if (version < 6) {
+    migrateLots(db);
+    db.pragma('user_version = 6');
+  }
+  // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
+  ensureLotsSchema(db);
 }
 
 function ensureV5Schema(db: DB) {
@@ -304,6 +311,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   letterhead_top_cm: '3.5',
   letterhead_bottom_cm: '2.6',
   backup_copy_dir: '',
+  // Batch traceability: a challan or invoice can't be posted until its lots are picked (N = oldest first, automatically).
+  lot_pick_required: 'Y',
 };
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.

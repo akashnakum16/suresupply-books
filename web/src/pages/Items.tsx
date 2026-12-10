@@ -22,7 +22,7 @@ const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; w
   { kind: 'service', label: 'Service', short: 'Service', icon: Boxes, what: 'Work bought or sold: job-work, machining, testing, freight. Never in stock.', books: 'Sales / purchase ledger you choose' },
 ];
 
-const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1 };
+const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1, track_lots: 1 };
 
 export default function Items() {
   const qc = useQueryClient();
@@ -175,6 +175,11 @@ export default function Items() {
               {(accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
           </Field>
+          {edit?.type === 'stock' && (
+            <Field label="Batch tracing" className="col-span-2">
+              <label className="flex items-center gap-1.5 py-1.5 text-sm" title="Challans and invoices say which lots the goods come from, so each bill traces back to the vendor lots."><input type="checkbox" checked={edit?.track_lots !== 0} onChange={(e) => setEdit((x) => ({ ...x, track_lots: e.target.checked ? 1 : 0 }))} /> Pick lots on dispatch</label>
+            </Field>
+          )}
           <Field label="Status">
             <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
           </Field>

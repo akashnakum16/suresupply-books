@@ -621,11 +621,30 @@ export const ARTICLES: Article[] = [
       { p: 'Open [Stock & Lots](/stock). The tabs answer different questions:' },
       { list: [
         '**Stock summary:** quantity in hand, average cost and value for each item. Click an item to see its ledger.',
-        '**Lots & tracing:** which vendor GRN each lot came from and where it went.',
+        '**Lots & tracing:** every lot with its vendor, series / heat number, QC status and where its stock is now. Click a lot to trace it.',
         '**Pending at vendors:** returnable material still out.',
         '**Challans not invoiced / Inward not billed:** goods moved but not yet billed.',
         '**Open customer POs / Open purchase orders:** what is still to dispatch or receive.',
       ] },
+    ],
+  },
+  {
+    id: 'batch-trace',
+    title: 'Trace a customer bill back to vendor lots (and a lot forward to customers)',
+    category: 'Goods and stock',
+    summary: 'Which vendor lots, series and QC results are inside each customer batch, and where a vendor lot went.',
+    routes: ['/trace'],
+    body: [
+      { p: 'Every GRN line makes a **lot** (for example V01-BR01-L03). Type the vendor\'s own batch / series / heat number on the GRN line too, so you can search by it later. Goods go into [Quality Check](/qc) first and **must be accepted there before they can be dispatched**.' },
+      { p: 'On a delivery challan, outward challan, job-work challan, stock debit note or a tax invoice made directly, the app **fills the lots in for you, oldest first**, as soon as you choose the item and quantity. You only click **change** if you want different lots; one line can take from several vendors\' lots.' },
+      { p: 'When posted, each line gets a **customer batch number** (challan number / line) and a **trace code** such as K7F3-92QX. The code is printed on the challan and carried onto the invoice. It is a secret key: it means nothing to a customer or salesperson, and only this app can turn it back into the vendor and lot. Vendor names, lot numbers and series are never printed on customer documents.' },
+      { steps: [
+        'Open [Batch Trace](/trace).',
+        'Type the **trace code** from a customer\'s challan or invoice, the invoice or challan number, or a customer batch, to go **backward**: each line shows the vendor lots inside it, the vendor, series / heat number, GRN, vendor bill and QC result.',
+        'Type our lot number or a vendor series to go **forward**: every customer, challan and invoice that lot reached, what came back, and what is left in store, QC or rejected.',
+        'Print / PDF gives a traceability report for your own records. Think before sending it outside, because it names vendors.',
+      ] },
+      { tip: 'If an invoice bills only part of a challan, it keeps the challan\'s trace code and the trace says how much of the challan it covers. Goods returned and sent again get a new batch and trace code. Bills made before lot tracing started show as untraced. To stop lots for an item (for example packing material), untick **Pick lots on dispatch** on the item. Rejected goods going back to the vendor on a debit note: choose **From rejected stock (QC)** in the Lots box.' },
     ],
   },
   {

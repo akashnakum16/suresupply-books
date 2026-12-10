@@ -13,6 +13,9 @@ const R = (rupees: number) => Math.round(rupees * 100);
 
 beforeEach(() => {
   db = openDb(':memory:');
+  // Older tests post challans without picking lots: take the oldest lots automatically.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'lot_pick_required'").run();
+  db.prepare("UPDATE settings SET value = 'N' WHERE key = 'qc_on_inward'").run();
   seq = 0;
   db.prepare("UPDATE settings SET value = '24' WHERE key = 'state_code'").run();
   const p = db.prepare('INSERT INTO parties(code,name,is_customer,is_vendor,state_code,payment_terms) VALUES (?,?,?,?,?,?)');
