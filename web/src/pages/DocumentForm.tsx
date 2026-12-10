@@ -1,4 +1,5 @@
 import { Attachments, flushPendingFiles } from '../components/Attachments';
+import { QuickBillButton } from '../components/QuickBill';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -395,8 +396,9 @@ export default function DocumentForm() {
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
           <ArrowRightLeft size={16} className="text-brand-600" />
           <span className="text-slate-700">Create next document:</span>
+          {type === 'GRN' && targets.some(([t]) => t === 'PURCHASE_BILL') && <QuickBillButton grnId={Number(id)} grnNo={doc.doc_no ?? ''} />}
           {targets.map(([t, ti]) => (
-            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{targetLabel(t, ti.label)}</Button>
+            <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{type === 'GRN' && t === 'PURCHASE_BILL' ? 'Vendor bill, line by line' : targetLabel(t, ti.label)}</Button>
           ))}
         </div>
       )}

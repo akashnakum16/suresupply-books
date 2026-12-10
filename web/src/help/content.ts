@@ -481,6 +481,8 @@ export const ARTICLES: Article[] = [
         "Enter freight and the vendor's **round-off** (max ±₹5) so the total matches the bill exactly.",
         'Ctrl+Enter to post.',
       ] },
+      { h: 'Goods came first: bill by number and amount only' },
+      { p: 'When goods arrive on a **Material Inward (GRN)**, they are in stock straight away, so you can invoice them before the vendor\'s bill comes. When the bill comes, open the GRN and click **Vendor bill: just bill no and amount**. Type the vendor\'s bill number, date, amount before GST and the bill total. That\'s all: the quantities come from the GRN, the amount is spread over its items for costing, GST is worked out from the items, and up to ₹5 difference goes to round-off. If the total doesn\'t match the GST, the app says so and you can enter the bill line by line instead.' },
       { warn: 'The same vendor bill number cannot be entered twice for one vendor.' },
     ],
   },
