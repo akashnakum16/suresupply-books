@@ -9,6 +9,8 @@ let vendor: number, customer: number, a: number, b: number;
 const bal = (acc: number) => (db.prepare('SELECT COALESCE(SUM(debit - credit),0) AS b FROM gl_entries WHERE account_id = ?').get(acc) as { b: number }).b;
 beforeEach(() => {
   db = openDb(':memory:');
+  // QC hold is tested elsewhere; here goods go straight to the store.
+  db.prepare("UPDATE settings SET value = 'N' WHERE key IN ('qc_on_inward','lot_pick_required')").run();
   vendor = Number(db.prepare("INSERT INTO parties(code,vendor_code,name,is_vendor,state_code) VALUES ('V1','001','Varahi',1,'24')").run().lastInsertRowid);
   customer = Number(db.prepare("INSERT INTO parties(code,customer_code,name,is_customer,state_code) VALUES ('C1','001','OBEN',1,'24')").run().lastInsertRowid);
   a = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('A','Spacer','Nos',18,'stock')").run().lastInsertRowid);
