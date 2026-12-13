@@ -2,10 +2,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCheck, Link2, Plus, Upload, Wand2 } from 'lucide-react';
+import { CheckCheck, Link2, Plus, Upload, Wand2, Pencil } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
 import { Alert, Button, Card, Empty, Field, Input, Kpi, Modal, PageHeader, Pill, Select, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
+import { useAccounts } from '../hooks';
+import { BankCheck, useBankCheck } from './BankCheck';
 import { ask, toast } from '../components/Feedback';
 import { RowActions, askText } from '../components/RowActions';
 import { toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
@@ -44,9 +47,10 @@ const TABS = [
   ['upload', 'Import statement'],
   ['rules', 'Rules'],
   ['brs', 'Reconciliation'],
+  ['check', 'Bank check'],
 ] as const;
 
-const ACTION_LABEL: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Contra', IGNORE: 'Ignore' };
+const ACTION_LABEL: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Contra', IGNORE: 'Ignore', DIRECTOR_IN: 'Director money in', DIRECTOR_OUT: 'Paid to director', EMPLOYEE_IN: 'Returned by employee', EMPLOYEE_OUT: 'Paid to employee' };
 
 export default function Banking() {
   const [sp, setSp] = useSearchParams();
@@ -60,6 +64,8 @@ export default function Banking() {
     setSp(n, { replace: true });
   };
   const [adding, setAdding] = useState(false);
+  const check = useBankCheck(bank);
+  const dupCount = check.data?.duplicates.length ?? 0;
 
   return (
     <div className="space-y-4">
@@ -82,9 +88,16 @@ export default function Banking() {
           <button key={k} onClick={() => set('tab', k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
             {label}
             {k === 'todo' && bankList.find((b) => b.id === bank)?.to_do ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-xs text-amber-800">{bankList.find((b) => b.id === bank)!.to_do}</span> : null}
+            {k === 'check' && dupCount ? <span className="ml-1.5 rounded-full bg-red-100 px-1.5 text-xs text-red-700">{dupCount}</span> : null}
           </button>
         ))}
       </div>
+      {dupCount > 0 && tab !== 'check' && (
+        <Alert tone="warn">
+          <b>{dupCount} statement line(s) look like copies</b> of lines already in the books (the same transaction imported twice). They make the bank balance wrong.{' '}
+          <button className="font-medium underline" onClick={() => set('tab', 'check')}>Open Bank check</button> to see and remove them.
+        </Alert>
+      )}
       {!bank && tab !== 'rules' ? (
         <Empty>Add your bank account first (button above), then import its statement.</Empty>
       ) : (
@@ -94,6 +107,7 @@ export default function Banking() {
           {tab === 'upload' && <UploadStatement bank={bank} banks={bankList} onDone={() => set('tab', 'todo')} />}
           {tab === 'rules' && <Rules />}
           {tab === 'brs' && <Reconciliation bank={bank} />}
+          {tab === 'check' && <BankCheck bank={bank} onRepost={() => set('tab', 'all')} />}
         </>
       )}
       <AddAccount open={adding} onClose={() => setAdding(false)} />
@@ -139,12 +153,15 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [st, setSt] = useState(status === 'todo' ? 'todo' : 'all');
-  const { data = [], isLoading } = useQuery({
+  const [oldest, setOldest] = useState(false);
+  const { data: raw = [], isLoading } = useQuery({
     queryKey: ['bank-txns', bank, st, q],
     queryFn: () => api.get<Txn[]>(`/api/bank/txns?bank=${bank}&status=${st}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   });
+  const data = oldest ? [...raw].reverse() : raw;
   const [posting, setPosting] = useState<Txn | null>(null);
   const [linking, setLinking] = useState<Txn | null>(null);
+  const [reposting, setReposting] = useState<Txn | null>(null);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['bank-txns'] });
@@ -187,6 +204,10 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
             <option value="ignored">Ignored</option>
           </Select>
         )}
+        <Select className="!w-36" value={oldest ? 'old' : 'new'} onChange={(e) => setOldest(e.target.value === 'old')}>
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+        </Select>
         {status === 'todo' && ready.length > 0 && (
           <Button variant="primary" onClick={bulk}><CheckCheck size={15} /> Post {ready.length} sure match(es)</Button>
         )}
@@ -234,7 +255,7 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
                   ) : t.status === 'matched' ? (
                     <Button size="sm" variant="ghost" onClick={() => simple(t, 'unlink')} title="Linked to the wrong voucher? Unlink it and the line goes back to To do. The voucher is not changed.">Unlink</Button>
                   ) : (
-                    <span className="text-xs text-slate-400" title="To undo, open the voucher and cancel it. The line goes back to To do.">Posted</span>
+                    <Button size="sm" variant="ghost" onClick={() => setReposting(t)} title="Booked the wrong way? Change it: the voucher is cancelled and a new one is posted from this line."><Pencil size={13} /> Change</Button>
                   )}
                 </td>
               </tr>
@@ -243,6 +264,7 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
         </Table>
       )}
       {posting && <PostModal t={posting} onClose={() => setPosting(null)} onDone={async (text) => { setPosting(null); setMsg({ tone: 'ok', text }); await refresh(); }} />}
+      {reposting && <PostModal t={reposting} repost onClose={() => setReposting(null)} onDone={async (text) => { setReposting(null); setMsg({ tone: 'ok', text }); await refresh(); }} />}
       {linking && <LinkModal t={linking} onClose={() => setLinking(null)} onDone={async () => { setLinking(null); await refresh(); }} />}
     </div>
   );
@@ -257,10 +279,19 @@ function guessPattern(narr: string) {
   return words.slice(0, 3).join(' ');
 }
 
-function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone: (msg: string) => void }) {
+function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void; onDone: (msg: string) => void; repost?: boolean }) {
   const inflow = t.deposit > 0;
-  const s = t.suggestion;
-  const [action, setAction] = useState<string>(s && s.action !== 'IGNORE' ? s.action : inflow ? 'RECEIPT' : 'PAYMENT');
+  const s = repost ? null : t.suggestion;
+  const accounts = useAccounts();
+  const tagId = (tag: string) => accounts.data?.find((a) => a.system_tag === tag)?.id ?? null;
+  const directorLoan = tagId('DIRECTOR_LOAN');
+  const employeesAcc = tagId('EMPLOYEES');
+  const employees = useQuery({ queryKey: ['employees'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/employees') });
+  const employeeOptions = useMemo(() => (employees.data ?? []).filter((e) => e.active).map((e) => ({ value: e.id, label: e.name })), [employees.data]);
+  const capital = tagId('CAPITAL');
+  const initialAction = s && s.action !== 'IGNORE' ? (s.account_id && s.account_id === directorLoan ? (inflow ? 'DIRECTOR_IN' : 'DIRECTOR_OUT') : s.action) : inflow ? 'RECEIPT' : 'PAYMENT';
+  const [action, setAction] = useState<string>(initialAction);
+  const [treat, setTreat] = useState<'loan' | 'capital'>(s?.account_id && s.account_id === capital ? 'capital' : 'loan');
   const [partyId, setPartyId] = useState<number | null>(s?.party_id ?? null);
   const [accountId, setAccountId] = useState<number | null>(s?.account_id ?? null);
   const [gst, setGst] = useState(s?.gst_rate ?? 0);
@@ -275,25 +306,33 @@ function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone
   const ledgers = useAccountOptions();
   const expenseHeads = useAccountOptions((a) => a.kind === 'expense' || a.kind === 'asset');
   const banks = useBankAccounts();
-  const bankOptions = useMemo(() => (banks.data ?? []).filter((b) => b.id !== t.bank_account_id).map((b) => ({ value: b.id, label: b.name })), [banks.data, t.bank_account_id]);
+  const bankOptions = useMemo(() => (banks.data ?? []).filter((b) => b.id !== t.bank_account_id).map((b) => ({ value: b.id, label: b.name, sub: b.l2 ?? '' })), [banks.data, t.bank_account_id]);
+  const quickLedger = useQuickLedger(action === 'EXPENSE' ? 'expense' : inflow ? 'income' : 'expense');
+  const quickParty = useQuickParty(inflow ? 'customer' : 'vendor');
   const amount = t.deposit || t.withdrawal;
+  const director = action === 'DIRECTOR_IN' || action === 'DIRECTOR_OUT';
+  const employee = action === 'EMPLOYEE_IN' || action === 'EMPLOYEE_OUT';
+  const contraTo = bankOptions.find((b) => b.value === accountId);
+  const looksPersonal = action === 'CONTRA' && !!contraTo && /director|owner|personal|proprietor|partner/i.test(contraTo.label);
 
   const post = async () => {
     setBusy(true);
     setErr('');
     try {
-      const r = await api.post<{ document_id: number; warnings?: string[] }>(`/api/bank/txns/${t.id}/post`, {
-        action,
-        party_id: action === 'CONTRA' ? null : partyId,
-        account_id: accountId,
+      const realAction = action === 'DIRECTOR_IN' || action === 'EMPLOYEE_IN' ? 'RECEIPT' : action === 'DIRECTOR_OUT' || action === 'EMPLOYEE_OUT' ? 'PAYMENT' : action;
+      const realAccount = action === 'DIRECTOR_IN' ? (treat === 'capital' ? capital : directorLoan) : action === 'DIRECTOR_OUT' ? directorLoan : employee ? employeesAcc : accountId;
+      const r = await api.post<{ document_id: number; warnings?: string[] }>(`/api/bank/txns/${t.id}/${repost ? 'repost' : 'post'}`, {
+        action: realAction,
+        party_id: action === 'CONTRA' || director ? null : partyId,
+        account_id: realAccount,
         gst_rate: action === 'EXPENSE' ? gst : 0,
         itc: action === 'EXPENSE' ? itc : false,
         description: desc || null,
-        tds_amount: toPaise(tds),
+        tds_amount: director || employee ? 0 : toPaise(tds),
         allocations: s?.allocations && s.party_id === partyId ? s.allocations.map((a) => ({ to_doc_id: a.to_doc_id, amount: a.amount })) : null,
         rule_pattern: remember && pattern.trim() ? pattern.trim() : null,
       });
-      onDone(`Posted ${ACTION_LABEL[action]} for ₹${inr(amount)}${remember ? '. Rule saved for next time.' : '.'}${r.warnings?.length ? ' ' + r.warnings.join('; ') : ''}`);
+      onDone(`${repost ? `Changed ${t.doc_no ?? 'the voucher'}: cancelled it and posted` : 'Posted'} ${ACTION_LABEL[action]} for ₹${inr(amount)}${remember ? '. Rule saved for next time.' : '.'}${r.warnings?.length ? ' ' + r.warnings.join('; ') : ''}`);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -302,30 +341,56 @@ function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone
   };
 
   return (
-    <Modal open onClose={onClose} title={`${inflow ? 'Money in' : 'Money out'}: ₹${inr(amount)} on ${fmtDate(t.txn_date)}`} wide>
+    <Modal open onClose={onClose} title={`${repost ? 'Change how this line is booked' : inflow ? 'Money in' : 'Money out'}: ₹${inr(amount)} on ${fmtDate(t.txn_date)}`} wide>
       <div className="space-y-3">
         <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{t.narration}</div>
+        {repost && <Alert tone="info">{t.doc_no ?? 'The voucher'} will be cancelled (its reversing entries stay in the audit trail) and a new voucher is posted from this statement line.</Alert>}
         {err && <Alert>{err}</Alert>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="What is it?">
-            <Select value={action} onChange={(e) => setAction(e.target.value)}>
-              {inflow ? <option value="RECEIPT">Receipt (customer, capital, loan, refund, interest)</option> : <option value="PAYMENT">Payment (vendor bill, loan, advance, tax)</option>}
+            <Select value={action} onChange={(e) => { setAction(e.target.value); setAccountId(null); if (e.target.value.startsWith('EMPLOYEE')) setPartyId(null); }}>
+              {inflow ? <option value="RECEIPT">Receipt (customer, refund, interest, other income)</option> : <option value="PAYMENT">Payment (vendor bill, advance, tax, loan)</option>}
               {!inflow && <option value="EXPENSE">Expense (rent, fuel, bank charges…)</option>}
-              <option value="CONTRA">Transfer to / from own account or cash</option>
+              {inflow ? <option value="DIRECTOR_IN">Director / owner put money in (loan or capital)</option> : <option value="DIRECTOR_OUT">Paid to director (repaying the director's loan)</option>}
+              {inflow ? <option value="EMPLOYEE_IN">Employee returned unused advance</option> : <option value="EMPLOYEE_OUT">Paid to employee (advance or reimbursement)</option>}
+              <option value="CONTRA">Transfer between the company's own bank / cash accounts</option>
             </Select>
           </Field>
-          {action === 'CONTRA' ? (
+          {employee ? (
+            <Field label="Employee" hint="Their account is in Money › Employee Money, where expense vouchers are entered line by line.">
+              <Combo options={employeeOptions} value={partyId} onChange={setPartyId} placeholder="Pick employee" manage={{ to: '/employees', label: 'Add or edit employees' }} />
+            </Field>
+          ) : director ? (
+            <Field label={inflow ? 'Book it as' : 'Reduces'} hint={inflow ? 'Most directors lend the money: it is a loan until shares are allotted for it. See Money › Director\'s money for the guide.' : 'The company owes the director less after this payment.'}>
+              {inflow ? (
+                <Select value={treat} onChange={(e) => setTreat(e.target.value as 'loan' | 'capital')}>
+                  <option value="loan">Loan from director (Director Loan Account)</option>
+                  <option value="capital">Share capital (only if shares are allotted for it)</option>
+                </Select>
+              ) : (
+                <div className="py-1.5 text-sm text-slate-700">Director Loan Account</div>
+              )}
+            </Field>
+          ) : action === 'CONTRA' ? (
             <Field label={inflow ? 'From account' : 'To account'}>
-              <Combo options={bankOptions} value={accountId} onChange={setAccountId} placeholder="Cash or other bank" />
+              <Combo options={bankOptions} value={accountId} onChange={setAccountId} placeholder="Cash or other bank" manage={{ to: '/accounts', label: 'Edit accounts' }} />
             </Field>
           ) : (
-            <Field label={action === 'EXPENSE' ? 'Paid to (optional)' : inflow ? 'Customer / party' : 'Vendor / party'} hint={action !== 'EXPENSE' ? 'Leave blank and pick a ledger if it is not a customer or vendor' : undefined}>
-              <Combo options={partyOptions} value={partyId} onChange={setPartyId} placeholder="Type name" />
+            <Field label={action === 'EXPENSE' ? 'Paid to (vendor or employee, optional)' : inflow ? 'Customer / party' : 'Vendor / party'} hint={action !== 'EXPENSE' ? 'Leave blank and pick a ledger if it is not a customer or vendor' : undefined}>
+              <Combo options={partyOptions} value={partyId} onChange={setPartyId} placeholder="Type name" onCreate={quickParty} createLabel="Add party" manage={{ to: inflow ? '/customers' : '/vendors', label: 'Edit parties' }} />
             </Field>
           )}
-          {action !== 'CONTRA' && (
+          {action !== 'CONTRA' && !director && !employee && (
             <Field label={action === 'EXPENSE' ? 'Expense head' : 'Ledger (only if no party)'}>
-              <Combo options={action === 'EXPENSE' ? expenseHeads : ledgers} value={accountId} onChange={setAccountId} placeholder={action === 'EXPENSE' ? 'Bank Charges, Fuel…' : 'Capital, Loan, Interest…'} />
+              <Combo
+                options={action === 'EXPENSE' ? expenseHeads : ledgers}
+                value={accountId}
+                onChange={setAccountId}
+                placeholder={action === 'EXPENSE' ? 'Bank Charges, Fuel…' : 'Interest, Loan, Deposit…'}
+                onCreate={quickLedger}
+                createLabel="Add ledger"
+                manage={{ to: '/accounts', label: 'Edit ledgers' }}
+              />
             </Field>
           )}
           {action === 'EXPENSE' && (
@@ -341,6 +406,13 @@ function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone
           )}
           <Field label="Description (optional)" className="col-span-2"><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
         </div>
+        {action === 'CONTRA' && (
+          <p className={cx('text-xs', looksPersonal ? 'rounded-lg bg-amber-50 px-3 py-2 text-amber-800' : 'text-slate-500')}>
+            {looksPersonal
+              ? `"${contraTo!.label}" sounds like the director's own money. The company never had that cash, so this account would go negative. Choose "Director / owner put money in" instead.`
+              : 'Only for moving the company\'s own money, e.g. cash withdrawn from the bank or deposited into it. The director\'s own money is not a transfer: choose the director option.'}
+          </p>
+        )}
         {s?.allocations?.length && s.party_id === partyId ? (
           <div className="text-sm text-slate-600">Settles {s.allocations.map((a) => `${a.doc_no} (₹${inr(a.amount)})`).join(', ')}.</div>
         ) : (action === 'RECEIPT' || action === 'PAYMENT') && partyId ? (
@@ -352,7 +424,7 @@ function PostModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone
         </label>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy} onClick={post}>Post</Button>
+          <Button variant="primary" disabled={busy} onClick={post}>{repost ? 'Change and post' : 'Post'}</Button>
         </div>
       </div>
     </Modal>
@@ -399,40 +471,48 @@ function LinkModal({ t, onClose, onDone }: { t: Txn; onClose: () => void; onDone
   );
 }
 
+interface DupRow { date: string; narration: string; withdrawal: number; deposit: number; existing: { id: number; txn_date: string; narration: string; status: string; doc_no: string | null; batch: string | null } }
+
 function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAccount[]; onDone: () => void }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [acc, setAcc] = useState(bank);
-  const [preview, setPreview] = useState<{ count: number; rows: { date: string; narration: string; ref: string | null; withdrawal: number; deposit: number; balance: number | null }[] } | null>(null);
-  const [res, setRes] = useState<{ rows: number; added: number; duplicates: number; matched: number; from: string; to: string } | null>(null);
+  const [password, setPassword] = useState('');
+  const [needPassword, setNeedPassword] = useState(false);
+  const [preview, setPreview] = useState<{ count: number; already: number; withdrawals: number; deposits: number; from: string; to: string; rows: { date: string; narration: string; ref: string | null; withdrawal: number; deposit: number; balance: number | null }[] } | null>(null);
+  const [res, setRes] = useState<{ rows: number; added: number; duplicates: number; duplicateRows: DupRow[]; matched: number; beforeStart: number; booksStart: string | null; from: string; to: string } | null>(null);
+  const [showDups, setShowDups] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const form = () => {
-    const f = new FormData();
-    f.append('bank_account_id', String(acc));
-    f.append('file', file!);
-    return f;
+  const form = (f: File, withBank = true) => {
+    const d = new FormData();
+    if (withBank) d.append('bank_account_id', String(acc));
+    if (password) d.append('password', password);
+    d.append('file', f);
+    return d;
   };
   const doPreview = async (f: File) => {
     setFile(f);
     setRes(null);
     setErr('');
     try {
-      const d = new FormData();
-      d.append('file', f);
-      setPreview(await api.upload('/api/bank/statements/preview', d));
+      setPreview(await api.upload('/api/bank/statements/preview', form(f)));
+      setNeedPassword(false);
     } catch (e) {
       setPreview(null);
-      setErr((e as Error).message);
+      const m = (e as Error).message;
+      if (/password/i.test(m)) setNeedPassword(true);
+      setErr(m);
     }
   };
   const doImport = async () => {
     setBusy(true);
     setErr('');
     try {
-      setRes(await api.upload('/api/bank/statements', form()));
+      setRes(await api.upload('/api/bank/statements', form(file!)));
       await qc.invalidateQueries({ queryKey: ['bank-txns'] });
       await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      await qc.invalidateQueries({ queryKey: ['bank-check'] });
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -443,23 +523,56 @@ function UploadStatement({ bank, banks, onDone }: { bank: number; banks: BankAcc
     <Card tour="bank-upload">
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
-          Download the statement from net banking as <b>CSV or Excel (.xlsx)</b> and choose it here. Kotak, HDFC, ICICI, SBI and Axis layouts are read automatically (Date, Narration, Withdrawal / Deposit or Amount with Dr/Cr, Balance). Lines already imported are skipped, so overlapping periods are safe.
+          Download the statement from net banking as <b>PDF, Excel (.xlsx) or CSV</b> and choose it here. Kotak, HDFC, ICICI, SBI and Axis layouts are read automatically (Date, Narration, Withdrawal / Deposit or Amount with Dr/Cr, Balance).
+          Lines already in the app, including the ones brought in from your Excel workbook, are recognised by date, amount and running balance and <b>skipped</b>, so overlapping periods are safe.
         </p>
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Bank account" className="w-64">
             <Select value={acc} onChange={(e) => setAcc(Number(e.target.value))}>{banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
           </Field>
           <Field label="Statement file">
-            <input type="file" accept=".csv,.xlsx" onChange={(e) => e.target.files?.[0] && doPreview(e.target.files[0])} className="text-sm" />
+            <input type="file" accept=".csv,.xlsx,.pdf" onChange={(e) => e.target.files?.[0] && doPreview(e.target.files[0])} className="text-sm" />
           </Field>
-          <Button variant="primary" disabled={!file || !preview || busy} onClick={doImport}><Upload size={15} /> Import {preview?.count ?? ''} line(s)</Button>
+          {(needPassword || password) && (
+            <Field label="PDF password" hint="Kotak e-statements are locked; the password is in the bank's email">
+              <div className="flex gap-2">
+                <Input type="password" className="!w-44" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && file && doPreview(file)} />
+                <Button onClick={() => file && doPreview(file)} disabled={!file || !password}>Open</Button>
+              </div>
+            </Field>
+          )}
+          <Button variant="primary" disabled={!file || !preview || busy} onClick={doImport}><Upload size={15} /> Import {preview ? preview.count - preview.already : ''} new line(s)</Button>
         </div>
         {err && <Alert>{err}</Alert>}
+        {preview && !res && (
+          <Alert tone={preview.already ? 'warn' : 'info'}>
+            {preview.count} line(s) from {fmtDate(preview.from)} to {fmtDate(preview.to)}: withdrawals ₹{inr(preview.withdrawals)}, deposits ₹{inr(preview.deposits)}.{' '}
+            {preview.already ? <b>{preview.already} of them are already in the app and will be skipped, so nothing is counted twice.</b> : 'None of them are in the app yet.'}
+          </Alert>
+        )}
         {res && (
           <Alert tone="ok">
-            Imported {res.added} new line(s) from {fmtDate(res.from)} to {fmtDate(res.to)}. {res.duplicates} already there, {res.matched} matched to vouchers you had entered.{' '}
+            Imported {res.added} new line(s) from {fmtDate(res.from)} to {fmtDate(res.to)}. <b>{res.duplicates} skipped as already in the app</b>{res.duplicates ? <> (<button className="underline" onClick={() => setShowDups((x) => !x)}>{showDups ? 'hide' : 'show which'}</button>)</> : null}. {res.matched} matched to vouchers you had entered.{' '}
+            {res.beforeStart > 0 && res.booksStart && <>{res.beforeStart} line(s) dated on or before {fmtDate(res.booksStart)} are already inside your opening bank balance, so they are kept for reference and not posted.{' '}</>}
             <button className="font-medium underline" onClick={onDone}>Go to To do</button>
           </Alert>
+        )}
+        {res && showDups && res.duplicateRows.length > 0 && (
+          <Table className="max-h-80">
+            <thead><tr><th>Date</th><th>Line in the file</th><th className="!text-right">Amount</th><th>Already in the app as</th></tr></thead>
+            <tbody>
+              {res.duplicateRows.map((d, i) => (
+                <tr key={i}>
+                  <td className="whitespace-nowrap">{fmtDate(d.date)}</td>
+                  <td className="max-w-sm truncate" title={d.narration}>{d.narration}</td>
+                  <td className={cx('num', d.withdrawal ? 'text-red-700' : 'text-emerald-700')}>{inr(d.withdrawal || d.deposit)}</td>
+                  <td className="text-xs text-slate-500">
+                    {d.existing.status === 'same file' ? 'Imported before from this same file' : <>{fmtDate(d.existing.txn_date)} · {d.existing.doc_no ?? d.existing.status}{d.existing.batch === 'Excel v16 import' ? ' · from Excel' : ''}</>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
         )}
         {preview && !res && (
           <Table className="max-h-96">
@@ -549,7 +662,7 @@ function Rules() {
             <Select value={n.direction} onChange={(e) => setN({ ...n, direction: e.target.value })}><option value="any">Any</option><option value="in">Money in</option><option value="out">Money out</option></Select>
           </Field>
           <Field label="Post as">
-            <Select value={n.action} onChange={(e) => setN({ ...n, action: e.target.value })}>{Object.entries(ACTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+            <Select value={n.action} onChange={(e) => setN({ ...n, action: e.target.value })}>{Object.entries(ACTION_LABEL).filter(([k]) => !k.startsWith('DIRECTOR') && !k.startsWith('EMPLOYEE')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           </Field>
           <Field label="Party"><Combo options={parties} value={n.party_id} onChange={(v) => setN({ ...n, party_id: v })} /></Field>
           <Field label="Ledger"><Combo options={ledgers} value={n.account_id} onChange={(v) => setN({ ...n, account_id: v })} /></Field>

@@ -349,6 +349,7 @@ app.whenReady().then(async () => {
     baseUrl = `http://127.0.0.1:${addr.port}`;
     require('./archive.cjs').registerArchive({ ipcMain, BrowserWindow, shell, dialog, getBaseUrl: () => baseUrl, getDataDir: () => dataDir, bookEvents: serverEvents });
     createWindow();
+    require('./gstportal.cjs').registerGstPortal({ ipcMain, BrowserWindow, getWindow: () => mainWindow, log });
     updater = require('./updater.cjs').registerUpdater({ app, ipcMain, log, getWindow: () => mainWindow, shutdown });
   } catch (e) {
     log('error', 'Could not start', e);

@@ -61,7 +61,7 @@ export default function CostingPage() {
   const d = q.data;
   return (
     <div>
-      <PageHeader
+      <PageHeader pdf
         title="Product Profit"
         subtitle="Sales against the costs linked to them: material, labour, QC, freight, and costs still expected"
         actions={

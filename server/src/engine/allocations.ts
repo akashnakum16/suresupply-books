@@ -54,7 +54,7 @@ interface FromDoc {
 }
 
 /** How much of a voucher can settle bills, which kind of bills, and for which party. */
-function settleable(db: DB, d: FromDoc): { kind: BillKind | null; partyId: number | null; amount: number } {
+export function settleable(db: DB, d: FromDoc): { kind: BillKind | null; partyId: number | null; amount: number } {
   const deb = systemAccount(db, 'DEBTORS');
   const cred = systemAccount(db, 'CREDITORS');
   if (d.doc_type === 'CREDIT_NOTE') return { kind: 'receivable', partyId: d.party_id, amount: d.total };
@@ -82,7 +82,7 @@ function settleable(db: DB, d: FromDoc): { kind: BillKind | null; partyId: numbe
   return { kind: null, partyId: null, amount: 0 };
 }
 
-function fromDoc(db: DB, id: number) {
+export function fromDoc(db: DB, id: number) {
   return db.prepare('SELECT id, doc_type, party_id, against_id, total, tds_amount FROM documents WHERE id = ?').get(id) as FromDoc;
 }
 

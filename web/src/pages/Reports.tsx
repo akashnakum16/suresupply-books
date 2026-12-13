@@ -27,7 +27,7 @@ export default function Reports() {
   const t = to || new Date().toISOString().slice(0, 10);
   return (
     <div>
-      <PageHeader
+      <PageHeader pdf
         title="Reports"
         actions={
           <div data-tour="report-dates" className="flex items-center gap-2 text-sm">

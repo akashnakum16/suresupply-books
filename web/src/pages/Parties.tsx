@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Merge } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { desktop } from '../desktop';
+import { Combo } from '../components/Combo';
 import { api, inr, partyCodes, type Party } from '../api';
 import { useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
@@ -8,19 +11,127 @@ import { confirmDiscard, toast } from '../components/Feedback';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
+import { AddressBook, type Address } from '../components/AddressBook';
+import { ContactsBook, type Contact } from '../components/ContactsBook';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
 
-export default function Parties() {
+/** Customers, vendors, or both. `role` fixes the list to one side (Masters › Customers / Vendors). */
+const VENDOR_CLASS: Record<string, { label: string; hint: string }> = {
+  partner: { label: 'Manufacturing partner', hint: 'Makes or processes parts for you. Keep full details: GSTIN, addresses, contacts, bank. Shows on POs, GRNs, job work and costing.' },
+  supplier: { label: 'Regular supplier', hint: 'Raw material, tools or services you buy often. GSTIN and billing address are enough.' },
+  casual: { label: 'Casual seller', hint: 'A local shop or one-off seller. The name is enough; add a GSTIN only if the bill has one (for input tax).' },
+};
+
+function GstinResult({ r, selfId, desktopPortal }: { r: GstinInfo; selfId?: number; desktopPortal: boolean }) {
+  const dup = r.existing && r.existing.id !== selfId;
+  return (
+    <div className={`col-span-3 -mt-1 rounded-lg border px-3 py-2 text-xs ${r.online ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+      {r.online ? (
+        <p><b>Found on the GST portal:</b> {r.legal_name || r.name}{r.status ? ` · ${r.status}` : ''}{r.registered_on ? ` · registered ${r.registered_on}` : ''}. Name, state, PAN and {r.addresses?.length ?? 0} address(es) filled in below.</p>
+      ) : (
+        <>
+          <p><b>Filled in from the number:</b> state {r.state} ({r.state_code}), PAN {r.pan}{r.entity ? `, ${r.entity}` : ''}.</p>
+          <p className="mt-1">{r.note?.includes('look-up key') || !r.note
+            ? desktopPortal
+              ? <>The GST portal search window was closed, so the name and address weren't fetched. Press Fetch details again and type the captcha, or </>
+              : <>The name and address come from the GST portal's search in the desktop app (free, you type the captcha), or with a look-up key in <Link className="font-medium underline" to="/settings">Settings › GSTIN look-up</Link>. Here you can </>
+            : <>{r.note} You can also </>}
+            <a className="font-medium underline" href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noreferrer">search this GSTIN on the GST portal</a> and copy the name and address.</p>
+        </>
+      )}
+      {dup && <p className="mt-1 font-medium text-red-700">This GSTIN is already in your masters as {r.existing!.name}.</p>}
+    </div>
+  );
+}
+
+interface GstinInfo {
+  gstin: string; valid: boolean; state_code: string; state: string; pan: string; entity: string; online: boolean;
+  name?: string; legal_name?: string; status?: string; registered_on?: string; note?: string;
+  addresses?: { label: string; line1: string; line2: string; city: string; pincode: string; state_code: string }[];
+  existing: { id: number; name: string } | null;
+}
+
+export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const qc = useQueryClient();
   const meta = useMeta();
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState('');
+  const [kind, setKind] = useState(role === 'customer' ? 'c' : role === 'vendor' ? 'v' : '');
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [addrDirty, setAddrDirty] = useState(false);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [gstNote, setGstNote] = useState('');
+  const [gstRes, setGstRes] = useState<GstinInfo | null>(null);
+  const [portalWait, setPortalWait] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const open = async (p: Partial<Party>) => {
+    setErr('');
+    setGstNote('');
+    setGstRes(null);
+    setAddrDirty(false);
+    setAddresses(p.id ? await api.get<Address[]>(`/api/parties/${p.id}/addresses`) : []);
+    setContacts(p.id ? await api.get<Contact[]>(`/api/parties/${p.id}/contacts`) : []);
+    setEdit(p);
+  };
+  // Fill the form from the GSTIN: state and PAN always; name and addresses when a look-up key is set.
+  const fetchGstin = async () => {
+    const g = String(edit?.gstin ?? '').replace(/[\s-]/g, '').toUpperCase();
+    if (!g) return setGstNote('Type the GSTIN first.');
+    setFetching(true);
+    setGstNote('');
+    setGstRes(null);
+    const apply = (r: GstinInfo) => {
+      setEdit((x) => ({ ...x, gstin: r.gstin, state_code: r.state_code, state: r.state, name: x?.name || r.name || '', pan: r.pan } ));
+      if (r.addresses?.length) {
+        const have = new Set(addresses.map((a) => `${a.line1 ?? ''}|${a.pincode ?? ''}`.toLowerCase()));
+        const fresh = r.addresses.filter((a) => !have.has(`${a.line1}|${a.pincode}`.toLowerCase()));
+        const noBilling = !addresses.some((a) => a.is_default_billing);
+        const added: Address[] = fresh.map((a, i) => ({
+          label: a.label, kind: i === 0 ? 'both' : 'shipping', line1: a.line1, line2: a.line2, city: a.city, state_code: a.state_code, pincode: a.pincode,
+          gstin: null, contact_person: '', mobile: '', is_default_billing: noBilling && i === 0 ? 1 : 0, is_default_shipping: noBilling && i === 0 ? 1 : 0, active: 1,
+        }));
+        if (added.length) { setAddresses([...addresses, ...added]); setAddrDirty(true); }
+      }
+      setGstRes(r);
+    };
+    try {
+      const r = await api.get<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}`);
+      apply(r);
+      // Desktop app, no paid key: use the GST portal's own free search in a window (the user types the captcha).
+      const portal = desktop()?.gstPortalLookup;
+      if (!r.online && portal) {
+        setPortalWait(true);
+        const p = await portal(g).finally(() => setPortalWait(false));
+        if (p.ok && p.data) apply(await api.post<GstinInfo>(`/api/gstin/${encodeURIComponent(g)}/portal`, p.data));
+        else if (p.error) setGstNote(p.error);
+      }
+    } catch (e) {
+      setGstNote((e as Error).message);
+    } finally {
+      setFetching(false);
+    }
+  };
   const [edit, setEdit] = useState<Partial<Party> | null>(null);
+  const [merging, setMerging] = useState<Party | null>(null);
+  const [mergeInto, setMergeInto] = useState<number | null>(null);
+  const [mergeErr, setMergeErr] = useState('');
+  const doMerge = async () => {
+    if (!merging || !mergeInto) return;
+    setMergeErr('');
+    try {
+      const r = await api.post<{ kept: string; merged: string }>(`/api/parties/${merging.id}/merge`, { into: mergeInto });
+      toast(`${r.merged} merged into ${r.kept}. Its bills, payments and ledger are now under ${r.kept}.`);
+      setMerging(null);
+      await qc.invalidateQueries();
+    } catch (e) {
+      setMergeErr((e as Error).message);
+    }
+  };
+  const [vclass, setVclass] = useState('');
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
-  const dirty = useEditDirty(edit);
+  const dirty = useEditDirty(edit) || addrDirty;
   useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
@@ -28,8 +139,9 @@ export default function Parties() {
 
   const rows = data.filter(
     (p) =>
-      (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
-      (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)),
+      (!q || `${p.name} ${p.customer_code ?? ''} ${p.vendor_code ?? ''} C-${p.customer_code ?? ''} V-${p.vendor_code ?? ''} ${p.gstin ?? ''} ${p.address ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
+      (!kind || (kind === 'c' ? p.is_customer : p.is_vendor)) &&
+      (!vclass || (p.is_vendor && (p.vendor_class ?? 'supplier') === vclass)),
   );
 
   const next = useQuery({ queryKey: ['parties', 'next-codes'], queryFn: () => api.get<{ customer: string; vendor: string }>('/api/parties/next-codes') });
@@ -43,8 +155,10 @@ export default function Parties() {
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const body: Partial<Party> = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)) };
+      const body: Partial<Party> & { addresses?: Address[]; contacts?: Contact[] } = { ...edit, opening_balance: Math.round(Number(edit!.opening_balance ?? 0)), addresses, contacts: contacts.filter((c) => c.name.trim() || c.mobile || c.email) };
       delete body.code;
+      delete body.address;
+      delete body.ship_to;
       if (!body.is_customer) body.customer_code = null;
       if (!body.is_vendor) body.vendor_code = null;
       if (edit!.id) await api.put(`/api/parties/${edit!.id}`, body);
@@ -54,6 +168,8 @@ export default function Parties() {
       saveStore.markSaved(name);
       toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['parties'] });
+      qc.invalidateQueries({ queryKey: ['party-addresses'] });
+      setAddrDirty(false);
       return true;
     } catch (e) {
       setErr((e as Error).message);
@@ -68,39 +184,63 @@ export default function Parties() {
   return (
     <div>
       <PageHeader
-        title="Customers & Vendors"
-        subtitle={`${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`}
-        actions={<Button variant="primary" onClick={async () => { const n = await next.refetch(); setEdit({ ...blank, customer_code: n.data?.customer ?? '' }); }}><Plus size={16} /> New party</Button>}
+        title={role === 'customer' ? 'Customers' : role === 'vendor' ? 'Vendors' : 'Customers & Vendors'}
+        subtitle={
+          role
+            ? `${data.filter((p) => (role === 'customer' ? p.is_customer : p.is_vendor)).length} ${role}s. ${role === 'customer' ? 'Codes C-001, C-002…' : 'Codes V-001, V-002…'} A firm you both buy from and sell to appears in both lists.`
+            : `${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`
+        }
+        actions={
+          <Button
+            variant="primary"
+            onClick={async () => {
+              const n = await next.refetch();
+              void open(role === 'vendor' ? { ...blank, is_customer: 0, is_vendor: 1, customer_code: '', vendor_code: n.data?.vendor ?? '' } : { ...blank, customer_code: n.data?.customer ?? '' });
+            }}
+          >
+            <Plus size={16} /> New {role ?? 'party'}
+          </Button>
+        }
       />
       <div className="mb-3 flex gap-2">
-        <Input className="!w-72" placeholder="Search name, code, GSTIN" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select className="!w-40" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">All</option>
-          <option value="c">Customers</option>
-          <option value="v">Vendors</option>
-        </Select>
+        <Input className="!w-72" placeholder="Search name, code, GSTIN, city" value={q} onChange={(e) => setQ(e.target.value)} />
+        {role === 'vendor' && (
+          <Select className="!w-56" value={vclass} onChange={(e) => setVclass(e.target.value)}>
+            <option value="">All vendors</option>
+            {Object.entries(VENDOR_CLASS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </Select>
+        )}
+        {!role && (
+          <Select className="!w-40" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">All</option>
+            <option value="c">Customers</option>
+            <option value="v">Vendors</option>
+          </Select>
+        )}
       </div>
       <Table>
         <thead>
-          <tr><th>Code</th><th>Name</th><th>Type</th><th>GSTIN</th><th>State</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
+          <tr><th>Code</th><th>Name</th>{!role && <th>Type</th>}<th>GSTIN</th><th>State</th><th>Billing address</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
         </thead>
         <tbody>
           {rows.map((p) => {
             const b = bal.get(p.id) ?? 0;
             return (
               <tr key={p.id} className={p.active ? '' : 'opacity-50'}>
-                <td className="whitespace-nowrap font-mono text-xs text-slate-500">{partyCodes(p)}</td>
-                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => setEdit(p)}>{p.name}</button></td>
-                <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>
+                <td className="whitespace-nowrap font-mono text-xs text-slate-500">{role === 'customer' ? (p.customer_code ? `C-${p.customer_code}` : '') : role === 'vendor' ? (p.vendor_code ? `V-${p.vendor_code}` : '') : partyCodes(p)}</td>
+                <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => void open(p)}>{p.name}</button>{role && p.is_customer && p.is_vendor ? <span className="ml-1.5 text-[11px] text-slate-400">also {role === 'customer' ? 'vendor' : 'customer'}</span> : null}{p.is_vendor && p.vendor_class && p.vendor_class !== 'supplier' ? <span className="ml-1.5"><Pill tone={p.vendor_class === 'partner' ? 'info' : 'soft'}>{VENDOR_CLASS[p.vendor_class].label}</Pill></span> : null}</td>
+                {!role && <td className="space-x-1">{!!p.is_customer && <Pill tone="info">Customer</Pill>}{!!p.is_vendor && <Pill tone="soft">Vendor</Pill>}</td>}
                 <td className="font-mono text-xs">{p.gstin}</td>
                 <td>{p.state}</td>
+                <td className="max-w-56 truncate text-xs text-slate-500" title={p.address ?? ''}>{p.address}</td>
                 <td className="text-slate-500">{[p.contact_person, p.mobile].filter(Boolean).join(' · ')}</td>
                 <td className="num">{b === 0 ? '—' : <span className={b > 0 ? 'text-emerald-700' : 'text-red-600'}>{inr(Math.abs(b))} {b > 0 ? 'Dr' : 'Cr'}</span>}</td>
                 <td>
                   <RowActions
                     onView={() => setLedger(p)}
-                    onEdit={() => setEdit(p)}
+                    onEdit={() => void open(p)}
                     onDelete={() => void deleteMaster('parties', p, () => qc.invalidateQueries({ queryKey: ['parties'] }))}
+                    extra={<button title="Merge a duplicate into another party" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800" onClick={() => { setMergeInto(null); setMerging(p); }}><Merge size={16} /></button>}
                   />
                 </td>
               </tr>
@@ -108,6 +248,25 @@ export default function Parties() {
           })}
         </tbody>
       </Table>
+
+      <Modal open={!!merging} onClose={() => setMerging(null)} title={`Merge ${merging?.name ?? ''} into another party`}>
+        <div className="space-y-3 text-sm">
+          <p>Use this when the same firm was entered twice (for example "Amar Machine Tools" and "AMAR Machine Tools"). Every bill, payment, ledger entry and address of <b>{merging?.name}</b> moves to the party you pick, empty details are filled in from it, and <b>{merging?.name}</b> is removed.</p>
+          <Field label="Keep this party">
+            <Combo
+              options={data.filter((x) => x.id !== merging?.id).map((x) => ({ value: x.id, label: x.name, sub: [partyCodes(x), x.gstin].filter(Boolean).join(' · ') }))}
+              value={mergeInto}
+              onChange={setMergeInto}
+              placeholder="Search party"
+            />
+          </Field>
+          {mergeErr && <Alert>{mergeErr}</Alert>}
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setMerging(null)}>Cancel</Button>
+            <Button variant="primary" disabled={!mergeInto} onClick={() => void doMerge()}>Merge</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
@@ -125,18 +284,41 @@ export default function Parties() {
           <Field label="Vendor code" hint="Own series: V-001, V-002…">
             <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
           </Field>
-          <Field label="GSTIN" hint="State and PAN fill in from the GSTIN"><Input {...f('gstin')} className="uppercase" /></Field>
+          {!!edit?.is_vendor && (
+            <Field label="Vendor type" className="col-span-3" hint={VENDOR_CLASS[edit?.vendor_class ?? 'supplier'].hint}>
+              <div className="flex flex-wrap gap-4 py-1.5 text-sm">
+                {Object.entries(VENDOR_CLASS).map(([k, v]) => (
+                  <label key={k} className="flex items-center gap-1.5"><input type="radio" name="vendor-class" checked={(edit?.vendor_class ?? 'supplier') === k} onChange={() => setEdit((x) => ({ ...x, vendor_class: k as Party['vendor_class'] }))} /> {v.label}</label>
+                ))}
+              </div>
+            </Field>
+          )}
+          <Field label="GSTIN" hint="Type it and press Fetch details">
+            <div className="flex gap-1.5">
+              <Input {...f('gstin')} className="uppercase" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void fetchGstin(); } }} />
+              <Button size="sm" onClick={() => void fetchGstin()} disabled={fetching}>{portalWait ? 'Waiting for portal…' : fetching ? 'Fetching…' : 'Fetch details'}</Button>
+            </div>
+          </Field>
+          <Field label="PAN"><Input {...f('pan')} className="uppercase" maxLength={10} /></Field>
           <Field label="State">
             <Select value={edit?.state_code ?? ''} onChange={(e) => setEdit((x) => ({ ...x, state_code: e.target.value, state: meta.data?.states[e.target.value] ?? '' }))}>
               <option value=""></option>
               {Object.entries(meta.data?.states ?? {}).map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
             </Select>
           </Field>
-          <Field label="Billing address" className="col-span-3"><Input {...f('address')} /></Field>
-          <Field label="Default ship-to address" className="col-span-3"><Input {...f('ship_to')} /></Field>
-          <Field label="Contact person"><Input {...f('contact_person')} /></Field>
-          <Field label="Mobile"><Input {...f('mobile')} /></Field>
-          <Field label="Email"><Input {...f('email')} /></Field>
+          {gstNote && <div className="col-span-3 -mt-1"><Alert>{gstNote}</Alert></div>}
+          {portalWait && <p className="col-span-3 -mt-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><b>The GST portal's search is open in a new window.</b> Type the characters from the picture and press Search. The name and address come back here by themselves. Close that window to skip.</p>}
+          {gstRes && !portalWait && <GstinResult r={gstRes} selfId={edit?.id} desktopPortal={!!desktop()?.gstPortalLookup} />}
+          <p className="col-span-3 -mb-1 text-xs text-slate-500">
+            These are <b>{edit?.name || 'this party'}'s own</b> addresses. Billing = the address on their GST registration, printed as Bill to / Billed by.
+            Shipping = {edit?.is_vendor && !edit?.is_customer ? 'where their goods are dispatched from' : 'where we deliver to them'}. Your own address (for delivery to you on purchase orders) comes from Settings › Company.
+          </p>
+          <div className="col-span-3">
+            <AddressBook list={addresses} onChange={(l) => { setAddresses(l); setAddrDirty(true); }} partyGstin={edit?.gstin ?? ''} partyState={edit?.state_code ?? ''} />
+          </div>
+          <div className="col-span-3">
+            <ContactsBook list={contacts} onChange={(l) => { setContacts(l); setAddrDirty(true); }} />
+          </div>
           <Field label="Payment terms"><Input {...f('payment_terms')} placeholder="e.g. 30 days" /></Field>
           <Field label="Opening balance ₹ (+ they owe us, − we owe them)">
             <Input type="number" value={(edit?.opening_balance ?? 0) / 100} onChange={(e) => setEdit((x) => ({ ...x, opening_balance: Math.round(Number(e.target.value) * 100) }))} />

@@ -77,7 +77,7 @@ export default function Returnables() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
+      <PageHeader pdf
         title="Material at vendors and others"
         subtitle="Returnable goods that are out: job-work, repair, samples and goods on approval."
         actions={

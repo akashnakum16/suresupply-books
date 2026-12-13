@@ -48,7 +48,7 @@ export default function Books() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="Cash & bank books"
         subtitle="Every entry with a running balance. Pick any ledger to see its book (expense heads, GST, loans…)."
         actions={acc ? <Button onClick={() => window.open(`/api/ledger/${acc}/print?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`, '_blank')}><Printer size={15} /> Print / PDF</Button> : null}

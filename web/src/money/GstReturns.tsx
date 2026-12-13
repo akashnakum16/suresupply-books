@@ -65,7 +65,7 @@ export default function GstReturns() {
   };
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader pdf
         title="GST returns"
         subtitle="Worked out from posted documents. Check against the GST portal before filing; download each GSTR-1 table as CSV for the offline tool."
         actions={<Field tour="gst-month" label="Month"><Input type="month" value={month} onChange={(e) => set('month', e.target.value)} /></Field>}

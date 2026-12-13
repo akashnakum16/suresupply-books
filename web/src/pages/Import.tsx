@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Upload } from 'lucide-react';
+import { RefreshCw, Upload } from 'lucide-react';
 import { api, inr, qty } from '../api';
 import { Alert, Button, Card, PageHeader, Table } from '../components/ui';
 
@@ -9,6 +9,89 @@ interface Report {
   issues: string[];
   checks: { label: string; excel: number; app: number; diff: number; unit: 'inr' | 'qty' }[];
   stockDiffs: { code: string; name: string; excel: number; app: number }[];
+  duplicates?: Dup[];
+}
+interface Dup { kind: string; detail: string; action: string }
+interface MastersReport {
+  parties: { added: string[]; updated: { name: string; fields: string[] }[]; unchanged: number };
+  items: { added: string[]; updated: { name: string; fields: string[] }[]; unchanged: number };
+  duplicates: Dup[];
+}
+
+function Duplicates({ list, title }: { list: Dup[]; title?: string }) {
+  return (
+    <Card title={title ?? `Duplicates found (${list.length})`}>
+      {list.length === 0 ? (
+        <p className="text-sm text-emerald-700">No duplicates: every customer, vendor, item and bank line appears once.</p>
+      ) : (
+        <>
+          <p className="mb-2 text-sm text-slate-500">Nothing is merged or dropped silently. This is each duplicate and what was done with it.</p>
+          <Table>
+            <thead><tr><th>Where</th><th>What was found twice</th><th>What the app did</th></tr></thead>
+            <tbody>{list.map((d, i) => <tr key={i}><td className="whitespace-nowrap text-xs text-slate-500">{d.kind}</td><td>{d.detail}</td><td className="text-slate-600">{d.action}</td></tr>)}</tbody>
+          </Table>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** For books that already have documents: fill in customer, vendor and item details from the workbook. */
+function RefreshMasters() {
+  const qc = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [rep, setRep] = useState<MastersReport | null>(null);
+  const run = async () => {
+    if (!file) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const fd = new FormData();
+      if (overwrite) fd.append('overwrite', '1');
+      fd.append('file', file);
+      setRep(await api.upload<MastersReport>('/api/import/v16-masters', fd));
+      qc.invalidateQueries({ queryKey: ['parties'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+      qc.invalidateQueries({ queryKey: ['party-addresses'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const changes = (t: string, r: MastersReport['parties']) => (
+    <div>
+      <div className="mb-1 font-medium">{t}: {r.added.length} added, {r.updated.length} filled in, {r.unchanged} already complete</div>
+      {r.added.length > 0 && <div className="text-xs text-slate-500">Added: {r.added.join(', ')}</div>}
+      {r.updated.length > 0 && (
+        <ul className="mt-1 max-h-60 list-disc overflow-auto pl-5 text-xs text-slate-600">{r.updated.map((u, i) => <li key={i}><b>{u.name}</b>: {u.fields.join(', ')}</li>)}</ul>
+      )}
+    </div>
+  );
+  return (
+    <Card tour="import-refresh" title="Refresh customers, vendors and items from Excel">
+      <p className="mb-3 text-sm text-slate-600">
+        Already imported? Choose the workbook again to fill in details that are missing in the app (address, contact person, mobile, email, GSTIN, state, HSN, unit, category, ledger) and add any customer, vendor or item that is missing.
+        Documents, balances and anything you typed in the app are not changed.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="file" accept=".xlsm,.xlsx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Replace details that differ (Excel wins)</label>
+        <Button variant="primary" disabled={!file || busy} onClick={run}><RefreshCw size={15} /> {busy ? 'Reading…' : 'Refresh masters'}</Button>
+      </div>
+      {err && <div className="mt-3"><Alert>{err}</Alert></div>}
+      {rep && (
+        <div className="mt-4 space-y-3 text-sm">
+          {changes('Customers & vendors', rep.parties)}
+          {changes('Items', rep.items)}
+          <Duplicates list={rep.duplicates} />
+        </div>
+      )}
+    </Card>
+  );
 }
 
 export default function ImportPage() {
@@ -50,6 +133,7 @@ export default function ImportPage() {
         </p>
       </Card>
       {err && <Alert>{err}</Alert>}
+      <RefreshMasters />
       {report && (
         <>
           <Card title="Tie-out with Excel">
@@ -78,6 +162,7 @@ export default function ImportPage() {
               </Table>
             </Card>
           )}
+          <Duplicates list={report.duplicates ?? []} />
           <Card title="Imported">
             <div className="flex flex-wrap gap-2 text-sm">
               {Object.entries(report.counts).map(([k, v]) => <span key={k} className="rounded-lg bg-slate-100 px-2 py-1">{k.replace(/_/g, ' ').toLowerCase()}: <b>{v}</b></span>)}

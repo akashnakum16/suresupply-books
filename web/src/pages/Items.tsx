@@ -8,13 +8,27 @@ import { confirmDiscard, toast } from '../components/Feedback';
 import { ItemLedger } from './Stock';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
+import { Link } from 'react-router-dom';
+import { Boxes, Briefcase, Package, Wrench } from 'lucide-react';
+import { useListValues } from './Lists';
+import { cx } from '../components/ui';
+import { ask } from '../components/Feedback';
 
-const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1 };
+type Kind = 'goods' | 'asset' | 'consumable' | 'service';
+const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; what: string; books: string }[] = [
+  { kind: 'goods', label: 'Goods for sale', short: 'Goods', icon: Package, what: 'Raw material, bought-out parts and finished goods you sell. Tracked in stock; cost goes to COGS when sold.', books: 'Purchases - Goods · Stock' },
+  { kind: 'asset', label: 'Fixed asset', short: 'Fixed asset', icon: Briefcase, what: 'Things you keep and use for years: machine, computer, printer, QC instrument, furniture. Not stock, not an expense.', books: 'Fixed Assets (balance sheet)' },
+  { kind: 'consumable', label: 'Consumable', short: 'Consumable', icon: Wrench, what: 'Used up in work: gloves, oil, packing, cutting tools, stationery. Not stock; an expense when bought.', books: 'Consumables & Small Tools (expense)' },
+  { kind: 'service', label: 'Service', short: 'Service', icon: Boxes, what: 'Work bought or sold: job-work, machining, testing, freight. Never in stock.', books: 'Sales / purchase ledger you choose' },
+];
+
+const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1, track_lots: 1 };
 
 export default function Items() {
   const qc = useQueryClient();
   const [ledger, setLedger] = useState<Item | null>(null);
   const accounts = useAccounts();
+  const kindOfRow = (i: Item): Kind => (i.type === 'service' ? 'service' : i.type === 'stock' ? 'goods' : accounts.data?.find((a) => a.id === i.purchase_account_id)?.system_tag === 'FIXED_ASSETS' ? 'asset' : 'consumable');
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [edit, setEdit] = useState<Partial<Item> | null>(null);
@@ -22,8 +36,36 @@ export default function Items() {
   const dirty = useEditDirty(edit);
   useUnsavedChanges({ label: edit?.name || 'New item', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['items', 'all'], queryFn: () => api.get<Item[]>('/api/items?all=1') });
-  const rows = data.filter((i) => (!q || `${i.code} ${i.name} ${i.hsn ?? ''} ${i.category ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!type || i.type === type));
+  const rows = data.filter((i) => (!q || `${i.code} ${i.name} ${i.hsn ?? ''} ${i.category ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!type || kindOfRow(i) === type));
   const acctName = new Map((accounts.data ?? []).map((a) => [a.id, a.name]));
+  const tagOf = new Map((accounts.data ?? []).map((a) => [a.id, a.system_tag]));
+  const tagId = (t: string) => accounts.data?.find((a) => a.system_tag === t)?.id ?? null;
+  const kindOf = (i: Partial<Item>): Kind => (i.type === 'service' ? 'service' : i.type === 'stock' ? 'goods' : tagOf.get(i.purchase_account_id ?? -1) === 'FIXED_ASSETS' ? 'asset' : 'consumable');
+  const setKind = (k: Kind) =>
+    setEdit((x) => ({
+      ...x,
+      type: k === 'goods' ? 'stock' : k === 'service' ? 'service' : 'non_stock',
+      purchase_account_id: k === 'asset' ? tagId('FIXED_ASSETS') : k === 'consumable' ? (x?.type === 'non_stock' && tagOf.get(x?.purchase_account_id ?? -1) !== 'FIXED_ASSETS' ? x?.purchase_account_id ?? tagId('CONSUMABLES') : tagId('CONSUMABLES')) : k === 'goods' && x?.type !== 'stock' ? null : x?.purchase_account_id ?? null,
+    }));
+  const categories = useListValues('item_category');
+  const uoms = useListValues('uom');
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const bulk = async (k: Kind) => {
+    const go = await ask({ title: `Mark ${picked.size} item(s) as ${KINDS.find((x) => x.kind === k)!.label.toLowerCase()}?`, body: KINDS.find((x) => x.kind === k)!.what + ' Items that still have stock in hand stay as goods.', buttons: [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Change', variant: 'primary' }] });
+    if (go !== 'yes') return;
+    try {
+      const r = await api.post<{ changed: number; blocked: string[] }>('/api/items/set-kind', { ids: [...picked], kind: k });
+      toast(`Changed ${r.changed} item(s).${r.blocked.length ? ` Kept as goods because they have stock: ${r.blocked.join(', ')}` : ''}`, r.blocked.length ? 'warn' : 'ok', r.blocked.length ? 0 : 3500);
+      setPicked(new Set());
+      qc.invalidateQueries({ queryKey: ['items'] });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const addListValue = async (key: string, value: string) => {
+    await api.post(`/api/lists/${key}`, { value }).catch(() => undefined);
+    qc.invalidateQueries({ queryKey: ['list', key] });
+  };
 
   const save = async (): Promise<boolean> => {
     setErr('');
@@ -49,28 +91,42 @@ export default function Items() {
 
   return (
     <div>
-      <PageHeader title="Items & Services" subtitle={`${data.filter((i) => i.type === 'stock').length} stock items, ${data.filter((i) => i.type === 'non_stock').length} non-stock (assets & consumables), ${data.filter((i) => i.type === 'service').length} services`} actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus size={16} /> New item</Button>} />
-      <div className="mb-3 flex gap-2">
+      <PageHeader title="Items & Services" subtitle="Each item says what it is: goods you sell (in stock), a fixed asset, a consumable, or a service. That decides where its purchase is booked." actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus size={16} /> New item</Button>} />
+      <div data-tour="item-kinds" className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
+        <button onClick={() => setType('')} className={cx('rounded-xl border px-3 py-2 text-left text-sm', !type ? 'border-brand-500 bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300')}>
+          <div className="font-medium">All</div><div className="text-xs text-slate-500">{data.length} items</div>
+        </button>
+        {KINDS.map((k) => (
+          <button key={k.kind} onClick={() => setType(k.kind)} title={k.what} className={cx('rounded-xl border px-3 py-2 text-left text-sm', type === k.kind ? 'border-brand-500 bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300')}>
+            <div className="flex items-center gap-1.5 font-medium"><k.icon size={14} className="text-brand-700" /> {k.label}</div>
+            <div className="text-xs text-slate-500">{data.filter((i) => kindOfRow(i) === k.kind).length} · {k.books}</div>
+          </button>
+        ))}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input className="!w-72" placeholder="Search code, name, HSN, category" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select className="!w-40" value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="">All types</option>
-          <option value="stock">Stock items</option>
-          <option value="non_stock">Non-stock (assets & consumables)</option>
-          <option value="service">Services</option>
-        </Select>
+        {picked.size > 0 && (
+          <span className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-sm">
+            {picked.size} ticked · mark as
+            {KINDS.map((k) => <Button key={k.kind} size="sm" onClick={() => void bulk(k.kind)}>{k.short}</Button>)}
+            <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
+          </span>
+        )}
+        <Link to="/lists" className="ml-auto text-xs text-brand-600 hover:underline">Edit categories and units</Link>
       </div>
       <Table>
-        <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Type</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
+        <thead><tr><th className="w-6"><input type="checkbox" aria-label="Tick all" checked={rows.length > 0 && rows.every((i) => picked.has(i.id))} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((i) => i.id)) : new Set())} /></th><th>Code</th><th>Name</th><th>Kind</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
         <tbody>
           {rows.map((i) => (
             <tr key={i.id} className={i.active ? '' : 'opacity-50'}>
+              <td><input type="checkbox" aria-label={`Tick ${i.code}`} checked={picked.has(i.id)} onChange={(e) => setPicked((s0) => { const n = new Set(s0); if (e.target.checked) n.add(i.id); else n.delete(i.id); return n; })} /></td>
               <td className="font-mono text-xs">{i.code}</td>
               <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => setEdit(i)}>{i.name}</button></td>
+              <td><Pill tone={kindOfRow(i) === 'goods' ? 'info' : kindOfRow(i) === 'asset' ? 'ok' : 'soft'}>{KINDS.find((k) => k.kind === kindOfRow(i))!.short}</Pill></td>
               <td>{i.category}</td>
               <td>{i.hsn}</td>
               <td>{i.uom}</td>
               <td className="num">{i.gst_rate}</td>
-              <td><Pill tone={i.type === 'stock' ? 'info' : 'soft'}>{i.type === 'stock' ? 'Stock' : i.type === 'non_stock' ? 'Non-stock' : 'Service'}</Pill></td>
               <td className="text-slate-500">{i.purchase_account_id ? acctName.get(i.purchase_account_id) : i.type === 'non_stock' ? 'Miscellaneous Expenses' : 'Purchases - Goods'}</td>
               <td className="num">{i.reorder_level || ''}</td>
               <td>
@@ -90,27 +146,40 @@ export default function Items() {
         <div className="grid grid-cols-3 gap-3">
           <Field label="Item code" hint="Excel scheme: R + party code + sequence"><Input {...f('code')} autoFocus /></Field>
           <Field label="Name" className="col-span-2"><Input {...f('name')} /></Field>
-          <Field label="Type">
-            <Select {...f('type')}>
-              <option value="stock">Stock (tracked in inventory)</option>
-              <option value="non_stock">Non-stock: asset or consumable we keep but don't sell (printer, QC tool, gloves)</option>
-              <option value="service">Service (not tracked)</option>
-            </Select>
+          <Field label="What is it?" className="col-span-3">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {KINDS.map((k) => (
+                <button key={k.kind} type="button" onClick={() => setKind(k.kind)} className={cx('rounded-lg border p-2 text-left', edit && kindOf(edit) === k.kind ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-slate-300')}>
+                  <div className="flex items-center gap-1.5 text-sm font-medium"><k.icon size={14} className="text-brand-700" /> {k.label}</div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-slate-500">{k.what}</div>
+                </button>
+              ))}
+            </div>
           </Field>
-          <Field label="Category"><Input {...f('category')} /></Field>
+          <Field label="Category">
+            <Input {...f('category')} list="item-cats" onBlur={(e) => { const v = e.target.value.trim(); if (v && !(categories.data ?? []).some((c) => c.value.toLowerCase() === v.toLowerCase())) void addListValue('item_category', v); }} />
+          </Field>
+          <datalist id="item-cats">{(categories.data ?? []).map((c) => <option key={c.id} value={c.value} />)}</datalist>
           <Field label="HSN / SAC"><Input {...f('hsn')} /></Field>
-          <Field label="UOM"><Input {...f('uom')} list="uoms" /></Field>
-          <datalist id="uoms">{['Nos', 'Kg', 'Mtr', 'Set', 'Ltr', 'Box', 'Pcs', 'Job'].map((u) => <option key={u} value={u} />)}</datalist>
+          <Field label="UOM">
+            <Input {...f('uom')} list="uoms" onBlur={(e) => { const v = e.target.value.trim(); if (v && !(uoms.data ?? []).some((c) => c.value.toLowerCase() === v.toLowerCase())) void addListValue('uom', v); }} />
+          </Field>
+          <datalist id="uoms">{(uoms.data ?? []).map((u) => <option key={u.id} value={u.value} />)}</datalist>
           <Field label="GST %">
             <Select {...f('gst_rate')}>{[0, 0.25, 3, 5, 12, 18, 28, 40].map((g) => <option key={g} value={g}>{g}%</option>)}</Select>
           </Field>
           <Field label="Reorder level"><Input type="number" {...f('reorder_level')} /></Field>
-          <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Pick Fixed Assets for a printer, computer or QC equipment; an expense head for consumables. Never Purchases - Goods.' : undefined}>
+          <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Fixed assets go to the Fixed Assets ledger; consumables to an expense head. Never Purchases - Goods.' : undefined}>
             <Select value={edit?.purchase_account_id ?? ''} onChange={(e) => setEdit((x) => ({ ...x, purchase_account_id: e.target.value ? Number(e.target.value) : null }))}>
               <option value="">{edit?.type === 'non_stock' ? 'Miscellaneous Expenses (default)' : 'Purchases - Goods (default)'}</option>
               {(accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
           </Field>
+          {edit?.type === 'stock' && (
+            <Field label="Batch tracing" className="col-span-2">
+              <label className="flex items-center gap-1.5 py-1.5 text-sm" title="Challans and invoices say which lots the goods come from, so each bill traces back to the vendor lots."><input type="checkbox" checked={edit?.track_lots !== 0} onChange={(e) => setEdit((x) => ({ ...x, track_lots: e.target.checked ? 1 : 0 }))} /> Pick lots on dispatch</label>
+            </Field>
+          )}
           <Field label="Status">
             <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
           </Field>

@@ -11,7 +11,7 @@ import { PhoneAccessCard } from '../components/PhoneAccess';
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Company',
-    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)']],
+    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)'], ['director_names', 'Director(s), as on the MCA record (e.g. Vinodbhai Nakum). Only they go on Director\'s Money; family members on the payroll are employees.']],
   },
   {
     title: 'Bank details (printed on invoices)',
@@ -30,6 +30,10 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Printing & archive',
     fields: [['print_copies', 'Tax invoice copies', 'copies'], ['print_signature', 'Print stamp and signature on posted documents', 'yn'], ['print_mode', 'Print mode', 'print'], ['letterhead_top_cm', 'Letterhead top margin (cm)'], ['letterhead_bottom_cm', 'Letterhead bottom margin (cm)'], ['archive_root', 'Archive folder for PDFs (e.g. Z:\\SureSupply\\Archive; blank = Documents\\SureSupplyBooks\\Archive)'], ['auto_archive_pdf', 'Save PDF automatically when posting', 'yn']],
+  },
+  {
+    title: 'GSTIN look-up',
+    fields: [['gst_lookup_key', 'GST look-up key (Appyflow key_secret). Optional: you don\'t need it. Without it, Fetch details opens the GST portal\'s free search (you type the captcha). With it, details come back without a captcha (paid per look-up).']],
   },
 ];
 

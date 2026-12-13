@@ -14,6 +14,8 @@ export interface DesktopBridge {
   checkForUpdate?(): Promise<UpdateState>;
   installUpdate?(): Promise<boolean>;
   onUpdate?(fn: (s: UpdateState) => void): () => void;
+  /** Free GSTIN look-up in the GST portal's own search page (user types the captcha). Older builds lack it. */
+  gstPortalLookup?(gstin: string): Promise<{ ok: boolean; cancelled?: boolean; error?: string; data?: unknown }>;
 }
 
 export interface UpdateState {
