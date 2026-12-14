@@ -16,6 +16,7 @@ import { ensureRemindersSchema } from '../engine/reminders.js';
 import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
 import { ensureUsersSchema } from '../engine/users.js';
+import { ensureAiSchema } from '../ai/schema.js';
 
 export type DB = Database.Database;
 
@@ -85,6 +86,7 @@ export function migrate(db: DB) {
   ensureRemindersSchema(db); // reminders: idempotent
   ensureDepreciationSchema(db); // fixed assets and depreciation runs: idempotent
   ensureUsersSchema(db);
+  ensureAiSchema(db); // Claude assistant: idempotent, outside the user_version steps
 }
 
 /** Who made each change (the change log screen shows it). */

@@ -7,6 +7,7 @@ import { toast } from '../components/Feedback';
 import { saveStore, useUnsavedChanges } from '../safety/unsaved';
 import DataSafety from './DataSafety';
 import { PhoneAccessCard } from '../components/PhoneAccess';
+import { ClaudeSettingsCard } from './Assistant';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
@@ -176,6 +177,7 @@ export default function SettingsPage() {
           </Card>
         ))}
         <PhoneAccessCard />
+        <ClaudeSettingsCard />
       </div>
       <Card title="Branding on printed documents" tour="branding">
         <p className="mb-3 text-[13px] text-slate-600">Shown on every invoice, challan, PO and note. PNG or JPG; large images are shrunk automatically. Stamp and signature print only on posted documents.</p>

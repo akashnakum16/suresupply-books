@@ -11,6 +11,7 @@ import { applyUserReset } from './engine/users.js';
 import { createLog, type BooksLog } from './system/logs.js';
 import type { SystemContext } from './system/routes.js';
 import { lanEnabled, runtime } from './lan.js';
+import { fileKeyStore, type SecretBox } from './ai/keystore.js';
 export { bookEvents } from './engine/events.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,10 @@ export interface StartOptions {
   logDir?: string;
   /** Folder with companies.json (the default company's folder) when dataDir is another company. */
   registryDir?: string;
+  /** Folder for the Claude API key file. Defaults to the data folder; the desktop app passes its own settings folder. */
+  secretsDir?: string;
+  /** Encrypts the key file (the desktop app passes Electron safeStorage). */
+  secretBox?: SecretBox;
 }
 
 function appVersion(): string {
@@ -73,7 +78,7 @@ export async function start(opts: StartOptions = {}) {
 
   const system: SystemContext = { dataDir, dbFile, backupDir, log, version: appVersion(), startup };
   const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
-  const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system, registryDir: opts.registryDir ?? process.env.BOOKS_REGISTRY_DIR ?? dataDir });
+  const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system, registryDir: opts.registryDir ?? process.env.BOOKS_REGISTRY_DIR ?? dataDir, ai: { keys: fileKeyStore(opts.secretsDir ?? dataDir, opts.secretBox) } });
   const port = opts.port ?? Number(process.env.PORT ?? 4180);
   // Phone access (Settings) makes the server reachable on the office network; otherwise only this computer can connect.
   const host = opts.host ?? process.env.HOST ?? (lanEnabled(db) ? '0.0.0.0' : '127.0.0.1');
