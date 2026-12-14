@@ -13,6 +13,7 @@ import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/Row
 import DocumentForm from '../pages/DocumentForm';
 import { DocFiles } from './Files';
 import { CostPanel } from '../costing/CostPanel';
+import { usePermissions } from '../auth';
 import { MONEY_TYPES, toPaise, toRupees, useAccountOptions, useBankAccounts, usePartyOptions, usePayModes } from './shared';
 
 /** /docs/:type/... opens the voucher form for money types and the item form for everything else. */
@@ -83,6 +84,8 @@ const HELP: Record<string, string> = {
 
 export default function VoucherForm() {
   const { type = 'RECEIPT', id: idParam } = useParams();
+  // Roles (Settings > Users): Data entry and Viewer do not see post, cancel, amend or delete.
+  const { can } = usePermissions();
   const id = idParam && idParam !== 'new' ? Number(idParam) : null;
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -299,11 +302,11 @@ export default function VoucherForm() {
           <>
             <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
             {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft</Button>}
-            {editable && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
-            {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
+            {editable && can('post') && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
+            {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}><Printer size={15} /> Print / PDF</Button>}
-            {doc?.status === 'posted' && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
-            {doc?.status === 'posted' && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
+            {doc?.status === 'posted' && can('post') && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
+            {doc?.status === 'posted' && can('post') && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
           </>
         }
       />

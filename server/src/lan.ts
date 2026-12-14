@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import type { DB } from './db/index.js';
 import { audit, getSettings } from './db/index.js';
 import { UserError } from './engine/documents.js';
+import { usersEnabled } from './engine/users.js';
 
 /**
  * Phone access over the office Wi-Fi.
@@ -101,12 +102,15 @@ export function registerLan(app: FastifyInstance, db: DB) {
     const s = getSettings(db);
     if (s.lan_enabled !== 'Y') return deny(req, reply, 403, 'Phone access is turned off on the office computer.');
     const path = req.url.split('?')[0];
+    // With users on, phones sign in as a user (routes/users.ts), not with the single phone PIN.
+    const users = usersEnabled(db);
+    if (users && path === '/lan-login') return reply.redirect('/');
     if (path === '/lan-login' || path === '/api/lan/login' || path === '/favicon.ico') return;
-    if (!signedIn(db, req)) return deny(req, reply, 401, 'Sign in with the phone access PIN');
+    if (!users && !signedIn(db, req)) return deny(req, reply, 401, 'Sign in with the phone access PIN');
     // Only the office computer can change phone access itself.
     if (path.startsWith('/api/lan') && path !== '/api/lan/logout' && path !== '/api/lan/me') return deny(req, reply, 403, 'Change phone access on the office computer.');
     if (path === '/api/settings' && req.method !== 'GET') return deny(req, reply, 403, 'Change settings on the office computer.');
-    if (s.lan_read_only !== 'N' && req.method !== 'GET' && req.method !== 'HEAD' && path !== '/api/lan/logout') {
+    if (s.lan_read_only !== 'N' && req.method !== 'GET' && req.method !== 'HEAD' && path !== '/api/lan/logout' && path !== '/api/auth/login' && path !== '/api/auth/logout') {
       return deny(req, reply, 403, 'Phone access is view-only. Turn on "Allow changes from phones" in Settings on the office computer.');
     }
   });

@@ -18,6 +18,8 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   } catch {
     if (!res.ok) throw new ApiError(`Server error ${res.status}. Nothing was saved.`);
   }
+  // Signed out (users on: idle time, or switched off): the sign-in screen takes over (auth.tsx).
+  if (res.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('books:signin'));
   if (!res.ok) throw new ApiError(data?.error ?? res.statusText);
   return data as T;
 }

@@ -14,6 +14,7 @@ import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { currentActor } from '../engine/actor.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
 import { ensureSalesDeskSchema } from '../engine/salesdesk.js';
+import { ensureUsersSchema } from '../engine/users.js';
 
 export type DB = Database.Database;
 
@@ -79,6 +80,7 @@ export function migrate(db: DB) {
   ensureAuditLogSchema(db); // change log screen: index on audit_log.at
   ensureSalesDeskSchema(db); // credit limits, price lists, reminders: idempotent
   ensureUnitsSchema(db); ensureAssemblySchema(db); ensureDepreciationSchema(db); // work-c: alternate units, production, depreciation
+  ensureUsersSchema(db);
 }
 
 /** Who made each change (the change log screen shows it). */

@@ -10,6 +10,14 @@ export interface RecoveryCopy<T> {
 }
 
 const PREFIX = 'books.recovery.';
+/**
+ * Each company keeps its own recovery copies (Settings > Companies): a new invoice typed in one
+ * company is never offered in another. The first company uses no scope, as before companies.
+ */
+let scope = '';
+export function setRecoveryScope(companyId: string | null | undefined) {
+  scope = !companyId || companyId === 'default' ? '' : `co.${companyId}.`;
+}
 /** Copies older than this are dropped on startup. */
 export const MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 
@@ -26,7 +34,7 @@ const store = (): KV | null => {
 export function writeRecovery<T>(key: string, data: T, base: string, kv: KV | null = store(), now = Date.now()) {
   if (!kv) return;
   try {
-    kv.setItem(PREFIX + key, JSON.stringify({ savedAt: now, base, data } satisfies RecoveryCopy<T>));
+    kv.setItem(PREFIX + scope + key, JSON.stringify({ savedAt: now, base, data } satisfies RecoveryCopy<T>));
   } catch {
     /* storage full: recovery is best effort */
   }
@@ -35,7 +43,7 @@ export function writeRecovery<T>(key: string, data: T, base: string, kv: KV | nu
 export function readRecovery<T>(key: string, kv: KV | null = store()): RecoveryCopy<T> | null {
   if (!kv) return null;
   try {
-    const raw = kv.getItem(PREFIX + key);
+    const raw = kv.getItem(PREFIX + scope + key);
     if (!raw) return null;
     const v = JSON.parse(raw) as RecoveryCopy<T>;
     return v && typeof v.savedAt === 'number' && 'data' in v ? v : null;
@@ -45,7 +53,7 @@ export function readRecovery<T>(key: string, kv: KV | null = store()): RecoveryC
 }
 
 export function clearRecovery(key: string, kv: KV | null = store()) {
-  kv?.removeItem(PREFIX + key);
+  kv?.removeItem(PREFIX + scope + key);
 }
 
 /**
@@ -71,7 +79,13 @@ export function pruneRecovery(kv: KV | null = store(), now = Date.now()) {
     if (k?.startsWith(PREFIX)) keys.push(k);
   }
   for (const k of keys) {
-    const r = readRecovery(k.slice(PREFIX.length), kv);
-    if (!r || now - r.savedAt > MAX_AGE_MS) kv.removeItem(k);
+    // Read directly, not through readRecovery, so other companies' copies are judged by age too.
+    let r: RecoveryCopy<unknown> | null = null;
+    try {
+      r = JSON.parse(kv.getItem(k) ?? 'null');
+    } catch {
+      r = null;
+    }
+    if (!r || typeof r.savedAt !== 'number' || now - r.savedAt > MAX_AGE_MS) kv.removeItem(k);
   }
 }
