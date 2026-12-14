@@ -1,5 +1,6 @@
 import { Attachments, flushPendingFiles } from '../components/Attachments';
 import { QuickBillButton } from '../components/QuickBill';
+import { SEND_DOC_TYPES, SendButton, SentNote } from '../components/SendDoc';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -415,6 +416,7 @@ export default function DocumentForm() {
                 <Printer size={15} /> Print / PDF
               </Button>
             )}
+            {id && doc.status === 'posted' && !!doc.party_id && SEND_DOC_TYPES.includes(type) && <SendButton id={Number(id)} disabled={busy} />}
             {doc.status === 'posted' && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
             {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
             {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
@@ -440,6 +442,7 @@ export default function DocumentForm() {
           </div>
         </Alert>
       )}
+      {id && doc.status && doc.status !== 'draft' && <SentNote id={Number(id)} />}
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       {dirty && !notice && !error && <p className="text-xs text-amber-700">Unsaved changes. Press Save draft (Ctrl+S) to keep them.</p>}

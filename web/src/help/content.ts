@@ -1127,6 +1127,31 @@ export const ARTICLES: Article[] = [
       { tip: 'Switch between A4 and letterhead in Settings.' },
     ],
   },
+  {
+    id: 'send-documents',
+    title: 'Send an invoice by email or WhatsApp',
+    category: 'Reports and printing',
+    summary: 'The Send button on posted invoices, quotations, proformas, challans, notes and POs.',
+    body: [
+      { p: 'Every posted document with a party (tax invoice, quotation, proforma, challan, credit or debit note, purchase order) has a **Send** button at the top. The app saves the PDF first, then sends it.' },
+      { steps: [
+        'Open the posted document and click **Send**.',
+        'Choose **Email** or **WhatsApp**. Pick the party or one of its contacts, or type an address or mobile number.',
+        'Check the subject and message (you can change them), then click the button at the bottom.',
+      ] },
+      { h: 'Email' },
+      { list: [
+        'If a mail account is set up in [Settings](/settings) (mail server, port, user and app password), the app sends the email itself with the PDF attached.',
+        'Without a mail account, your own mail program opens with the subject and message filled in, and the PDF\'s folder opens next to it. Drag the PDF into the email and press send there.',
+      ] },
+      { h: 'WhatsApp' },
+      { p: 'WhatsApp opens the chat with the message typed. WhatsApp links cannot carry files, so the PDF\'s folder opens too: drag the PDF into the chat, then press send in WhatsApp. A 10-digit mobile gets +91 added for you.' },
+      { h: 'After sending' },
+      { p: 'The document shows each send, for example "Sent by email to accounts@customer.com on 14 Dec 2026". A failed email shows the reason.' },
+      { tip: 'Change the standard subject and messages in Settings under "Messages for Send by email / WhatsApp". Placeholders: {doc_no}, {date}, {amount}, {party}, {company}, {doc_type}.' },
+      { warn: 'For Gmail, use an App password (Google Account > Security > App passwords), not your normal password. The password stays on this PC and is never shown again.' },
+    ],
+  },
 
   // ───────────── Coming soon ─────────────
   {

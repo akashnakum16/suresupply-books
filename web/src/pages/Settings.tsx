@@ -32,9 +32,26 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
     fields: [['print_copies', 'Tax invoice copies', 'copies'], ['print_signature', 'Print stamp and signature on posted documents', 'yn'], ['print_mode', 'Print mode', 'print'], ['letterhead_top_cm', 'Letterhead top margin (cm)'], ['letterhead_bottom_cm', 'Letterhead bottom margin (cm)'], ['archive_root', 'Archive folder for PDFs (e.g. Z:\\SureSupply\\Archive; blank = Documents\\SureSupplyBooks\\Archive)'], ['auto_archive_pdf', 'Save PDF automatically when posting', 'yn']],
   },
   {
+    title: 'Email account for sending documents (optional)',
+    fields: [
+      ['smtp_host', 'Mail server (SMTP), e.g. smtp.gmail.com. Blank = Send opens your own mail program instead.'],
+      ['smtp_port', 'Port (587, or 465 with SSL)', 'short'],
+      ['smtp_secure', 'SSL from the start (port 465)', 'yn'],
+      ['smtp_user', 'Email address / user name'],
+      ['smtp_pass', 'App password (for Gmail: Google Account > Security > App passwords)', 'password'],
+      ['smtp_from_name', 'Sender name (blank = company name)'],
+    ],
+  },
+  {
     title: 'GSTIN look-up',
     fields: [['gst_lookup_key', 'GST look-up key (Appyflow key_secret). Optional: you don\'t need it. Without it, Fetch details opens the GST portal\'s free search (you type the captcha). With it, details come back without a captcha (paid per look-up).']],
   },
+];
+
+const SEND_TEMPLATES: [string, string, number][] = [
+  ['send_email_subject', 'Email subject', 2],
+  ['send_email_body', 'Email message', 7],
+  ['send_whatsapp_text', 'WhatsApp message', 7],
 ];
 
 export default function SettingsPage() {
@@ -58,7 +75,7 @@ export default function SettingsPage() {
     loaded.current = s.data;
   }, [s.data]);
   // Only the fields shown on this page count as unsaved changes (Data & backups saves its own).
-  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'logo_data', 'stamp_data', 'signature_data', 'default_terms', 'invoice_declaration'];
+  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'smtp_pass_clear', 'logo_data', 'stamp_data', 'signature_data', 'default_terms', 'invoice_declaration', ...SEND_TEMPLATES.map(([k]) => k)];
   const dirty = !!s.data && shown.some((k) => (form[k] ?? '') !== (s.data[k] ?? ''));
   useUnsavedChanges({ label: 'Settings', dirty, onSave: () => save() });
   useEffect(() => {
@@ -80,6 +97,8 @@ export default function SettingsPage() {
       const body: Record<string, string> = { state: meta.data?.states[form.state_code] ?? form.state };
       for (const k of shown) body[k] = form[k] ?? '';
       await api.put('/api/settings', body);
+      // The password is never sent back; clear what was typed so the page doesn't look unsaved.
+      setForm((f) => ({ ...f, smtp_pass: '', smtp_pass_clear: '' }));
       await qc.invalidateQueries({ queryKey: ['settings'] });
       setMsg(`Settings saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`);
       saveStore.markSaved('Settings');
@@ -126,6 +145,19 @@ export default function SettingsPage() {
                       <option>A4 Plain</option>
                       <option>On Letterhead</option>
                     </Select>
+                  ) : kind === 'password' ? (
+                    <div className="flex gap-2">
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        value={form[k] ?? ''}
+                        placeholder={form.smtp_pass_clear === 'Y' ? 'Will be removed when you save' : s.data?.smtp_pass_set === 'Y' ? 'Saved. Type a new one to change it.' : 'Not set'}
+                        onChange={(e) => setForm({ ...form, [k]: e.target.value, smtp_pass_clear: '' })}
+                      />
+                      {s.data?.smtp_pass_set === 'Y' && form.smtp_pass_clear !== 'Y' && (
+                        <Button size="sm" variant="ghost" onClick={() => setForm({ ...form, [k]: '', smtp_pass_clear: 'Y' })}>Remove</Button>
+                      )}
+                    </div>
                   ) : (
                     <Input type={kind === 'date' ? 'date' : 'text'} value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
                   )}
@@ -153,6 +185,18 @@ export default function SettingsPage() {
           </Field>
         </div>
         <p className="mt-3 text-xs text-slate-500">Click <b>Save settings</b> at the top after changing these, then open any document and click Print / PDF to check.</p>
+      </Card>
+      <Card title="Messages for Send by email / WhatsApp">
+        <p className="mb-3 text-[13px] text-slate-600">
+          Used by the <b>Send</b> button on posted documents. You can still change the text before each send. Placeholders: {'{doc_no}'} {'{date}'} {'{amount}'} {'{party}'} {'{company}'} {'{doc_type}'}.
+        </p>
+        <div className="grid gap-3 md:grid-cols-3">
+          {SEND_TEMPLATES.map(([k, label, rows]) => (
+            <Field key={k} label={label}>
+              <textarea rows={rows} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+            </Field>
+          ))}
+        </div>
       </Card>
       <DataSafety />
       <Card title="Document numbering">
