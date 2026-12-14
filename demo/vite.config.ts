@@ -19,6 +19,8 @@ export default defineConfig({
       { find: /^node:os$/, replacement: s('node-os.ts') },
       { find: /^node:events$/, replacement: s('node-events.ts') },
       { find: /^node:crypto$/, replacement: s('node-crypto.ts') },
+      { find: /^node:async_hooks$/, replacement: s('node-async-hooks.ts') },
+      { find: /^nodemailer$/, replacement: s('nodemailer.ts') },
       { find: /^qrcode$/, replacement: s('qrcode.ts') },
       { find: /^exceljs$/, replacement: 'exceljs/dist/exceljs.min.js' },
       { find: /^pdfjs-dist\/.*/, replacement: s('pdfjs.ts') },

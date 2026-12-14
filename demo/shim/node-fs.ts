@@ -15,6 +15,7 @@ export const appendFileSync = () => undefined;
 export const writeFileSync = () => undefined;
 export const copyFileSync = none;
 export const renameSync = none;
+export const cpSync = none;
 export const statSync = () => ({ size: 0, mtime: new Date(), mtimeMs: 0, isDirectory: () => false, isFile: () => false });
 export const createReadStream = none;
-export default { readFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, writeFileSync, copyFileSync, renameSync, statSync, createReadStream };
+export default { readFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, writeFileSync, copyFileSync, renameSync, cpSync, statSync, createReadStream };

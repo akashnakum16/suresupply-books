@@ -43,8 +43,15 @@ export class FakeApp {
     if (plugin && plugin.__stub) return;
     if (typeof plugin === 'function') await plugin(this, opts);
   }
+  preHandlers: Handler[] = [];
   addHook(name: string, fn: Handler) {
     if (name === 'onRequest') this.hooks.push(fn);
+    if (name === 'preHandler') this.preHandlers.push(fn);
+  }
+  /** Runs a hook written either as async (req, reply) or with a done callback (req, reply, done). */
+  private runHook(h: Handler, req: any, reply: any) {
+    if ((h as any).length >= 3) return new Promise<void>((resolve, reject) => { try { (h as any)(req, reply, (e?: unknown) => (e ? reject(e) : resolve())); } catch (e) { reject(e); } });
+    return (h as any)(req, reply);
   }
   setErrorHandler(fn: any) {
     this.errorHandler = fn;
@@ -160,17 +167,23 @@ export class FakeApp {
       },
     };
     try {
+      const m = this.match(method, u.pathname);
+      // Like Fastify: hooks can see the route pattern (users.ts checks permissions by it).
+      if (m) req.routeOptions = { url: '/' + m.r.parts.join('/') };
       for (const h of this.hooks) {
-        await h(req, reply);
+        await this.runHook(h, req, reply);
         if (sent) return res;
       }
-      const m = this.match(method, u.pathname);
       if (!m) {
         res.status = 404;
         res.body = { error: `Not available in the practice app: ${method} ${u.pathname}` };
         return res;
       }
       req.params = m.params;
+      for (const h of this.preHandlers) {
+        await this.runHook(h, req, reply);
+        if (sent) return res;
+      }
       const out = await m.r.handler(req, reply);
       if (!sent) res.body = out;
     } catch (err: any) {
