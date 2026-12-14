@@ -7,6 +7,7 @@ import { Ageing, BalanceSheet, CashFlow } from './Statements';
 import { Card, Input, PageHeader, Select, Table, Tabs, cx } from '../components/ui';
 import { OutstandingBills, StatementPrint } from '../money/PartyExtras';
 import { ExportExcel } from '../components/ExportExcel';
+import { usePermissions } from '../auth';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
@@ -18,9 +19,13 @@ const TABS = [
   ['parties', 'Party balances'],
   ['ledger', 'Party ledger'],
 ] as const;
+const PROFIT_TABS: string[] = ['pnl', 'bs', 'cf', 'tb'];
 
 export default function Reports() {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('pnl');
+  // Roles without profit reports (Data entry) see ageing, balances and ledgers only.
+  const { can } = usePermissions();
+  const tabs = can('profit') ? TABS : TABS.filter(([k]) => !PROFIT_TABS.includes(k));
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>(can('profit') ? 'pnl' : 'recv');
   const s = useSettings();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -38,7 +43,7 @@ export default function Reports() {
           </div>
         }
       />
-      <div data-tour="report-tabs" className="mb-4"><Tabs tabs={TABS} value={tab} onChange={setTab} /></div>
+      <div data-tour="report-tabs" className="mb-4"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
       {tab === 'pnl' && f && <Pnl from={f} to={t} />}
       {tab === 'bs' && <BalanceSheet asOf={t} />}
       {tab === 'cf' && f && <CashFlow from={f} to={t} />}

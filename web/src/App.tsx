@@ -24,7 +24,7 @@ import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
 import AuditedOpeningPage from './pages/AuditedOpening';
 import Returnables from './pages/Returnables';
-import { useCanOpen, useMeta, useSettings } from './hooks';
+import { useMeta, useSettings } from './hooks';
 import { cx, Modal, Empty, PageHeader } from './components/ui';
 import Gstr2bPage from './pages/Gstr2b';
 import EwayBillsPage from './pages/EwayBills';
@@ -40,6 +40,9 @@ import { SaveStatus } from './components/SaveStatus';
 import TracePage from './pages/Trace';
 import DayBookPage from './pages/DayBook';
 import ChangeLogPage from './pages/ChangeLog';
+import UsersPage from './pages/Users';
+import CompaniesPage, { CompanySwitcher } from './pages/Companies';
+import { AuthGate, RoleGuard, UserMenu, usePermissions, useRoleCanOpen } from './auth';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
 const PAGES: [string, ReactNode][] = [
@@ -75,6 +78,8 @@ const PAGES: [string, ReactNode][] = [
   ['/trace', <TracePage />],
   ['/daybook', <DayBookPage />],
   ['/changelog', <ChangeLogPage />],
+  ['/users', <UsersPage />],
+  ['/companies', <CompaniesPage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 
@@ -155,6 +160,7 @@ function QuickSearch() {
 
 function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { can } = usePermissions();
   const meta = useMeta();
   useEffect(() => {
     if (!open) return;
@@ -169,6 +175,8 @@ function NewMenu({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => vo
     };
   }, [open, setOpen]);
   const groups = NEW_MENU.map((g) => ({ ...g, items: g.items.filter((i) => meta.data?.docTypes[i.type]) })).filter((g) => g.items.length);
+  // Viewers (Settings > Users) cannot create anything.
+  if (!can('draft')) return null;
   return (
     <div className="relative" ref={ref} data-tour="new">
       <button
@@ -230,7 +238,9 @@ function ChecksButton() {
 export default function App() {
   return (
     <HelpProvider>
-      <Shell />
+      <AuthGate>
+        <Shell />
+      </AuthGate>
     </HelpProvider>
   );
 }
@@ -271,7 +281,7 @@ function HelpButton() {
 function Sidebar({ onShortcuts, fyLabel, drawer }: { onShortcuts: () => void; fyLabel: string; drawer?: boolean }) {
   const settings = useSettings();
   const { pathname } = useLocation();
-  const canOpen = useCanOpen();
+  const canOpen = useRoleCanOpen();
   const company = settings.data?.company_name?.trim();
   const current = locate(pathname, canOpen).module;
   const modules = MODULES.map((m) => ({ ...m, pages: m.pages.filter((p) => canOpen(p.to)) })).filter((m) => m.pages.length);
@@ -398,10 +408,12 @@ function Shell() {
                 {fyLabel} · {monthLabel}
               </span>
             )}
+            <CompanySwitcher />
             <ChecksButton />
             <TourButton />
             <HelpButton />
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
+            <UserMenu />
           </div>
         </header>
         {lanMe.data?.read_only && (
@@ -410,7 +422,7 @@ function Shell() {
         <main ref={mainRef} className="flex-1 overflow-auto">
           <div className="mx-auto w-full max-w-[1320px] px-3 pb-10 pt-4 md:px-7 md:pt-6">
             <Routes>
-              {PAGES.map(([path, el]) => <Route key={path} path={path} element={el} />)}
+              {PAGES.map(([path, el]) => <Route key={path} path={path} element={<RoleGuard path={path}>{el}</RoleGuard>} />)}
               <Route path="/docs/:type" element={<DocumentList />} />
               <Route path="/docs/:type/new" element={<DocFormRoute />} />
               <Route path="/docs/:type/:id" element={<DocFormRoute />} />

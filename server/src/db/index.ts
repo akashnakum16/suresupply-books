@@ -13,6 +13,7 @@ import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
 import { ensureSendSchema } from '../engine/send.js';
 import { currentActor } from '../engine/actor.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
+import { ensureUsersSchema } from '../engine/users.js';
 
 export type DB = Database.Database;
 
@@ -79,6 +80,7 @@ export function migrate(db: DB) {
   ensureLotsSchema(db);
   ensureAuditColumns(db);
   ensureAuditLogSchema(db); // change log screen: index on audit_log.at
+  ensureUsersSchema(db);
 }
 
 /** Who made each change (the change log screen shows it). */

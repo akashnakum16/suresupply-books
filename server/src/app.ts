@@ -37,6 +37,8 @@ import { registerReporting } from './routes/reporting.js';
 import { diffRows } from './engine/auditlog.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerUsers } from './routes/users.js';
+import { registerCompanies } from './routes/companies.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
@@ -50,6 +52,8 @@ export interface AppOptions {
   logger?: boolean;
   /** Data folder, backups and log. Absent in tests that only exercise the engine. */
   system?: SystemContext;
+  /** Where companies.json lives (the default company's folder). Defaults to system.dataDir. */
+  registryDir?: string;
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit'];
@@ -145,6 +149,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
+  // Users and roles: who is asking and what their role allows. Before every other route.
+  registerUsers(app, db);
   await registerPhase4(app, db);
   registerMasterRoutes(app, db);
   registerLotRoutes(app, db);
@@ -431,6 +437,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
   registerReporting(app, db);
+  registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {
