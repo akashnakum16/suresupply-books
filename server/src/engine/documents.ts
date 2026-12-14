@@ -1,3 +1,4 @@
+import { assertGstOpen } from './gstfiling.js';
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
 import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType, isWriteOff } from './doctypes.js';
@@ -76,6 +77,8 @@ export interface DocIn {
   bank_account_id?: number | null;
   /** Paise. TDS deducted on a receipt (by the customer) or a payment (by us). */
   tds_amount?: number;
+  /** TDS section (194C, 194J(b)…) on receipts, payments and journals. */
+  tds_section?: string | null;
   /** Bill-wise settlement: invoices / bills this receipt, payment or note settles. */
   allocations?: { to_doc_id: number; amount: number }[] | null;
   /** Paise. Purchase bills and vendor debit notes only: the vendor's round-off. */
@@ -162,6 +165,9 @@ export interface DocRow {
   attachment: string | null;
   bank_account_id: number | null;
   tds_amount: number;
+  tds_section?: string | null;
+  tds_cert?: string | null;
+  tds_cert_date?: string | null;
   cleared_date: string | null;
   bank_account_name?: string | null;
   party_name?: string | null;
@@ -420,6 +426,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       extra: input.extra ? JSON.stringify(input.extra) : null,
       bank_account_id: input.bank_account_id ?? null,
       tds_amount: tds,
+      tds_section: ['RECEIPT', 'PAYMENT', 'JOURNAL'].includes(input.doc_type) ? String(input.tds_section ?? '').trim() || null : null,
     };
 
     let docId = id;
@@ -1094,6 +1101,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}. Change the date or unlock in Settings.`);
     }
+    assertGstOpen(db, doc);
     if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
     // Credit limit (a warning, not a block): ask first, then post with confirmCredit.
@@ -1923,6 +1931,7 @@ export function cancelDocument(db: DB, id: number, reason?: string) {
       if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
         throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
       }
+      assertGstOpen(db, doc);
       assertNoActiveChildren(db, id);
       const settled = db
         .prepare(
@@ -1976,6 +1985,7 @@ export function amendDocument(db: DB, id: number) {
     if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
     }
+    assertGstOpen(db, doc);
     assertNoActiveChildren(db, id, true);
     // Quality-check results move stock on this document's lines; amending would drop those moves.
     if (db.prepare('SELECT 1 FROM qc_checks WHERE document_id = ? LIMIT 1').get(id)) {

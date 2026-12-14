@@ -1,3 +1,4 @@
+import { itcAtRisk } from './itc180.js';
 import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
 import { openingStockValue, pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
@@ -158,6 +159,7 @@ export function controlChecks(db: DB) {
   const unbilledInward = unbilledInwardNotes(db).length;
   const costing = costingCheckCounts(db);
   const returnsNoCn = (db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE id IN (${RETURNS_WITHOUT_CN_SQL})`).get() as { n: number }).n;
+  const itc = itcAtRisk(db, today).summary;
   return [
     { key: 'negative_stock', label: 'Items at negative stock', count: negative, level: 'hard' },
     { key: 'drafts', label: 'Draft documents not posted', count: drafts, level: 'soft' },
@@ -170,6 +172,8 @@ export function controlChecks(db: DB) {
     { key: 'costs_not_linked', label: 'Direct costs (labour, QC, freight) not linked to a sale', count: costing.unlinked, level: 'soft' },
     { key: 'expected_costs', label: 'Expected costs on sales not billed yet', count: costing.pending, level: 'soft' },
     { key: 'sales_at_loss', label: 'Sales at a loss after linked costs', count: costing.loss, level: 'soft' },
+    { key: 'itc_180_reverse', label: 'Vendor bills unpaid over 180 days: reverse their ITC in GSTR-3B', count: itc.reverse.count, level: 'hard' },
+    { key: 'itc_180_soon', label: 'Vendor bills reaching 180 days unpaid within a month (ITC at risk)', count: itc.due_soon.count, level: 'soft' },
   ];
 }
 

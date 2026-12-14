@@ -115,7 +115,16 @@ export const MODULES: NavModule[] = [
       { to: '/director', label: "Director's Money" },
     ],
   },
-  { key: 'gst', blurb: 'GSTR-1 and GSTR-3B figures ready to file.', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
+  {
+    key: 'gst',
+    blurb: 'GSTR-1 and GSTR-3B figures ready to file, and the TDS register for 26Q and Form 16A.',
+    label: 'GST & TDS',
+    icon: Percent,
+    pages: [
+      { to: '/gst-returns', label: 'GST Returns' },
+      { to: '/tds', label: 'TDS Register' },
+    ],
+  },
   {
     key: 'reports',
     blurb: 'P&L, balance sheet, ledgers, ageing, registers and product profit.',

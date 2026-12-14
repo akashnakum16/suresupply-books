@@ -17,6 +17,8 @@ import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
 import { ensureUsersSchema } from '../engine/users.js';
 import { ensureAiSchema } from '../ai/schema.js';
+import { ensureTdsSchema } from '../engine/tds.js';
+import { ensureGstFilingTables } from '../engine/gstfiling.js';
 
 export type DB = Database.Database;
 
@@ -87,6 +89,10 @@ export function migrate(db: DB) {
   ensureDepreciationSchema(db); // fixed assets and depreciation runs: idempotent
   ensureUsersSchema(db);
   ensureAiSchema(db); // Claude assistant: idempotent, outside the user_version steps
+  // Idempotent: TDS section and Form 16A certificate columns on documents.
+  ensureTdsSchema(db);
+  // Idempotent: months whose GSTR-1 / 3B is filed (locks their documents).
+  ensureGstFilingTables(db);
 }
 
 /** Who made each change (the change log screen shows it). */

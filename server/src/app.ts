@@ -37,6 +37,7 @@ import { registerReporting } from './routes/reporting.js';
 import { registerReminders } from './routes/reminders.js';
 import { registerFixedAssets } from './routes/fixed-assets.js';
 import { diffRows } from './engine/auditlog.js';
+import { registerTds } from './routes/tds.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { registerUsers } from './routes/users.js';
@@ -452,6 +453,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerReminders(app, db);
   registerFixedAssets(app, db);
   registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
+  registerTds(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {
