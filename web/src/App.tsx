@@ -96,6 +96,7 @@ const NEW_MENU: { group: string; items: { type: string; label: string; key?: str
     { type: 'MATERIAL_OUT', label: 'Returnable Material Out' },
     { type: 'MATERIAL_IN', label: 'Material Back' },
     { type: 'STOCK_ADJUSTMENT', label: 'Stock Adjustment' },
+    { type: 'ASSEMBLY', label: 'Assembly / Production' },
   ] },
   { group: 'Money', items: [
     { type: 'RECEIPT', label: 'Receipt' },

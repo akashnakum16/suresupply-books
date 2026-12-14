@@ -34,6 +34,7 @@ const PRINT_TITLES: Record<string, string> = {
   MATERIAL_OUT: 'DELIVERY CHALLAN (MATERIAL OUT)',
   MATERIAL_IN: 'MATERIAL RECEIPT',
   STOCK_ADJUSTMENT: 'STOCK ADJUSTMENT',
+  ASSEMBLY: 'ASSEMBLY / PRODUCTION NOTE',
   MISC_INWARD: 'INWARD NOTE (NON-STOCK MATERIAL)',
   OUTWARD_CHALLAN: 'DELIVERY CHALLAN',
 };
@@ -42,7 +43,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
   SALES_INVOICE: 'Tax Invoices', PROFORMA: 'Proforma Invoices', QUOTATION: 'Quotations', SALES_ORDER: 'Customer POs',
   DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders',
   GRN: 'Material Inward', PURCHASE_BILL: 'Purchase Bills', VENDOR_DEBIT_NOTE: 'Debit Notes', MATERIAL_OUT: 'Material Out Challans',
-  MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments',
+  MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments', ASSEMBLY: 'Assembly',
   MISC_INWARD: 'Inward Notes (Non-stock)', OUTWARD_CHALLAN: 'Outward Challans',
 };
 
@@ -51,7 +52,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
  * our own inward papers. Anything that goes to a customer or another vendor shows the customer batch
  * and the trace code: a keyed hash only this app can decode back to the vendor lots (Batch Trace).
  */
-const INTERNAL_LOT_DOCS = ['GRN', 'MATERIAL_IN', 'STOCK_ADJUSTMENT'];
+const INTERNAL_LOT_DOCS = ['GRN', 'MATERIAL_IN', 'STOCK_ADJUSTMENT', 'ASSEMBLY'];
 function lineTrace(docType: string, l: { batch_no?: string | null; trace_code?: string | null; lot_no?: string | null }) {
   if (INTERNAL_LOT_DOCS.includes(docType)) return l.lot_no ? ' · Lot ' + esc(l.lot_no) : '';
   return (l.batch_no ? ' · Batch ' + esc(l.batch_no) : '') + (l.trace_code ? ' · Trace code ' + esc(l.trace_code) : '');
@@ -104,15 +105,18 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
         </div>`
       : '';
 
+  // A line bought in the purchase unit prints as entered (10 Kg at ₹100), not in the stock unit.
+  const shown = (l: (typeof d.lines)[number]) => (l.entered_unit && l.entered_qty != null ? { qty: l.entered_qty, uom: l.entered_unit, rate: l.entered_rate ?? l.rate } : { qty: l.qty, uom: l.uom, rate: l.rate });
+  const role = (l: (typeof d.lines)[number]) => (d.doc_type !== 'ASSEMBLY' ? '' : l.component_of ? ' · Used' : ' · Made');
   const lines = d.lines
     .map(
       (l, i) => `<tr>
       <td class="c">${i + 1}</td>
-      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${lineTrace(d.doc_type, l)}</div>` : ''}</td>
+      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${role(l)}${lineTrace(d.doc_type, l)}</div>` : ''}</td>
       <td class="c">${esc(l.hsn)}</td>
-      <td class="r">${qtyFmt(l.qty)}</td>
-      <td class="c">${esc(l.uom)}</td>
-      ${priced ? `<td class="r">${inr(l.rate)}</td><td class="r">${inr(l.taxable)}</td>` : ''}
+      <td class="r">${qtyFmt(shown(l).qty)}</td>
+      <td class="c">${esc(shown(l).uom)}</td>
+      ${priced ? `<td class="r">${inr(shown(l).rate)}</td><td class="r">${inr(l.taxable)}</td>` : ''}
       ${showTax ? `<td class="c">${l.gst_rate}%</td><td class="r">${inr(l.cgst + l.sgst + l.igst)}</td>` : ''}
       ${priced ? `<td class="r">${inr(l.total)}</td>` : ''}
     </tr>`,

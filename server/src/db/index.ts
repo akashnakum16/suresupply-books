@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ensureCostingSchema } from './costing-schema.js';
+import { ensureAssemblySchema } from './assembly-schema.js';
 import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
@@ -63,6 +64,7 @@ export function migrate(db: DB) {
   // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
   // user_version 5 on an earlier build of this release still get everything added after.
   ensureV5Schema(db);
+  ensureAssemblySchema(db); // bills of materials, assembly documents, purchase units: idempotent
   if (version < 6) {
     migrateLots(db);
     db.pragma('user_version = 6');
@@ -101,6 +103,7 @@ function migrateV5(db: DB) {
   migrateAddresses(db);
   // Year series need number_series.seq_fy before the pattern update below.
   ensureV5Schema(db);
+  ensureAssemblySchema(db);
   // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
   // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
   db.prepare(

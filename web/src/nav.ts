@@ -82,6 +82,7 @@ export const MODULES: NavModule[] = [
       { to: '/trace', label: 'Batch Trace' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
+      { to: '/docs/ASSEMBLY', label: 'Assembly / Production' },
     ],
   },
   {
