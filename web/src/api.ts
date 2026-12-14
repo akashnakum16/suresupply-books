@@ -98,6 +98,11 @@ export interface Party {
   opening_balance: number;
   notes: string | null;
   active: number;
+  /** Paise, 0 = no limit. */
+  credit_limit?: number | null;
+  /** 0 = use payment terms. */
+  credit_days?: number | null;
+  price_list_id?: number | null;
 }
 
 export interface Item {

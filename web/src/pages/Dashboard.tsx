@@ -6,6 +6,7 @@ import { MODULES } from '../nav';
 import { Link } from 'react-router-dom';
 import { api, inr, inrShort, qty, fmtDate } from '../api';
 import { Card, Kpi, Button, cx } from '../components/ui';
+import { RemindersPanel } from './Reminders';
 
 interface Dash {
   today: string;
@@ -252,6 +253,8 @@ export default function Dashboard() {
           ))}
         </div>
       </section>
+
+      <RemindersPanel />
 
       <section aria-label="Key numbers" data-tour="kpis" className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3.5">
         <Kpi label="Sales (taxable)" value={inrShort(data.fy.sales)} sub={`This month ${inrShort(data.month.sales)} · ${data.month.invoices} ${data.month.invoices === 1 ? 'invoice' : 'invoices'}`} to="/docs/SALES_INVOICE" />

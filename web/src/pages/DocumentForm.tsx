@@ -18,6 +18,7 @@ import { toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
+import { confirmCredit, usePriceFill } from '../salesdesk/docHooks';
 
 /** Line as edited on screen: rate in rupees. */
 type Part = { head: string; amount: number };
@@ -213,6 +214,7 @@ export default function DocumentForm() {
   const roundOffBad = Math.abs(enteredRoundOff) > 500;
   const grand = editable ? (roundTo ? Math.round(preRound / 100) * 100 : preRound + enteredRoundOff) : (doc?.total ?? 0);
 
+  const price = usePriceFill(type, doc?.party_id, doc?.doc_date);
   const set = <K extends keyof Doc>(k: K, v: Doc[K]) => setDoc((d) => (d ? { ...d, [k]: v } : d));
   const [building, setBuilding] = useState<string | null>(null);
   const setLine = (key: string, patch: Partial<UiLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -231,6 +233,8 @@ export default function DocumentForm() {
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
     setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom: it?.uom ?? '', gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+    // Rate from price lists; never over a rate the user typed.
+    price.fill(key, iid, lines.find((x) => x.key === key)?.qty ?? 1, (rate, canReplace) => setLines((ls) => ls.map((x) => (x.key === key && x.item_id === iid && canReplace(x.rate) ? { ...x, rate } : x))));
   };
 
   const payload = useCallback(() => {
@@ -302,7 +306,12 @@ export default function DocumentForm() {
     }
   };
 
-  const save = (andPost = false) =>
+  const save = async (andPost = false) => {
+    const credit = andPost && editable ? await confirmCredit(type, doc?.party_id, grand) : 'post';
+    if (credit === 'cancel') return false;
+    return saveOrPost(andPost && credit === 'post');
+  };
+  const saveOrPost = (andPost = false) =>
     run(async () => {
       const body = payload();
       if (!body) return;
@@ -681,6 +690,7 @@ export default function DocumentForm() {
                     {(priced || type === 'STOCK_ADJUSTMENT') && (
                       <td>
                         <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />
+                        {price.hint(l.key, l.rate)}
                         {priced && info?.side === 'sales' && (
                           <button type="button" className="mt-0.5 block w-full text-right text-[11px] text-brand-700 hover:underline disabled:text-slate-400" disabled={!editable && !l.parts?.length} onClick={() => setBuilding(l.key)}>
                             {l.parts?.length ? `${l.parts.length} cost heads` : 'Build-up'}

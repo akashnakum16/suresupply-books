@@ -25,6 +25,8 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
       ['books_locked_upto', 'Books locked up to (after each GST filing)', 'date'],
       ['allow_negative_stock', 'Allow negative stock', 'yn'],
       ['round_off_invoices', 'Round sales documents to the rupee', 'yn'],
+      ['credit_limit_mode', 'Credit limit rule (customer over the limit)', 'choice:warn=Warn only|block=Refuse to post'],
+      ['gst_filing_frequency', 'GST returns filed (for reminders)', 'choice:monthly=Monthly|quarterly=Quarterly (QRMP)'],
     ],
   },
   {
@@ -120,6 +122,10 @@ export default function SettingsPage() {
                       <option value="1">Original only</option>
                       <option value="2">Original + Duplicate (transporter)</option>
                       <option value="3">Original, Duplicate, Triplicate</option>
+                    </Select>
+                  ) : kind?.startsWith('choice:') ? (
+                    <Select value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })}>
+                      {kind.slice(7).split('|').map((o) => <option key={o} value={o.split('=')[0]}>{o.split('=')[1]}</option>)}
                     </Select>
                   ) : kind === 'print' ? (
                     <Select value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })}>

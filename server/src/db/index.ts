@@ -10,6 +10,7 @@ import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { currentActor } from '../engine/actor.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
+import { ensureSalesDeskSchema } from '../engine/salesdesk.js';
 
 export type DB = Database.Database;
 
@@ -73,6 +74,7 @@ export function migrate(db: DB) {
   ensureLotsSchema(db);
   ensureAuditColumns(db);
   ensureAuditLogSchema(db); // change log screen: index on audit_log.at
+  ensureSalesDeskSchema(db); // credit limits, price lists, reminders: idempotent
 }
 
 /** Who made each change (the change log screen shows it). */
