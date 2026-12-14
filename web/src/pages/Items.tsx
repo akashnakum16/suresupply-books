@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { api, type Item } from '../api';
+import { Plus, Trash2 } from 'lucide-react';
+import { api, type BomRow, type Item } from '../api';
+import { Combo } from '../components/Combo';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
@@ -22,7 +23,10 @@ const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; w
   { kind: 'service', label: 'Service', short: 'Service', icon: Boxes, what: 'Work bought or sold: job-work, machining, testing, freight. Never in stock.', books: 'Sales / purchase ledger you choose' },
 ];
 
-const blank: Partial<Item> = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1, track_lots: 1 };
+/** The item as edited: its fields plus its bill of materials (parts per 1 unit). */
+type EditItem = Partial<Item> & { bom?: BomRow[] };
+
+const blank: EditItem = { code: '', name: '', category: '', hsn: '', uom: 'Nos', gst_rate: 18, type: 'stock', reorder_level: 0, purchase_account_id: null, sales_account_id: null, notes: '', active: 1, track_lots: 1, purchase_unit: '', purchase_factor: null, bom: [] };
 
 export default function Items() {
   const qc = useQueryClient();
@@ -31,11 +35,18 @@ export default function Items() {
   const kindOfRow = (i: Item): Kind => (i.type === 'service' ? 'service' : i.type === 'stock' ? 'goods' : accounts.data?.find((a) => a.id === i.purchase_account_id)?.system_tag === 'FIXED_ASSETS' ? 'asset' : 'consumable');
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
-  const [edit, setEdit] = useState<Partial<Item> | null>(null);
+  const [edit, setEdit] = useState<EditItem | null>(null);
+  // Opens an item with its bill of materials loaded, so the unsaved-changes check starts from both.
+  const openEdit = async (i: Item) => {
+    const bom = i.type === 'stock' ? await api.get<BomRow[]>(`/api/items/${i.id}/bom`).catch(() => [] as BomRow[]) : [];
+    setEdit({ ...i, purchase_unit: i.purchase_unit ?? '', bom });
+  };
+  const setBom = (fn: (rows: BomRow[]) => BomRow[]) => setEdit((x) => ({ ...x, bom: fn(x?.bom ?? []) }));
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit);
   useUnsavedChanges({ label: edit?.name || 'New item', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['items', 'all'], queryFn: () => api.get<Item[]>('/api/items?all=1') });
+  const partOptions = data.filter((i) => i.type === 'stock' && i.active && i.id !== edit?.id).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.uom}`, search: `${i.code} ${i.name}` }));
   const rows = data.filter((i) => (!q || `${i.code} ${i.name} ${i.hsn ?? ''} ${i.category ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!type || kindOfRow(i) === type));
   const acctName = new Map((accounts.data ?? []).map((a) => [a.id, a.name]));
   const tagOf = new Map((accounts.data ?? []).map((a) => [a.id, a.system_tag]));
@@ -70,7 +81,17 @@ export default function Items() {
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const body = { ...edit, gst_rate: Number(edit!.gst_rate), reorder_level: Number(edit!.reorder_level ?? 0), purchase_account_id: edit!.purchase_account_id || null, sales_account_id: edit!.sales_account_id || null };
+      const unit = String(edit!.purchase_unit ?? '').trim();
+      const body = {
+        ...edit,
+        gst_rate: Number(edit!.gst_rate),
+        reorder_level: Number(edit!.reorder_level ?? 0),
+        purchase_account_id: edit!.purchase_account_id || null,
+        sales_account_id: edit!.sales_account_id || null,
+        purchase_unit: unit || null,
+        purchase_factor: unit ? Number(edit!.purchase_factor) : null,
+        bom: edit!.type === 'stock' ? (edit!.bom ?? []).filter((b) => b.component_item_id && Number(b.qty)).map((b) => ({ component_item_id: b.component_item_id, qty: Number(b.qty) })) : [],
+      };
       if (edit!.id) await api.put(`/api/items/${edit!.id}`, body);
       else await api.post('/api/items', body);
       const name = String(edit!.name ?? '');
@@ -121,7 +142,7 @@ export default function Items() {
             <tr key={i.id} className={i.active ? '' : 'opacity-50'}>
               <td><input type="checkbox" aria-label={`Tick ${i.code}`} checked={picked.has(i.id)} onChange={(e) => setPicked((s0) => { const n = new Set(s0); if (e.target.checked) n.add(i.id); else n.delete(i.id); return n; })} /></td>
               <td className="font-mono text-xs">{i.code}</td>
-              <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => setEdit(i)}>{i.name}</button></td>
+              <td><button className="text-left font-medium text-brand-600 hover:underline" onClick={() => void openEdit(i)}>{i.name}</button>{(i.purchase_unit && <span className="ml-1.5 text-[11px] text-slate-400">bought in {i.purchase_unit}</span>) || null}</td>
               <td><Pill tone={kindOfRow(i) === 'goods' ? 'info' : kindOfRow(i) === 'asset' ? 'ok' : 'soft'}>{KINDS.find((k) => k.kind === kindOfRow(i))!.short}</Pill></td>
               <td>{i.category}</td>
               <td>{i.hsn}</td>
@@ -132,7 +153,7 @@ export default function Items() {
               <td>
                 <RowActions
                   onView={() => setLedger(i)}
-                  onEdit={() => setEdit(i)}
+                  onEdit={() => void openEdit(i)}
                   onDelete={() => void deleteMaster('items', { id: i.id, name: `${i.code} ${i.name}` }, () => qc.invalidateQueries({ queryKey: ['items'] }))}
                 />
               </td>
@@ -180,10 +201,43 @@ export default function Items() {
               <label className="flex items-center gap-1.5 py-1.5 text-sm" title="Challans and invoices say which lots the goods come from, so each bill traces back to the vendor lots."><input type="checkbox" checked={edit?.track_lots !== 0} onChange={(e) => setEdit((x) => ({ ...x, track_lots: e.target.checked ? 1 : 0 }))} /> Pick lots on dispatch</label>
             </Field>
           )}
+          {edit?.type === 'stock' && (
+            <>
+              <Field label="Bought in (optional)" hint={`Leave blank when you buy in ${edit?.uom || 'the stock unit'}`}>
+                <Input {...f('purchase_unit')} list="uoms" placeholder="e.g. Kg" />
+              </Field>
+              {String(edit?.purchase_unit ?? '').trim() && (
+                <Field label={`${edit?.uom || 'Stock units'} in 1 ${String(edit?.purchase_unit).trim()}`} hint="Purchase lines in this unit are turned into stock at this rate">
+                  <Input type="number" step="any" min="0" {...f('purchase_factor')} />
+                </Field>
+              )}
+            </>
+          )}
           <Field label="Status">
             <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
           </Field>
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
+          {edit?.type === 'stock' && (
+            <Field label={`Bill of materials: parts used to make 1 ${edit?.uom || 'unit'}`} className="col-span-3" hint="Optional. An Assembly / Production entry for this item fills its parts from here.">
+              <div className="space-y-1.5">
+                {(edit.bom ?? []).map((b, j) => (
+                  <div key={j} className="flex items-center gap-2">
+                    <Combo
+                      className="flex-1"
+                      options={partOptions}
+                      value={b.component_item_id}
+                      onChange={(v) => setBom((rows) => rows.map((r, k) => (k === j ? { ...r, component_item_id: v } : r)))}
+                      placeholder="Search part code or name"
+                    />
+                    <Input type="number" step="any" min="0" className="!w-28 text-right" aria-label="Qty per unit" value={b.qty} onChange={(e) => setBom((rows) => rows.map((r, k) => (k === j ? { ...r, qty: e.target.value as unknown as number } : r)))} />
+                    <span className="w-12 text-xs text-slate-500">{data.find((x) => x.id === b.component_item_id)?.uom ?? ''}</span>
+                    <button type="button" aria-label="Remove part" className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setBom((rows) => rows.filter((_, k) => k !== j))}><Trash2 size={15} /></button>
+                  </div>
+                ))}
+                <Button size="sm" onClick={() => setBom((rows) => [...rows, { component_item_id: null, qty: 1 }])}><Plus size={14} /> Add part</Button>
+              </div>
+            </Field>
+          )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>

@@ -29,6 +29,10 @@ const partsFrom = (b: DocLine['breakup']): Part[] | null => {
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
 
+/** Documents whose lines can be entered in the item's purchase unit (e.g. Kg for an item stocked in Nos). */
+const PURCHASE_UNIT_TYPES = ['PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
+const sameUnit = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 const blankLine = (): UiLine => ({ key: newKey(), item_id: null, account_id: null, description: '', hsn: '', uom: '', qty: 1, rate: 0, discount_pct: 0, gst_rate: 18, lot_no: '', direction: 1, skip_stock: 0 });
 
 function blankDoc(type: string, stateCode: string): Doc {
@@ -114,7 +118,15 @@ export default function DocumentForm() {
     if (id && existing.data) {
       loadedDoc.current = existing.data;
       setDoc(existing.data);
-      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100, parts: partsFrom(l.breakup), breakup: null }));
+      const loaded: UiLine[] = existing.data.lines.map((l) => ({
+        ...l,
+        key: newKey(),
+        rate: l.rate / 100,
+        parts: partsFrom(l.breakup),
+        breakup: null,
+        // Bought in the purchase unit: edit it as entered (10 Kg at ₹100); the server keeps stock in the item's unit.
+        ...(l.entered_unit && l.entered_qty != null ? { qty: l.entered_qty, uom: l.entered_unit, rate: (l.entered_rate ?? 0) / 100 } : {}),
+      }));
       for (const l of loaded) l.component_key = l.component_of ? (loaded[l.component_of - 1]?.key ?? null) : null;
       setLines(loaded);
       setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
@@ -133,15 +145,24 @@ export default function DocumentForm() {
 
   const editable = !doc?.status || doc.status === 'draft';
   const priced = info?.priced ?? true;
-  const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
+  const isStockType = ['GRN', 'MATERIAL_OUT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'STOCK_ADJUSTMENT', 'ASSEMBLY', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'].includes(type);
+  const assembly = type === 'ASSEMBLY';
+  const puType = PURCHASE_UNIT_TYPES.includes(type);
+  /** The item's purchase unit when this line can be entered in it (and it differs from the stock unit). */
+  const purchaseUnitOf = (itemId: number | null | undefined) => {
+    const it = items.data?.find((x) => x.id === itemId);
+    return puType && it?.purchase_unit && Number(it.purchase_factor) > 0 && !sameUnit(it.purchase_unit, it.uom) ? { unit: it.purchase_unit, factor: Number(it.purchase_factor), stockUnit: it.uom } : null;
+  };
   const ledgerLines = type === 'PURCHASE_BILL' || type === 'MISC_INWARD';
   // Batch tracing: lines that take goods out of the store pick the lots they come from.
-  const lotOutType = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE'].includes(type);
+  const lotOutType = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE', 'ASSEMBLY'].includes(type);
   const showLotCol = isStockType || type === 'SALES_INVOICE' || type === 'VENDOR_DEBIT_NOTE';
   const takesLots = (l: UiLine) => {
     const it = items.data?.find((x) => x.id === l.item_id);
     if (!lotOutType || !it || it.type !== 'stock' || it.track_lots === 0) return false;
     if (type === 'STOCK_ADJUSTMENT') return (l.direction ?? 1) < 0;
+    // Assembly: line 1 is the finished item made; every other line is a part taken from the store.
+    if (assembly) return lines[0]?.key !== l.key;
     if (type === 'SALES_INVOICE') return !l.skip_stock && doc?.affects_stock !== 0;
     // A debit note line with a lot (from the bill) goes back from that lot, rejected stock first: no picking.
     if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1 && !l.skip_stock && !l.lot_no;
@@ -186,7 +207,7 @@ export default function DocumentForm() {
     [parties.data, info],
   );
   const itemOptions = useMemo(
-    () => (items.data ?? []).filter((i) => (type === 'MISC_INWARD' ? i.type !== 'stock' : type === 'GRN' ? i.type === 'stock' : true)).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.type === 'service' ? 'Service' : 'Stock'} · HSN ${i.hsn ?? '-'} · ${i.gst_rate}%`, search: `${i.code} ${i.name} ${i.hsn ?? ''}` })),
+    () => (items.data ?? []).filter((i) => (type === 'MISC_INWARD' ? i.type !== 'stock' : type === 'GRN' || type === 'ASSEMBLY' ? i.type === 'stock' : true)).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.type === 'service' ? 'Service' : 'Stock'} · HSN ${i.hsn ?? '-'} · ${i.gst_rate}%`, search: `${i.code} ${i.name} ${i.hsn ?? ''}` })),
     [items.data, type],
   );
   const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset'), [accounts.data]);
@@ -230,7 +251,32 @@ export default function DocumentForm() {
   };
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
-    setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom: it?.uom ?? '', gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+    // An item bought in another unit starts in that unit on purchase documents.
+    const uom = puType && it?.purchase_unit && Number(it.purchase_factor) > 0 ? it.purchase_unit : (it?.uom ?? '');
+    setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom, gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+    if (assembly && lines[0]?.key === key && iid) void fillFromBom(key, iid, lines[0].qty || 1);
+  };
+
+  // Assembly: picking the finished item (line 1) or changing the quantity made fills the parts from its
+  // bill of materials. The parts stay editable; an item without a BOM keeps the parts typed by hand.
+  const bomSeq = useRef(0);
+  const fillFromBom = async (fgKey: string, itemId: number, made: number) => {
+    const seq = ++bomSeq.current;
+    try {
+      const got = await api.get<DocLine[]>(`/api/assembly/lines?item_id=${itemId}&qty=${made}`);
+      if (seq !== bomSeq.current || got.length < 2) return;
+      setLines((ls) => {
+        if (ls[0]?.key !== fgKey || ls[0].item_id !== itemId) return ls;
+        const parts: UiLine[] = got.slice(1).map((p) => ({ ...blankLine(), ...p, key: newKey(), rate: 0, hsn: p.hsn ?? '', component_key: fgKey }));
+        return [ls[0], ...parts];
+      });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const setQty = (l: UiLine, qty: number) => {
+    setLine(l.key, { qty });
+    if (assembly && lines[0]?.key === l.key && l.item_id && qty > 0) void fillFromBom(l.key, l.item_id, qty);
   };
 
   const payload = useCallback(() => {
@@ -242,14 +288,22 @@ export default function DocumentForm() {
       ...doc,
       doc_type: type,
       freight: doc.freight,
-      lines: kept.map(({ key: _k, component_key, parts, ...l }) => ({
+      lines: kept.map(({ key: _k, component_key, parts, ...l }) => {
+        // Entered in the item's purchase unit: send it as typed; the server works out the stock-unit qty and rate.
+        const it = puType ? items.data?.find((x) => x.id === l.item_id) : undefined;
+        const inPu = !!it?.purchase_unit && sameUnit(l.uom, it.purchase_unit) && !sameUnit(it.purchase_unit, it.uom);
+        return {
         ...l,
+        entered_qty: inPu ? l.qty : null,
+        entered_unit: inPu ? it!.purchase_unit! : null,
+        entered_rate: inPu ? Math.round(l.rate * 10000) / 100 : null,
         rate: Math.round(l.rate * 10000) / 100,
         breakup: parts?.length ? parts.map((p) => ({ head: p.head, amount: Math.round(p.amount * 10000) / 100 })) : null,
-        component_of: (type === 'PURCHASE_BILL' || type === 'GRN') && component_key ? (pos.get(component_key) ?? null) : null,
-      })),
+        component_of: (type === 'PURCHASE_BILL' || type === 'GRN' || type === 'ASSEMBLY') && component_key ? (pos.get(component_key) ?? null) : null,
+        };
+      }),
     };
-  }, [doc, lines, type]);
+  }, [doc, lines, type, puType, items.data]);
 
   const snapshot = JSON.stringify(payload());
   const dirty = editable && baseline !== null && snapshot !== baseline;
@@ -423,6 +477,9 @@ export default function DocumentForm() {
       />
       {type === 'MISC_INWARD' && !id && (
         <Alert tone="info">Use this for material that is not a stock item: QC equipment, tools, consumables, spares, office items, assets. It does not change stock. When the vendor bill comes, open this note and click "Enter vendor bill". For items you sell or make, use Material Inward (GRN).</Alert>
+      )}
+      {assembly && !id && (
+        <Alert tone="info">Use this when you make an item yourself from parts in the store. Line 1 is the item you made: pick it and the quantity, and the parts fill in from its bill of materials (set on the item). Change the parts if you used more or less. On posting, the parts leave the store at average cost and the item comes in at their total value divided by the quantity made. Nothing goes to the ledger.</Alert>
       )}
       {type === 'OUTWARD_CHALLAN' && !id && (
         <Alert tone="info">Use this challan to send goods out without a sale: samples, goods on approval, demo, repair or calibration, or local use. Returnable goods stay in your stock as "with others" until they come back or you invoice them. For goods sold against a customer PO, use a Delivery Challan; for job work at a vendor, use Material Out.</Alert>
@@ -688,6 +745,12 @@ export default function DocumentForm() {
                           </label>
                         );
                       })()}
+                      {assembly && (
+                        <div className={`px-1 pt-0.5 text-[11px] ${i === 0 ? 'text-brand-700' : 'text-slate-500'}`}>
+                          {i === 0 ? 'Made: the finished item and quantity produced' : `Used to make line 1${lines[0]?.description ? ` (${lines[0].description})` : ''}`}
+                          {!editable && l.rate > 0 && <> · ₹{inr(Math.round(l.rate * 100))} each, ₹{inr(l.total ?? 0)}</>}
+                        </div>
+                      )}
                       {(type === 'GRN' || (type === 'PURCHASE_BILL' && !l.skip_stock)) && items.data?.find((x) => x.id === l.item_id)?.type === 'stock' && (
                         <input className="mt-1 w-full rounded border border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-xs text-slate-600 outline-none focus:border-brand-300" value={l.vendor_series ?? ''} disabled={!editable} placeholder="Vendor's batch / series / heat no (for tracing)" onChange={(e) => setLine(l.key, { vendor_series: e.target.value })} />
                       )}
@@ -707,8 +770,26 @@ export default function DocumentForm() {
                         </Select>
                       </td>
                     )}
-                    <td><Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setLine(l.key, { qty: Number(e.target.value) })} /></td>
-                    <td><Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} /></td>
+                    <td>
+                      <Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setQty(l, Number(e.target.value))} />
+                      {(() => {
+                        const pu = purchaseUnitOf(l.item_id);
+                        if (!pu || !sameUnit(l.uom, pu.unit)) return null;
+                        return <div className="pt-0.5 text-right text-[11px] text-slate-500" title={`1 ${pu.unit} = ${pu.factor} ${pu.stockUnit}`}>= {fmtQty(Math.round(l.qty * pu.factor * 1000) / 1000)} {pu.stockUnit}</div>;
+                      })()}
+                    </td>
+                    <td>
+                      {(() => {
+                        const pu = purchaseUnitOf(l.item_id);
+                        if (!pu) return <Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} />;
+                        return (
+                          <Select value={sameUnit(l.uom, pu.unit) ? pu.unit : pu.stockUnit} disabled={!editable} title={`Bought in ${pu.unit} (1 ${pu.unit} = ${pu.factor} ${pu.stockUnit}), kept in stock in ${pu.stockUnit}`} onChange={(e) => setLine(l.key, { uom: e.target.value })}>
+                            <option value={pu.unit}>{pu.unit}</option>
+                            <option value={pu.stockUnit}>{pu.stockUnit}</option>
+                          </Select>
+                        );
+                      })()}
+                    </td>
                     {(priced || type === 'STOCK_ADJUSTMENT') && (
                       <td>
                         <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />
@@ -831,7 +912,14 @@ export default function DocumentForm() {
           </Card>
         ) : (
           <Card title="Summary">
-            <p className="text-sm text-slate-600">{lines.length} line(s), total quantity {fmtQty(lines.reduce((a, l) => a + (l.qty || 0), 0))}</p>
+            {assembly ? (
+              <p className="text-sm text-slate-600">
+                Making {fmtQty(lines[0]?.qty ?? 0)} {lines[0]?.uom ?? ''} {lines[0]?.description ?? ''} from {Math.max(0, lines.length - 1)} part line(s).
+                {doc.status === 'posted' && lines[0]?.qty ? <> Cost: ₹{inr(doc.total ?? 0)} in all, ₹{inr(Math.round((doc.total ?? 0) / lines[0].qty))} each.</> : null}
+              </p>
+            ) : (
+              <p className="text-sm text-slate-600">{lines.length} line(s), total quantity {fmtQty(lines.reduce((a, l) => a + (l.qty || 0), 0))}</p>
+            )}
           </Card>
         )}
       </div>

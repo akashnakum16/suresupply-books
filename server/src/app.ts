@@ -38,6 +38,7 @@ import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
+import { assemblyLines, getBom, saveBom } from './engine/assembly.js';
 
 export interface AppOptions {
   db: DB;
@@ -48,7 +49,7 @@ export interface AppOptions {
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots', 'purchase_unit', 'purchase_factor'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -195,7 +196,25 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
     if (Array.isArray(body.contacts)) saveContacts(db, id, body.contacts as never);
   });
-  crud(app, db, 'items', ITEM_FIELDS);
+  crud(app, db, 'items', ITEM_FIELDS, (o) => {
+    // Bought in another unit: how many stock units make one purchase unit (e.g. 1 Kg = 3 Nos).
+    if ('purchase_unit' in o || 'purchase_factor' in o) {
+      const unit = String(o.purchase_unit ?? '').trim();
+      o.purchase_unit = unit || null;
+      o.purchase_factor = unit ? Number(o.purchase_factor) : null;
+      if (unit && !(Number(o.purchase_factor) > 0)) throw new UserError(`Enter how many ${o.uom ?? 'stock units'} make 1 ${unit}`);
+      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) throw new UserError('The purchase unit is the same as the stock unit. Leave it blank.');
+    }
+  }, (id, body) => {
+    // Bill of materials, sent as `bom`: [{ component_item_id, qty }] per 1 unit of this item.
+    if (Array.isArray(body.bom)) saveBom(db, id, body.bom as never);
+  });
+  app.get('/api/items/:id/bom', async (req) => getBom(db, Number((req.params as { id: string }).id)));
+  // Assembly / Production: the finished item and the parts its BOM uses for this quantity.
+  app.get('/api/assembly/lines', async (req) => {
+    const q = req.query as { item_id?: string; qty?: string };
+    return assemblyLines(db, Number(q.item_id), Number(q.qty) || 1);
+  });
   crud(app, db, 'accounts', ACCOUNT_FIELDS);
   app.get('/api/locations', async () => db.prepare('SELECT * FROM locations').all());
 

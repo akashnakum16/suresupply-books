@@ -116,6 +116,18 @@ export interface Item {
   active: number;
   /** Batch tracing: challans and invoices pick the lots they take goods from. */
   track_lots?: number;
+  /** Bought in another unit (e.g. Kg): purchase_factor stock units (uom) make one purchase unit. */
+  purchase_unit?: string | null;
+  purchase_factor?: number | null;
+}
+
+/** One part of an item's bill of materials: qty used per 1 unit of the item. */
+export interface BomRow {
+  component_item_id: number | null;
+  qty: number;
+  code?: string;
+  name?: string;
+  uom?: string;
 }
 
 export interface Account {
@@ -169,6 +181,11 @@ export interface DocLine {
   trace_code?: string | null;
   /** Outgoing lines: lots the goods come from. */
   lots?: LotPick[];
+  /** Purchase lines entered in the item's purchase unit: as typed (qty / uom / rate hold the stock-unit figures). */
+  entered_qty?: number | null;
+  entered_unit?: string | null;
+  /** Paise per purchase unit. */
+  entered_rate?: number | null;
 }
 
 export interface LotPick {

@@ -104,7 +104,7 @@ export function backfillLots(db: DB) {
   for (const r of rows) {
     const e = r.first_id ? (getE.get(r.first_id) as { document_id: number; line_id: number | null; party_id: number | null; doc_type: string } | undefined) : undefined;
     const purchase = e && (e.doc_type === 'GRN' || e.doc_type === 'PURCHASE_BILL');
-    const kind = !e ? 'inward' : purchase ? 'inward' : e.doc_type === 'STOCK_ADJUSTMENT' ? 'opening' : e.doc_type === 'MATERIAL_IN' ? 'processed' : 'returned';
+    const kind = !e ? 'inward' : purchase ? 'inward' : e.doc_type === 'STOCK_ADJUSTMENT' ? 'opening' : e.doc_type === 'MATERIAL_IN' || e.doc_type === 'ASSEMBLY' ? 'processed' : 'returned';
     const vs = e?.line_id ? (series.get(e.line_id) as { vendor_series: string | null } | undefined)?.vendor_series ?? null : null;
     ins.run(r.lot_no, r.item_id, kind, purchase ? e!.party_id : null, vs, e?.document_id ?? null, e?.line_id ?? null, r.first_in);
   }
@@ -302,7 +302,7 @@ export function normaliseTraceCode(q: string): string | null {
 }
 
 /** Doc types whose stock-out lines are drawn from lots. */
-export const LOT_OUT_TYPES = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE'];
+export const LOT_OUT_TYPES = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN', 'MATERIAL_OUT', 'STOCK_ADJUSTMENT', 'VENDOR_DEBIT_NOTE', 'ASSEMBLY'];
 /** Doc types that give the customer a delivery batch number. */
 export const BATCH_TYPES = ['DELIVERY_CHALLAN', 'SALES_INVOICE', 'OUTWARD_CHALLAN'];
 

@@ -53,7 +53,19 @@ export interface LineIn {
   lots?: LotPick[] | null;
   /** Sales side: how the unit rate is built up from cost heads (RM, process, jigs, logistics…). Rate = their sum. */
   breakup?: { head: string; amount: number }[] | null;
+  /**
+   * Purchase documents: the line as entered in the item's purchase unit (e.g. 10 Kg at ₹100 per Kg).
+   * When given, qty / rate / uom are worked out in the stock unit from these (see PURCHASE_UNIT_TYPES).
+   * A line whose uom is the item's purchase unit is read the same way, with qty and rate per purchase unit.
+   */
+  entered_qty?: number | null;
+  entered_unit?: string | null;
+  /** Paise per purchase unit. */
+  entered_rate?: number | null;
 }
+
+/** Documents on which a line can be entered in the item's purchase unit. Stock is always kept in the item's uom. */
+export const PURCHASE_UNIT_TYPES: DocType[] = ['PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
 
 export interface DocIn {
   /** Bank or cash account on receipts, payments, contra and paid expenses. */
@@ -176,6 +188,10 @@ export interface LineRow {
   trace_code: string | null;
   /** JSON: [{ head, amount }] unit-rate build-up from cost heads. */
   breakup: string | null;
+  /** Purchase unit figures as entered (qty / uom / rate hold the stock-unit figures). */
+  entered_qty: number | null;
+  entered_unit: string | null;
+  entered_rate: number | null;
 }
 
 interface ItemRow {
@@ -189,6 +205,8 @@ interface ItemRow {
   track_lots: number;
   purchase_account_id: number | null;
   sales_account_id: number | null;
+  purchase_unit: string | null;
+  purchase_factor: number | null;
 }
 
 const b = (v: unknown) => (v ? 1 : 0);
@@ -196,6 +214,32 @@ const b = (v: unknown) => (v ? 1 : 0);
 function item(db: DB, id: number | null | undefined): ItemRow | undefined {
   if (!id) return undefined;
   return db.prepare('SELECT * FROM items WHERE id = ?').get(id) as ItemRow | undefined;
+}
+
+/**
+ * A purchase line entered in the item's purchase unit: { qty, rate } as entered (rate in paise per
+ * purchase unit) and how many stock units make one purchase unit. Null when the line is in the stock unit.
+ */
+function purchaseUnitEntry(it: ItemRow | undefined, l: LineIn, docType: DocType, pos: number) {
+  if (!it || !PURCHASE_UNIT_TYPES.includes(docType)) return null;
+  const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const typed = String(l.entered_unit ?? '').trim();
+  const unit = typed || (same(l.uom, it.purchase_unit) && !same(l.uom, it.uom) ? String(l.uom).trim() : '');
+  if (!unit || same(unit, it.uom)) return null;
+  const factor = Number(it.purchase_factor);
+  if (!same(unit, it.purchase_unit) || !(factor > 0)) {
+    throw new UserError(
+      `Line ${pos} (${it.name}): ${it.name} is kept in ${it.uom}${it.purchase_unit && factor > 0 ? ` and bought in ${it.purchase_unit}` : ''}, not ${unit}. ` +
+        (it.purchase_unit ? '' : 'Set its purchase unit on the item first.'),
+    );
+  }
+  const fromEntered = typed && l.entered_qty != null;
+  return {
+    unit: it.purchase_unit!,
+    factor,
+    qty: Number(fromEntered ? l.entered_qty : l.qty),
+    rate: Math.round(Number(fromEntered && l.entered_rate != null ? l.entered_rate : l.rate) * 100) / 100,
+  };
 }
 
 function partyRow(db: DB, id: number | null | undefined) {
@@ -238,23 +282,39 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       );
     // Cost components point at another line by its position in the input; map that to the saved line number.
     const newNo = new Map(lines.map((l, i) => [l._pos, i + 1]));
-    const computed = lines.map((l) => {
+    const assembly = input.doc_type === 'ASSEMBLY';
+    const computed = lines.map((l, idx) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
       const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
       const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
-      const rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
+      let rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
+      let qty = Number(l.qty);
+      // Bought in another unit (10 Kg): GST is worked on what was entered, stock is kept in the item's unit (30 Nos).
+      const pu = purchaseUnitEntry(it, l, input.doc_type, l._pos);
+      if (pu) {
+        qty = Math.round(pu.qty * pu.factor * 1e6) / 1e6;
+        rate = Math.round((pu.rate / pu.factor) * 10000) / 10000;
+      }
       const t = info.priced
-        ? computeLine({ qty: Number(l.qty), rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
-        : { taxable: Math.round(Number(l.qty) * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(Number(l.qty) * rate) };
+        ? computeLine({ qty: pu ? pu.qty : qty, rate: pu ? pu.rate : rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
+        : { taxable: Math.round(qty * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(qty * rate) };
       return {
         ...l,
+        qty,
         description: l.description ?? it?.name ?? null,
         hsn: l.hsn ?? it?.hsn ?? null,
-        uom: l.uom ?? it?.uom ?? null,
+        uom: pu ? it!.uom : (l.uom ?? it?.uom ?? null),
         gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
         rate,
-        component_of: (input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'GRN') && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
+        entered_qty: pu ? pu.qty : null,
+        entered_unit: pu ? pu.unit : null,
+        entered_rate: pu ? pu.rate : null,
+        // Assembly: line 1 is the finished item, every other line a part used to make it.
+        direction: assembly ? (idx === 0 ? 1 : -1) : l.direction,
+        component_of: assembly
+          ? idx === 0 ? null : 1
+          : (input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'GRN') && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
         breakup: parts.length && info.side === 'sales' ? JSON.stringify(parts.map((b) => ({ head: String(b.head).trim(), amount: Math.round(Number(b.amount) * 100) / 100 }))) : null,
         ...t,
       };
@@ -349,8 +409,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate)`);
     computed.forEach((l, i) => {
       const res = insL.run({
         document_id: docId,
@@ -379,6 +439,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         vendor_series: l.vendor_series?.trim() || null,
         batch_no: l.batch_no?.trim() || null,
         trace_code: l.trace_code?.trim() || null,
+        entered_qty: l.entered_qty,
+        entered_unit: l.entered_unit,
+        entered_rate: l.entered_rate,
       });
       if (l.lots?.length) saveLineLots(db, Number(res.lastInsertRowid), l.lots);
     });
@@ -730,6 +793,7 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
     batch_no: target === 'SALES_INVOICE' ? l.batch_no : null,
     trace_code: target === 'SALES_INVOICE' ? l.trace_code : null,
     breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
+    ...carryEntered(l, qty),
     skip_stock:
       (T === 'GRN' && target === 'PURCHASE_BILL') || ((T === 'DELIVERY_CHALLAN' || T === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE') ? 1 : 0,
     against_line_id: l.id,
@@ -831,6 +895,18 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
   return { lines: out };
 }
 
+/**
+ * A line bought in the purchase unit stays in that unit on the next purchase document (PO -> GRN -> bill)
+ * when the open quantity is a whole number of thousandths of it; otherwise it carries on in the stock unit.
+ */
+function carryEntered(l: LineRow, qty: number): Pick<LineIn, 'entered_qty' | 'entered_unit' | 'entered_rate'> {
+  if (!l.entered_unit || !l.entered_qty || !l.qty) return { entered_unit: null, entered_qty: null, entered_rate: null };
+  const factor = l.qty / l.entered_qty;
+  const eq = r3(qty / factor);
+  if (Math.abs(eq * factor - qty) > 0.0005) return { entered_unit: null, entered_qty: null, entered_rate: null };
+  return { entered_unit: l.entered_unit, entered_qty: eq, entered_rate: l.entered_rate };
+}
+
 /** Raw material sent for job work and used up making finished goods received on a GRN. */
 function consumedQty(db: DB, lineId: number): number {
   return (
@@ -889,6 +965,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     const freeText = doc.doc_type === 'MISC_INWARD' || doc.doc_type === 'OUTWARD_CHALLAN' || doc.doc_type === 'MATERIAL_IN';
     if (doc.doc_type === 'PURCHASE_BILL') validateComponents(doc.lines);
     if (doc.doc_type === 'GRN') validateJobWork(db, doc.lines);
+    if (doc.doc_type === 'ASSEMBLY') validateAssembly(doc);
     for (const l of info.side === 'money' ? [] : doc.lines) {
       if (l.component_of) continue; // checked above; its cost goes into the finished-goods line
       if (!l.item_id && !l.account_id && !(freeText && l.description?.trim())) {
@@ -955,9 +1032,11 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
           continue;
         }
         if (l.lot_no || opts.allowNegative) continue; // a single lot typed on the line, or old data being imported
+        // Parts used up in our own assembly never reach a customer: they always come from the oldest lots unless picked.
+        const mustPick = strict && doc.doc_type !== 'ASSEMBLY';
         // Not enough in the store at all: let the stock check below say why (e.g. still under inspection).
-        if (strict && suggestLots(db, l.item_id!, l.qty, 'MAIN').short > 0.0005) continue;
-        if (strict) {
+        if (mustPick && suggestLots(db, l.item_id!, l.qty, 'MAIN').short > 0.0005) continue;
+        if (mustPick) {
           throw new UserError(`Line ${l.line_no} (${l.description}): pick the lots these ${l.qty} ${l.uom ?? ''} come from (Lots button, then "Oldest first").`.replace('  ', ' '));
         }
         const s = suggestLots(db, l.item_id!, l.qty, 'MAIN');
@@ -971,6 +1050,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     const replaced = db.prepare('SELECT item_id, location_id, -qty AS qty FROM stock_entries WHERE document_id = ?').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
     db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
     const stock = buildStock(db, doc);
+    if (doc.doc_type === 'ASSEMBLY') warnings.push(...recordAssemblyValues(db, doc, stock));
     const gl = info.gl ? buildGl(db, doc) : doc.doc_type === 'STOCK_ADJUSTMENT' && isWriteOff(doc.reason) ? writeOffGl(db, doc, stock) : [];
 
     const insG = db.prepare(
@@ -993,7 +1073,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     // Write generated lot numbers back to lines so prints and later docs show them.
     const setLot = db.prepare('UPDATE document_lines SET lot_no = ? WHERE id = ? AND (lot_no IS NULL OR lot_no = \'\')');
     // Only inward lines: an outgoing line can hold several lots (see lot_allocations).
-    if (['GRN', 'PURCHASE_BILL', 'STOCK_ADJUSTMENT', 'MATERIAL_IN', 'CUSTOMER_RETURN'].includes(doc.doc_type)) {
+    if (['GRN', 'PURCHASE_BILL', 'STOCK_ADJUSTMENT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'ASSEMBLY'].includes(doc.doc_type)) {
       for (const s of stock) if (s.lot_no && s.qty > 0) setLot.run(s.lot_no, s.line_id);
     }
 
@@ -1024,7 +1104,7 @@ function afterStockPosted(db: DB, doc: NonNullable<ReturnType<typeof getDocument
   const qcHold = locationId(db, 'QC');
   const lineOf = new Map(doc.lines.map((l) => [l.id, l]));
   const purchase = doc.doc_type === 'GRN' || doc.doc_type === 'PURCHASE_BILL';
-  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed' };
+  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed', ASSEMBLY: 'processed' };
   for (const s of stock) {
     if (!s.lot_no || s.qty <= 0 || (s.location_id !== main && s.location_id !== qcHold)) continue;
     const exists = db.prepare('SELECT 1 FROM lots WHERE lot_no = ? AND item_id = ?').get(s.lot_no, s.item_id);
@@ -1210,6 +1290,17 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, -l.qty);
         if (doc.return_expected) push(away, l.qty);
         break;
+      case 'ASSEMBLY': {
+        if (l.component_of) {
+          // A part used up: leaves the main store at average cost.
+          push(main, -l.qty, rmCost(it.id));
+          break;
+        }
+        // The finished item comes in at the value of the parts used: stock value only moves, so no ledger entry.
+        const value = doc.lines.filter((c) => c.component_of === l.line_no).reduce((a, c) => a + c.qty * rmCost(c.item_id!), 0);
+        push(main, l.qty, l.qty ? Math.round((value / l.qty) * 100) / 100 : 0, base.lot_no || nextLot(db, 'ASM', it.code));
+        break;
+      }
       case 'STOCK_ADJUSTMENT': {
         if (l.direction < 0) {
           // Going out (scrap, loss, count short): valued at average cost, so a write-off books its true value.
@@ -1308,6 +1399,8 @@ function takesFromStore(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>
       return !(l.skip_stock || src === 'DELIVERY_CHALLAN' || src === 'OUTWARD_CHALLAN' || doc.affects_stock === 0);
     case 'STOCK_ADJUSTMENT':
       return l.direction < 0 && lineAgainstType(db, l.against_line_id) !== 'MATERIAL_OUT';
+    case 'ASSEMBLY':
+      return !!l.component_of;
     case 'VENDOR_DEBIT_NOTE':
       return doc.affects_stock === 1 && !l.skip_stock;
     default:
@@ -1563,6 +1656,44 @@ function validateJobWork(db: DB, lines: (LineRow & { item_type: string | null; a
       );
     }
   }
+}
+
+/**
+ * Assembly / Production: line 1 is the finished item made, every other line a stock item used up making it.
+ * One finished item per document keeps its cost plain: parts' value / qty made.
+ */
+function validateAssembly(doc: NonNullable<ReturnType<typeof getDocument>>) {
+  const fgs = doc.lines.filter((l) => !l.component_of);
+  if (fgs.length !== 1) throw new UserError('Line 1 must be the finished item you made, and the other lines the parts used to make it');
+  const fg = fgs[0];
+  const fgName = fg.description || `line ${fg.line_no}`;
+  if (!fg.item_id || fg.item_type !== 'stock') throw new UserError(`Line ${fg.line_no}: pick the finished item you made (a stock item)`);
+  if (!(fg.qty > 0)) throw new UserError(`Line ${fg.line_no} (${fgName}): enter the quantity made`);
+  const parts = doc.lines.filter((l) => l.component_of);
+  if (!parts.length) throw new UserError(`Add the parts used to make ${fgName}. Set its bill of materials on the item to fill them in by itself.`);
+  for (const p of parts) {
+    const name = p.description || `line ${p.line_no}`;
+    if (p.component_of !== fg.line_no) throw new UserError(`Line ${p.line_no} (${name}) must be a part of line ${fg.line_no}`);
+    if (!p.item_id || p.item_type !== 'stock') throw new UserError(`Line ${p.line_no} (${name}): pick a stock item. Only stock items can be used up in an assembly.`);
+    if (p.item_id === fg.item_id) throw new UserError(`Line ${p.line_no}: ${fgName} can't be a part of itself`);
+    if (!(p.qty > 0)) throw new UserError(`Line ${p.line_no} (${name}): enter the quantity used`);
+  }
+}
+
+/** Shows the cost on a posted assembly: each line's rate and value, and the document total (the finished item's value). */
+function recordAssemblyValues(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, stock: StockLine[]): string[] {
+  const warnings: string[] = [];
+  const upd = db.prepare('UPDATE document_lines SET rate = ?, taxable = ?, total = ? WHERE id = ?');
+  let made = 0;
+  for (const l of doc.lines) {
+    const rate = stock.find((s) => s.line_id === l.id)?.rate ?? 0;
+    const value = Math.round(l.qty * rate);
+    upd.run(rate, value, value, l.id);
+    if (!l.component_of) made = value;
+    else if (!rate) warnings.push(`No cost is known yet for ${l.description} (line ${l.line_no}), so it adds nothing to the finished item's cost.`);
+  }
+  db.prepare('UPDATE documents SET taxable = ?, total = ? WHERE id = ?').run(made, made, doc.id);
+  return warnings;
 }
 
 /** Debtors for a customer, Creditors for a vendor; a firm that is both follows the voucher's natural side. */

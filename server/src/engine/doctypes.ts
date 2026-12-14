@@ -13,6 +13,7 @@ export type DocType =
   | 'MATERIAL_OUT'
   | 'MATERIAL_IN'
   | 'STOCK_ADJUSTMENT'
+  | 'ASSEMBLY'
   | 'MISC_INWARD'
   | 'OUTWARD_CHALLAN'
   | 'RECEIPT'
@@ -51,6 +52,8 @@ export const DOC_TYPES: Record<DocType, DocTypeInfo> = {
   MATERIAL_OUT: { label: 'Material Out to Vendor', side: 'stock', party: 'vendor', priced: false, gl: false, stock: -1, from: [], partyRefLabel: 'Against Vendor PO' },
   MATERIAL_IN: { label: 'Material Back (against challan)', side: 'stock', party: 'any', priced: false, gl: false, stock: 1, from: ['MATERIAL_OUT', 'OUTWARD_CHALLAN'], partyRefLabel: 'Their Challan / Doc No' },
   STOCK_ADJUSTMENT: { label: 'Stock Adjustment', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: ['MATERIAL_OUT'], partyRefLabel: 'Source Ref' },
+  // In-house assembly: parts used up (line 1's components) make the finished item on line 1. Stock value only moves, so no ledger.
+  ASSEMBLY: { label: 'Assembly / Production', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: [], partyRefLabel: 'Job / Batch Ref' },
   // Non-stock purchases (QC equipment, tools, consumables, office items, assets). No stock, no ledger until billed.
   MISC_INWARD: { label: 'Inward Note (Non-stock)', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Vendor Challan / Bill No' },
   // Rule 55 delivery challan for movement that is not a sale yet: samples, on approval, demo, local use.

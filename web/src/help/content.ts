@@ -698,6 +698,42 @@ export const ARTICLES: Article[] = [
     ],
   },
 
+  {
+    id: 'assembly',
+    title: 'Make an item from parts (Assembly / Production)',
+    category: 'Goods and stock',
+    summary: 'Bill of materials on the item; an assembly entry uses up the parts and puts the finished item into stock at their cost.',
+    routes: ['/docs/ASSEMBLY'],
+    body: [
+      { p: 'Use this when you put an item together yourself from parts or raw material in the store, for example a bench from 4 legs and 1 seat.' },
+      { steps: [
+        'Once per item: open it in [Items & Services](/items) and fill **Bill of materials** with each part and the quantity used to make **1** unit.',
+        'Sidebar › Stock › **Assembly / Production** › New.',
+        'On line 1 pick the item you made and the quantity. The parts fill in from the bill of materials, scaled to that quantity.',
+        'Change a part\'s quantity if you used more or less, or add a line for anything extra. Lots for the parts are taken oldest first; click **change** to pick others.',
+        'Post. The parts leave the store at their average cost and the finished item comes in at their total value divided by the quantity made.',
+      ] },
+      { p: 'Example: 4 legs at ₹50 and 1 seat at ₹200 per bench. Making 5 benches uses 20 legs and 5 seats (₹2,000), so each bench comes into stock at ₹400.' },
+      { tip: 'Nothing is posted to the ledger: the value only moves from the parts to the finished item inside stock. If parts are short, posting is refused, just like a challan. Amend or cancel works as on any stock document: cancelling puts the parts back and takes the finished item out (only while it is still in the store).' },
+    ],
+  },
+  {
+    id: 'purchase-unit',
+    title: 'Buy in one unit, stock and sell in another',
+    category: 'Goods and stock',
+    summary: 'Buy in Kg, keep and sell in Nos: set the purchase unit on the item.',
+    routes: ['/items'],
+    body: [
+      { p: 'Some items are bought by weight but used or sold by count, for example bolts bought in Kg and sold in Nos.' },
+      { steps: [
+        'Open the item in [Items & Services](/items). Its **UOM** is the stock unit (Nos).',
+        'Fill **Bought in** (Kg) and how many Nos make 1 Kg (say 50).',
+        'On a Purchase Order, GRN or Purchase Bill, the UOM box for that item offers Kg and Nos. Enter 10 Kg at ₹100 per Kg.',
+      ] },
+      { p: 'The line keeps what you typed (10 Kg at ₹100) for printing and GST. Stock gets 500 Nos at ₹2 each, so the average cost and every sale stay in Nos. Choose Nos in the UOM box to enter that line in the stock unit instead.' },
+    ],
+  },
+
   // ───────────── Money and banking ─────────────
   {
     id: 'receipts-payments',
