@@ -28,6 +28,7 @@ const CHECK_LINK: Record<string, string> = {
   drafts: '/docs/ALL?status=draft',
   uninvoiced_challans: '/stock?tab=challans',
   unbilled_grn: '/stock?tab=grn',
+  returns_without_credit_note: '/docs/CUSTOMER_RETURN?pending=credit_note',
   overdue_returnables: '/returnables',
 };
 

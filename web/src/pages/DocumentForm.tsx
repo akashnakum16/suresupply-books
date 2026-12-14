@@ -82,6 +82,10 @@ function recoveryPayload(d: { doc: Doc; lines: UiLine[] }, type: string) {
   };
 }
 
+/** Documents that may go above their source with "Allow more than the source document", and the sources it applies to. */
+const EXTRA_TYPES = ['SALES_INVOICE', 'PURCHASE_BILL', 'GRN', 'DELIVERY_CHALLAN'];
+const EXTRA_SOURCES = ['DELIVERY_CHALLAN', 'OUTWARD_CHALLAN', 'GRN', 'PURCHASE_ORDER', 'SALES_ORDER'];
+
 export default function DocumentForm() {
   const { type = '', id } = useParams();
   const nav = useNavigate();
@@ -531,6 +535,13 @@ export default function DocumentForm() {
                 <label className="flex items-center gap-2 py-1.5 text-sm"><input type="checkbox" checked={doc.affects_stock === 1} disabled={!editable} onChange={(e) => set('affects_stock', e.target.checked ? 1 : 0)} /> {type === 'CREDIT_NOTE' ? 'Goods came back into stock' : 'Goods returned / short (reduce stock)'}</label>
               </Field>
             </>
+          )}
+          {EXTRA_TYPES.includes(type) && lines.some((l) => l.against_line_id && EXTRA_SOURCES.includes(l.against_doc_type ?? '')) && (
+            <Field label="Quantity">
+              <label className="flex items-center gap-2 py-1.5 text-sm" title="Without this tick, a line can't be for more than is still open on the document it came from.">
+                <input type="checkbox" checked={doc.allow_extra === 1} disabled={!editable} onChange={(e) => set('allow_extra', e.target.checked ? 1 : 0)} /> Allow more than the source document
+              </label>
+            </Field>
           )}
           {type === 'MATERIAL_OUT' && (
             <>

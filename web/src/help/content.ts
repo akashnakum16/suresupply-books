@@ -430,6 +430,8 @@ export const ARTICLES: Article[] = [
       { h: 'Invoicing what was sent' },
       { p: 'Open the challan › **Tax Invoice**. Several challans for one customer go on one invoice: tick them under **Same invoice also covers**. Goods the customer sent back on a **Goods Return** before you invoiced are left off. An invoice made from the Customer PO itself also picks up what already went on challans (without taking stock out again) and adds only the rest.' },
       { tip: 'Stock › **Challans not invoiced** lists everything sent and not yet billed.' },
+      { h: 'Invoicing more than the challan' },
+      { p: 'An invoice line can\'t be for more than is still open on its challan. Example: challan for 10, invoice for 12 is refused. If you really sent 12, tick **Allow more than the source document**: the extra 2 are then taken out of stock on the invoice, so stock stays right. The same box lets a GRN or a bill go above its Purchase Order.' },
     ],
   },
   {
@@ -463,6 +465,8 @@ export const ARTICLES: Article[] = [
         'To reduce what the customer owes, open the return or invoice and **Create next document › Credit Note**.',
         "Enter the customer's debit note number if they sent one. The credit note reduces sales and output GST.",
       ] },
+      { tip: 'Make the credit note from the **Goods Return**, so the app knows it is done. Until then the return shows on the Dashboard under **Returned goods with no credit note yet**.' },
+      { warn: 'A credit note can never be for more than was invoiced (or returned), even with "Allow more".' },
     ],
   },
 
@@ -514,6 +518,7 @@ export const ARTICLES: Article[] = [
       { p: '**4. Job work with your own raw material.** Send the material on **Material Out to Vendor** (Job-work Transfer, return expected). When the finished goods come back, open that challan › **Material Inward (GRN)**. Add the finished item with its qty, and set the material line to the kg actually used and **Used to make › Line 1**. Then enter the vendor\'s process-only bill from the GRN as in case 2. Example: 40 kg of bar at ₹60 makes 200 brackets (₹12 each); machining bill ₹1,600 → brackets cost ₹20 each. The 10 kg left stays "at vendor" until it comes back on Material Back.' },
       { h: 'Goods sent back after QC' },
       { p: 'Rejected goods that you send back from **Quality Check › Rejected › Return** are left off the bill made from the GRN. If the bill was already entered, open it › **Debit Note to Vendor**: the app fills in the returned qty as money only. Rejected goods still with you go back on that debit note and leave rejected stock, not good stock.' },
+      { warn: 'A debit note can never be for more than was billed. A GRN can\'t go above its Purchase Order unless you tick **Allow more than the source document**.' },
       { warn: 'The same vendor bill number cannot be entered twice for one vendor.' },
     ],
   },

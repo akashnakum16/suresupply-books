@@ -198,6 +198,8 @@ export interface Doc {
   return_expected: number;
   return_due: string | null;
   affects_stock: number | null;
+  /** Lines may go above what is still open on their source (invoice over challan, GRN over PO). */
+  allow_extra?: number;
   ship_to: string | null;
   bill_to?: string | null;
   terms: string | null;

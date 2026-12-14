@@ -80,6 +80,8 @@ export interface DocIn {
   return_expected?: boolean | number;
   return_due?: string | null;
   affects_stock?: boolean | number | null;
+  /** Let lines go above what is still open on their source line (invoice over challan, GRN over PO). */
+  allow_extra?: boolean | number;
   ship_to?: string | null;
   /** Billing address picked from the party's address book (blank = the party's default). */
   bill_to?: string | null;
@@ -115,6 +117,7 @@ export interface DocRow {
   return_expected: number;
   return_due: string | null;
   affects_stock: number | null;
+  allow_extra?: number | null;
   freight: number;
   round_off: number;
   taxable: number;
@@ -305,6 +308,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       return_expected: b(input.return_expected),
       return_due: returnDue,
       affects_stock: input.affects_stock === null || input.affects_stock === undefined ? null : b(input.affects_stock),
+      allow_extra: b(input.allow_extra),
       ship_to: input.ship_to ?? null,
       bill_to: input.bill_to ?? null,
       terms: input.terms ?? null,
@@ -486,9 +490,17 @@ export interface ListFilter {
   from?: string;
   to?: string;
   q?: string;
+  /** 'credit_note': customer returns still waiting for their credit note. */
+  pending?: string;
   limit?: number;
   offset?: number;
 }
+
+/** Posted customer returns with goods not yet covered by a posted credit note. */
+export const RETURNS_WITHOUT_CN_SQL = `SELECT r.id FROM documents r JOIN document_lines rl ON rl.document_id = r.id
+   WHERE r.doc_type = 'CUSTOMER_RETURN' AND r.status = 'posted'
+     AND rl.qty - COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                             WHERE c.against_line_id = rl.id AND cd.status = 'posted' AND cd.doc_type = 'CREDIT_NOTE'), 0) > 0.0005`;
 
 export function listDocuments(db: DB, f: ListFilter) {
   const where: string[] = [];
@@ -513,6 +525,8 @@ export function listDocuments(db: DB, f: ListFilter) {
     where.push('d.doc_date <= @to');
     args.to = f.to;
   }
+  // Customer returns whose goods came back but no credit note has been raised for all of them yet.
+  if (f.pending === 'credit_note') where.push(`d.id IN (${RETURNS_WITHOUT_CN_SQL})`);
   if (f.q) {
     where.push('(d.doc_no LIKE @q OR d.party_ref LIKE @q OR p.name LIKE @q OR d.payee LIKE @q)');
     args.q = `%${f.q}%`;
@@ -843,6 +857,92 @@ function consumedQty(db: DB, lineId: number): number {
   ).q;
 }
 
+/** Qty of a line already carried into posted child documents of these types (this document left out). */
+function postedChildQty(db: DB, lineId: number, types: string[], exclude: number, opts: { stockOnly?: boolean } = {}): number {
+  const ph = types.map(() => '?').join(',');
+  const extra = opts.stockOnly ? 'AND COALESCE(c.skip_stock,0) = 0' : '';
+  return (
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+          WHERE c.against_line_id = ? AND d.status = 'posted' AND d.id != ? AND d.doc_type IN (${ph}) AND c.component_of IS NULL ${extra}`,
+      )
+      .get(lineId, exclude, ...types) as { q: number }
+  ).q;
+}
+
+interface OpenOnSource {
+  open: number;
+  label: string;
+  /** "Allow more" may be ticked for this pair. */
+  extraOk: boolean;
+  /** With "allow more", the extra qty moves stock on the new document (it never moved on the source). */
+  extraMoves: boolean;
+  extraHow: string;
+  never: string;
+}
+
+/**
+ * What is still open on a source line for a document of type `childType` (posted documents only, the
+ * document being posted left out). Same rules as pendingLines. Null = no limit for this pair.
+ */
+export function openOnSource(db: DB, childType: string, srcLineId: number, exclude: number): OpenOnSource | null {
+  const src = db
+    .prepare('SELECT l.qty, d.doc_type FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?')
+    .get(srcLineId) as { qty: number; doc_type: string } | undefined;
+  if (!src) return null;
+  const S = src.doc_type;
+  const q = (types: string[], o: { stockOnly?: boolean } = {}) => postedChildQty(db, srcLineId, types, exclude, o);
+  const base = { label: DOC_TYPES[S as DocType]?.label ?? S, never: '', extraHow: '' };
+  const sell = 'sent or are billing more than the order';
+  if (childType === 'SALES_INVOICE' && (S === 'DELIVERY_CHALLAN' || S === 'OUTWARD_CHALLAN')) {
+    const used = S === 'DELIVERY_CHALLAN' ? q(['SALES_INVOICE', 'CUSTOMER_RETURN']) : q(['SALES_INVOICE', 'MATERIAL_IN']);
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: true, extraHow: 'sent more than the challan (the extra will be taken out of stock on this invoice)' };
+  }
+  if (childType === 'PURCHASE_BILL' && S === 'GRN') {
+    return { ...base, open: src.qty - q(['PURCHASE_BILL']) - qcReturnedQty(db, srcLineId), extraOk: true, extraMoves: true, extraHow: 'received more than the GRN (the extra will be added to stock on this bill)' };
+  }
+  if ((childType === 'GRN' || childType === 'PURCHASE_BILL') && S === 'PURCHASE_ORDER') {
+    const used = q(['GRN']) + q(['PURCHASE_BILL'], { stockOnly: true });
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: false, extraHow: 'received more than you ordered' };
+  }
+  if ((childType === 'DELIVERY_CHALLAN' || childType === 'SALES_INVOICE') && S === 'SALES_ORDER') {
+    const used = q(['DELIVERY_CHALLAN']) + q(['SALES_INVOICE'], { stockOnly: true });
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: false, extraHow: sell };
+  }
+  if (childType === 'VENDOR_DEBIT_NOTE' && S === 'PURCHASE_BILL') {
+    return { ...base, open: src.qty - q(['VENDOR_DEBIT_NOTE']), extraOk: false, extraMoves: false, never: 'A debit note can never be for more than was billed.' };
+  }
+  if (childType === 'CREDIT_NOTE' && S === 'SALES_INVOICE') {
+    // Credit notes made from a return of this invoice line count too.
+    const viaReturn = (
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+            JOIN document_lines r ON r.id = c.against_line_id
+            WHERE r.against_line_id = ? AND d.status = 'posted' AND d.id != ? AND d.doc_type = 'CREDIT_NOTE'`,
+        )
+        .get(srcLineId, exclude) as { q: number }
+    ).q;
+    return { ...base, open: src.qty - q(['CREDIT_NOTE']) - viaReturn, extraOk: false, extraMoves: false, never: 'A credit note can never be for more than was invoiced.' };
+  }
+  if (childType === 'CREDIT_NOTE' && S === 'CUSTOMER_RETURN') {
+    return { ...base, open: src.qty - q(['CREDIT_NOTE']), extraOk: false, extraMoves: false, never: 'A credit note can never be for more than came back.' };
+  }
+  if (childType === 'CUSTOMER_RETURN' && (S === 'SALES_INVOICE' || S === 'DELIVERY_CHALLAN')) {
+    return { ...base, open: src.qty - q(['CUSTOMER_RETURN']), extraOk: false, extraMoves: false, never: 'More can never come back than was sent.' };
+  }
+  return null;
+}
+
+/** "Allow more than the source document": the qty above what was open on the source line, which moves stock here. */
+function extraOverSource(db: DB, doc: { id: number; doc_type: string; allow_extra?: number | null }, l: LineRow): number {
+  if (doc.allow_extra !== 1 || !l.against_line_id) return 0;
+  const o = openOnSource(db, doc.doc_type, l.against_line_id, doc.id);
+  if (!o || !o.extraOk || !o.extraMoves) return 0;
+  return Math.max(0, r3(l.qty - Math.max(o.open, 0)));
+}
+
 // ---------------------------------------------------------------------------
 // Post / cancel / amend
 // ---------------------------------------------------------------------------
@@ -924,21 +1024,24 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       if (dup) throw new UserError(`Vendor bill ${doc.party_ref} is already entered as ${dup.doc_no}`);
     }
 
-    // Over-quantity against source lines (warning, not blocking).
+    // Over-quantity: a line can't take more than is still open on the line it was made from, unless the
+    // user ticks "Allow more than the source document" (only where the extra can really move stock).
+    // Debit and credit notes can never go above what was billed or invoiced.
     for (const l of doc.lines) {
-      if (!l.against_line_id) continue;
-      const src = db.prepare('SELECT qty FROM document_lines WHERE id = ?').get(l.against_line_id) as { qty: number } | undefined;
-      if (!src) continue;
-      const done = db
-        .prepare(
-          `SELECT COALESCE(SUM(l.qty),0) AS q FROM document_lines l JOIN documents d ON d.id = l.document_id
-            WHERE l.against_line_id = ? AND d.status = 'posted'
-              AND (d.doc_type = ? OR (? = 'OUTWARD_CHALLAN' AND d.doc_type IN ('SALES_INVOICE','MATERIAL_IN')))`,
-        )
-        .get(l.against_line_id, doc.doc_type, l.against_doc_type) as { q: number };
-      if (done.q + l.qty > src.qty + 0.0005) {
-        warnings.push(`Line ${l.line_no} (${l.description}): ${done.q + l.qty} exceeds ${src.qty} on ${l.against_doc_no}`);
+      if (!l.against_line_id || l.component_of) continue;
+      const o = openOnSource(db, doc.doc_type, l.against_line_id, id);
+      if (!o) continue;
+      if (l.qty <= o.open + 0.0005) continue;
+      const msg = `Line ${l.line_no} (${l.description}): ${o.label} ${l.against_doc_no ?? ''} has only ${r3(Math.max(o.open, 0))} ${l.uom ?? ''} still open, but this line is for ${r3(l.qty)}.`.replace(/ {2,}/g, ' ');
+      if (opts.allowNegative) {
+        warnings.push(msg);
+        continue;
       }
+      if (!o.extraOk) throw new UserError(`${msg} ${o.never}`);
+      if (doc.allow_extra !== 1) {
+        throw new UserError(`${msg} Lower the quantity, or tick "Allow more than the source document" if you really ${o.extraHow}.`);
+      }
+      warnings.push(`${msg} Allowed: the extra ${r3(l.qty - Math.max(o.open, 0))} ${o.extraMoves ? 'moves stock on this document' : 'is taken as extra'}.`.replace(/ {2,}/g, ' '));
     }
 
     // Batch traceability: every line that takes goods from the store says which lots they come from.
@@ -1225,6 +1328,23 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
     }
   }
   const res = splitByLots(db, doc, out, main, rej);
+  // "Allow more than the source document": the extra never moved on the challan / GRN, so it moves here.
+  for (const l of doc.lines) {
+    const it = item(db, l.item_id);
+    if (!it || it.type !== 'stock') continue;
+    const extra = extraOverSource(db, doc, l);
+    if (extra <= 0.0005) continue;
+    const base = { line_id: l.id, item_id: it.id, party_id: doc.party_id };
+    if (doc.doc_type === 'SALES_INVOICE') {
+      // Oldest lots first; anything not in the store is left unlotted so the stock check says what is short.
+      const s = suggestLots(db, it.id, extra, 'MAIN');
+      for (const p of s.picks) res.push({ ...base, location_id: main, qty: -p.qty, rate: 0, lot_no: p.lot_no });
+      if (s.short > 0.0005) res.push({ ...base, location_id: main, qty: -r3(s.short), rate: 0, lot_no: null });
+    } else if (doc.doc_type === 'PURCHASE_BILL') {
+      const rate = l.qty ? Math.round((l.taxable / l.qty) * 100) / 100 : l.rate;
+      res.push({ ...base, location_id: inward, qty: extra, rate, lot_no: nextLot(db, partyCode, it.code) });
+    }
+  }
   return onRejectedLine(db, doc.doc_type === 'VENDOR_DEBIT_NOTE' ? fromRejected(db, doc, res, main, rej) : res, rej);
 }
 

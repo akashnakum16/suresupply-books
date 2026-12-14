@@ -2,6 +2,7 @@ import type { DB } from '../db/index.js';
 import { getSettings, systemAccount } from '../db/index.js';
 import { openingStockValue, pendingReturnables, stockSummary, unbilledInwardNotes } from './stock.js';
 import { costingCheckCounts } from './costing.js';
+import { RETURNS_WITHOUT_CN_SQL } from './documents.js';
 
 export function trialBalance(db: DB, from?: string, to?: string) {
   const args: Record<string, string> = {};
@@ -156,11 +157,13 @@ export function controlChecks(db: DB) {
   const overdueChallans = returnables.filter((r) => r.doc_type === 'OUTWARD_CHALLAN' && r.overdue).length;
   const unbilledInward = unbilledInwardNotes(db).length;
   const costing = costingCheckCounts(db);
+  const returnsNoCn = (db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE id IN (${RETURNS_WITHOUT_CN_SQL})`).get() as { n: number }).n;
   return [
     { key: 'negative_stock', label: 'Items at negative stock', count: negative, level: 'hard' },
     { key: 'drafts', label: 'Draft documents not posted', count: drafts, level: 'soft' },
     { key: 'uninvoiced_challans', label: 'Delivery challans not fully invoiced', count: uninvoicedChallans, level: 'soft' },
     { key: 'unbilled_grn', label: 'Material inward not yet billed', count: unbilledGrn, level: 'soft' },
+    { key: 'returns_without_credit_note', label: 'Returned goods with no credit note yet', count: returnsNoCn, level: 'soft' },
     { key: 'overdue_returnables', label: 'Returnable material overdue from vendors', count: overdueReturnables, level: 'soft' },
     { key: 'overdue_outward_challans', label: 'Outward challans past due (approval / returnable samples)', count: overdueChallans, level: 'soft' },
     { key: 'unbilled_inward_notes', label: 'Non-stock inward notes not yet billed', count: unbilledInward, level: 'soft' },

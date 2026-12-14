@@ -209,6 +209,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       from: q.from,
       to: q.to,
       q: q.q,
+      pending: q.pending,
       limit: q.limit ? Number(q.limit) : undefined,
     });
   });
