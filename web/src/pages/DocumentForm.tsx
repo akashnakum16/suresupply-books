@@ -1,4 +1,5 @@
 import { Attachments, flushPendingFiles } from '../components/Attachments';
+import { DocHistory } from '../components/DocHistory';
 import { QuickBillButton } from '../components/QuickBill';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -839,6 +840,7 @@ export default function DocumentForm() {
       )}
       {id && doc.status === 'posted' && <CostPanel docId={Number(id)} docType={type} />}
       {id && doc.status && doc.status !== 'draft' && <DocFiles documentId={Number(id)} />}
+      {id && id !== 'new' && <DocHistory documentId={Number(id)} status={doc.status} />}
 
       {editable && (
         <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">

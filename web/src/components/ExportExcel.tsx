@@ -47,10 +47,10 @@ export async function downloadXlsx(spec: XlsxSpec) {
 }
 
 /**
- * "Export to Excel" button for any report. `build` makes the sheets from the data on screen
+ * "Export to Excel" button for any report. `build` makes the sheets (it may fetch first) from the data on screen
  * at the moment of the click, so the export always matches what the user sees.
  */
-export function ExportExcel({ build, disabled, label = 'Export to Excel', size }: { build: () => XlsxSpec | null | undefined; disabled?: boolean; label?: string; size?: 'sm' | 'md' }) {
+export function ExportExcel({ build, disabled, label = 'Export to Excel', size }: { build: () => XlsxSpec | null | undefined | Promise<XlsxSpec | null | undefined>; disabled?: boolean; label?: string; size?: 'sm' | 'md' }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -60,12 +60,11 @@ export function ExportExcel({ build, disabled, label = 'Export to Excel', size }
         disabled={disabled || busy}
         title="Download this report as an Excel workbook (.xlsx)"
         onClick={async () => {
-          const spec = build();
-          if (!spec) return;
           setBusy(true);
           setErr(null);
           try {
-            await downloadXlsx(spec);
+            const spec = await build();
+            if (spec) await downloadXlsx(spec);
           } catch (e) {
             setErr((e as Error).message);
           } finally {
