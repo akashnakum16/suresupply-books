@@ -25,6 +25,8 @@ import {
 import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
 import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
+import { draftGstPayment, gstr1Checks, gstr1Json, listFilings, markFiled, reopenFiling, type GstForm } from '../engine/gstfiling.js';
+import { itcAtRisk } from '../engine/itc180.js';
 import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
 import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
 import { listValues } from '../engine/lists.js';
@@ -256,6 +258,22 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
     reply.header('Content-Disposition', `attachment; filename="GSTR1-${q.month}-${q.section}.csv"`);
     return reply.type('text/csv; charset=utf-8').send(gstr1Csv(db, q.month, q.section));
   });
+  app.get('/api/gst/gstr1-checks', async (req) => gstr1Checks(db, String((req.query as { month?: string }).month ?? '')));
+  app.get('/api/gst/gstr1.json', async (req, reply) => {
+    const month = String((req.query as { month?: string }).month ?? '');
+    const json = gstr1Json(db, month);
+    const [y, m] = month.split('-');
+    reply.header('Content-Disposition', `attachment; filename="GSTR1_${json.gstin || 'GSTIN'}_${m}${y}.json"`);
+    return reply.type('application/json; charset=utf-8').send(JSON.stringify(json));
+  });
+  app.get('/api/gst/filings', async () => listFilings(db));
+  app.put('/api/gst/filings', async (req) => markFiled(db, req.body as { month: string; form: GstForm; filed_on?: string; arn?: string }));
+  app.delete('/api/gst/filings', async (req) => {
+    const q = req.query as { month: string; form: GstForm; reason?: string };
+    return reopenFiling(db, q.month, q.form, q.reason);
+  });
+  app.post('/api/gst/payment', async (req) => draftGstPayment(db, req.body as { month: string; date?: string; bank_account_id?: number | null }));
+  app.get('/api/gst/itc-180', async (req) => itcAtRisk(db, String((req.query as { as_of?: string }).as_of || new Date().toISOString().slice(0, 10))));
 
   // ---- generated files (PDF archive) ----
   app.post('/api/files', async (req) => {

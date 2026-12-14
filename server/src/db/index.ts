@@ -9,6 +9,7 @@ import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { ensureTdsSchema } from '../engine/tds.js';
+import { ensureGstFilingTables } from '../engine/gstfiling.js';
 
 export type DB = Database.Database;
 
@@ -72,6 +73,8 @@ export function migrate(db: DB) {
   ensureLotsSchema(db);
   // Idempotent: TDS section and Form 16A certificate columns on documents.
   ensureTdsSchema(db);
+  // Idempotent: months whose GSTR-1 / 3B is filed (locks their documents).
+  ensureGstFilingTables(db);
 }
 
 function ensureV5Schema(db: DB) {

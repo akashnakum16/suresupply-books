@@ -1,3 +1,4 @@
+import { assertGstOpen } from './gstfiling.js';
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
 import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
@@ -627,6 +628,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}. Change the date or unlock in Settings.`);
     }
+    assertGstOpen(db, doc);
     if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
     if (info.side === 'money') validateMoney(db, doc);
@@ -1253,6 +1255,7 @@ export function cancelDocument(db: DB, id: number, reason?: string) {
       if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
         throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
       }
+      assertGstOpen(db, doc);
       assertNoActiveChildren(db, id);
       const settled = db
         .prepare(
@@ -1297,6 +1300,7 @@ export function amendDocument(db: DB, id: number) {
     if (settings.books_locked_upto && doc.doc_date <= settings.books_locked_upto) {
       throw new UserError(`Books are locked up to ${settings.books_locked_upto}`);
     }
+    assertGstOpen(db, doc);
     assertNoActiveChildren(db, id, true);
     // Quality-check results move stock on this document's lines; amending would drop those moves.
     if (db.prepare('SELECT 1 FROM qc_checks WHERE document_id = ? LIMIT 1').get(id)) {
