@@ -5,8 +5,8 @@ import { UserError } from './documents.js';
 /**
  * GSTR-2B reconciliation.
  *
- * The user downloads the GSTR-2B JSON for a month from the GST portal
- * (Returns > GSTR-2B > Download JSON) and uploads it here. Each supplier
+ * The user downloads the GSTR-2B JSON or Excel for a month from the GST portal
+ * (Returns > GSTR-2B > Download) and uploads it here (Excel is read by gstr2bExcel.ts). Each supplier
  * invoice and note in it is matched against posted purchase bills and vendor
  * debit notes, first by supplier GSTIN and bill number, then by amount.
  */
@@ -126,7 +126,14 @@ function amounts(doc: J) {
   return { taxable, igst, cgst, sgst, cess, total };
 }
 
-export function parseGstr2b(json: unknown): { gstin: string | null; period: string; generated_on: string | null; entries: Parsed2bEntry[] } {
+export interface ParsedGstr2b {
+  gstin: string | null;
+  period: string; // YYYY-MM
+  generated_on: string | null;
+  entries: Parsed2bEntry[];
+}
+
+export function parseGstr2b(json: unknown): ParsedGstr2b {
   const root = findRoot(json);
   if (!root) throw new UserError('This is not a GSTR-2B JSON file. Download it from the GST portal: Returns > GSTR-2B > Download JSON.');
   const period = isoPeriod(root.rtnprd);
@@ -170,9 +177,13 @@ export function parseGstr2b(json: unknown): { gstin: string | null; period: stri
   return { gstin: (root.gstin as string) ?? null, period, generated_on: isoDate(root.gendt), entries };
 }
 
-/** Saves a 2B file. Uploading the same month again replaces it, keeping manual links. */
+/** Saves a 2B JSON file. Uploading the same month again replaces it, keeping manual links. */
 export function importGstr2b(db: DB, json: unknown, fileName?: string) {
-  const p = parseGstr2b(json);
+  return importParsedGstr2b(db, parseGstr2b(json), fileName);
+}
+
+/** Saves an already-parsed 2B (from the JSON or the Excel download). The same month again replaces it, keeping manual links. */
+export function importParsedGstr2b(db: DB, p: ParsedGstr2b, fileName?: string) {
   return db.transaction(() => {
     const keep = new Map<string, { document_id: number | null; link_mode: string }>();
     const old = db.prepare('SELECT id FROM gstr2b_imports WHERE period = ?').all(p.period) as { id: number }[];

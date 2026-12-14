@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { DB } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
-import { ensureGstr2bTables, importGstr2b, linkGstr2bEntry, reconcileGstr2b, saveAutoMatches } from '../engine/gstr2b.js';
+import { ensureGstr2bTables, importParsedGstr2b, linkGstr2bEntry, parseGstr2b, reconcileGstr2b, saveAutoMatches, type ParsedGstr2b } from '../engine/gstr2b.js';
+import { isXlsx, parseGstr2bExcel } from '../engine/gstr2bExcel.js';
 import { buildEwayBill, ensureEwayTables, ewayJson, EWAY_TYPES, pendingEwayBills, SUB_SUPPLY_TYPES, TRANS_MODES, type EwayOptions } from '../engine/eway.js';
 import { draftPurchaseOrders, reorderSuggestions } from '../engine/reorder.js';
 import { registerLan } from '../lan.js';
@@ -15,16 +16,24 @@ export async function registerPhase4(app: FastifyInstance, db: DB) {
   // ---- GSTR-2B ----
   app.get('/api/gstr2b/imports', async () => db.prepare('SELECT * FROM gstr2b_imports ORDER BY period DESC').all());
   app.post('/api/gstr2b/import', async (req) => {
+    // Fields sent before the file (the optional month) are on file.fields.
     const file = await req.file();
-    if (!file) throw new UserError('Choose the GSTR-2B JSON file');
-    const text = (await file.toBuffer()).toString('utf8').replace(/^﻿/, '');
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new UserError('That file is not JSON. On the GST portal, use GSTR-2B > Download JSON (not Excel).');
+    if (!file) throw new UserError('Choose the GSTR-2B JSON or Excel file');
+    const buf = await file.toBuffer();
+    const period = String((file.fields.period as { value?: string } | undefined)?.value ?? '').trim() || undefined;
+    let parsed: ParsedGstr2b;
+    if (isXlsx(buf, file.filename)) {
+      parsed = await parseGstr2bExcel(buf, { period });
+    } else {
+      let json: unknown;
+      try {
+        json = JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, ''));
+      } catch {
+        throw new UserError('That file is neither GSTR-2B JSON nor Excel (.xlsx). On the GST portal, open GSTR-2B and use Download GSTR-2B details (JSON or Excel). If it comes as a .zip, unzip it first.');
+      }
+      parsed = parseGstr2b(json);
     }
-    const r = importGstr2b(db, json, file.filename);
+    const r = importParsedGstr2b(db, parsed, file.filename);
     saveAutoMatches(db, reconcileGstr2b(db, r.id).rows);
     return r;
   });
