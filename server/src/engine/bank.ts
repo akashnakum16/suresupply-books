@@ -628,7 +628,11 @@ export function reconciliation(db: DB, bankAccountId: number, asOf: string) {
   const linkedDate = db.prepare(`SELECT MIN(txn_date) AS d FROM bank_txns WHERE document_id = ?`);
   // Entries before the first imported statement line (e.g. the opening balance) are taken as already reconciled.
   const first = (db.prepare('SELECT MIN(txn_date) AS d FROM bank_txns WHERE bank_account_id = ?').get(bankAccountId) as { d: string | null }).d;
+  // The opening balance (and an audited year-end true-up) sums up everything before it: nothing for the bank to clear.
+  const start = booksStart(db, bankAccountId);
+  const audited = Number((db.prepare("SELECT value FROM settings WHERE key = 'audited_opening_doc'").get() as { value: string } | undefined)?.value || 0);
   const pendingBooks = voucherMovements(db, bankAccountId, 'all')
+    .filter((v) => !(start && v.doc_date <= start) && v.id !== audited)
     .filter((v) => v.doc_date <= asOf && (!first || v.doc_date >= first || (linkedDate.get(v.id) as { d: string | null }).d))
     .filter((v) => {
       const l = (linkedDate.get(v.id) as { d: string | null }).d;
@@ -636,8 +640,11 @@ export function reconciliation(db: DB, bankAccountId: number, asOf: string) {
       return !(v.cleared_date && v.cleared_date <= asOf);
     });
   const notInBooks = db
-    .prepare(`SELECT * FROM bank_txns WHERE bank_account_id = ? AND txn_date <= ? AND status IN ('new','ignored') ORDER BY txn_date`)
-    .all(bankAccountId, asOf) as BankTxn[];
+    .prepare(
+      `SELECT * FROM bank_txns WHERE bank_account_id = ? AND txn_date <= ? AND status IN ('new','ignored')
+          AND NOT (status = 'ignored' AND txn_date <= COALESCE(?, '')) ORDER BY txn_date`,
+    )
+    .all(bankAccountId, asOf, start) as BankTxn[];
   const depositsNotCredited = pendingBooks.filter((v) => v.amount > 0);
   const paymentsNotPresented = pendingBooks.filter((v) => v.amount < 0);
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
