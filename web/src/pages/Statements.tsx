@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, inr, inrShort, fmtDate } from '../api';
 import { Alert, Button, Card, Empty, Kpi, Select, Table, cx } from '../components/ui';
+import { ExportExcel, type XlsxSpec } from '../components/ExportExcel';
 
 // ---------------------------------------------------------------------------------------------
 // Balance sheet
@@ -46,8 +47,21 @@ export function BalanceSheet({ asOf }: { asOf: string }) {
   const { data } = useQuery({ queryKey: ['balance-sheet', asOf], queryFn: () => api.get<BsData>(`/api/reports/balance-sheet?asOf=${asOf}`) });
   if (!data) return null;
   const right = data.totalLiabilities + data.totalEquity;
+  const xlsx = (): XlsxSpec => {
+    const cols = [{ key: 'group', label: 'Group' }, { key: 'label', label: 'Particulars' }, { key: 'amount', label: 'Amount (₹)', type: 'money' as const }];
+    const flat = (gs: BsGroup[]) => gs.flatMap((g) => [{ group: g.group, label: '', amount: g.total }, ...g.lines.map((l) => ({ group: '', label: l.label, amount: l.amount }))]);
+    return {
+      title: 'Balance Sheet',
+      subtitle: `As at ${fmtDate(data.asOf)}`,
+      sheets: [
+        { name: 'Capital and liabilities', columns: cols, rows: flat([data.equity, ...data.liabilities]), totals: { group: 'Total', amount: right } },
+        { name: 'Assets', columns: cols, rows: flat(data.assets), totals: { group: 'Total', amount: data.totalAssets } },
+      ],
+    };
+  };
   return (
     <div className="space-y-4">
+      <div className="flex justify-end"><ExportExcel build={xlsx} /></div>
       {data.difference !== 0 && <Alert>The balance sheet is out by ₹{inr(data.difference)}. Check the trial balance for one-sided entries.</Alert>}
       <div className="grid gap-4 md:grid-cols-2">
         <Card title={`Capital and liabilities as at ${fmtDate(data.asOf)}`}>
@@ -89,8 +103,27 @@ export function CashFlow({ from, to }: { from: string; to: string }) {
   const { data } = useQuery({ queryKey: ['cash-flow', from, to], queryFn: () => api.get<CfData>(`/api/reports/cash-flow?from=${from}&to=${to}`) });
   if (!data) return null;
   const chart = data.monthly.map((m) => ({ month: m.month, In: m.inflow / 100, Out: m.outflow / 100 }));
+  const xlsx = (): XlsxSpec => ({
+    title: 'Cash Flow',
+    subtitle: `${fmtDate(data.from)} to ${fmtDate(data.to)}`,
+    sheets: [
+      {
+        name: 'Cash flow',
+        columns: [{ key: 'section', label: 'Section' }, { key: 'label', label: 'Particulars' }, { key: 'inflow', label: 'In', type: 'money' }, { key: 'outflow', label: 'Out', type: 'money' }, { key: 'net', label: 'Net', type: 'money' }],
+        rows: [
+          { section: 'Opening bank and cash', net: data.opening },
+          ...data.sections.flatMap((s) => [{ section: s.title, net: s.net }, ...s.lines.map((l) => ({ section: '', ...l }))]),
+          { section: 'Net change', net: data.netChange },
+        ],
+        totals: { section: 'Closing bank and cash', net: data.closing },
+      },
+      { name: 'By month', columns: [{ key: 'month', label: 'Month' }, { key: 'inflow', label: 'In', type: 'money' }, { key: 'outflow', label: 'Out', type: 'money' }, { key: 'net', label: 'Net', type: 'money' }], rows: data.monthly },
+      { name: 'Bank and cash accounts', columns: [{ key: 'name', label: 'Account' }, { key: 'opening', label: 'Opening', type: 'money' }, { key: 'closing', label: 'Closing', type: 'money' }], rows: data.accounts, totals: { name: 'Total', opening: data.opening, closing: data.closing } },
+    ],
+  });
   return (
     <div className="space-y-4">
+      <div className="flex justify-end"><ExportExcel build={xlsx} /></div>
       <div className="grid gap-3 sm:grid-cols-4">
         <Kpi label="Opening bank and cash" value={inrShort(data.opening)} />
         <Kpi label="Money in" value={inrShort(data.monthly.reduce((a, m) => a + m.inflow, 0))} tone="up" />
@@ -181,6 +214,34 @@ function downloadCsv(d: AgeingData) {
   URL.revokeObjectURL(a.href);
 }
 
+function ageingXlsx(d: AgeingData): XlsxSpec {
+  const money = (key: string, label: string) => ({ key, label, type: 'money' as const });
+  const buckets = d.buckets.map((b) => money(b.key, b.label));
+  const title = d.side === 'receivable' ? 'Receivable ageing' : 'Payable ageing';
+  return {
+    title,
+    subtitle: `As at ${fmtDate(d.asOf)}, aged by ${d.basis === 'bill' ? 'bill date' : 'days past due'}`,
+    sheets: [
+      {
+        name: 'By party',
+        columns: [{ key: 'code', label: 'Code' }, { key: 'name', label: 'Party' }, money('outstanding', 'Outstanding'), ...buckets, money('overdue', 'Overdue'), money('unapplied', 'Unapplied'), money('net', 'Net')],
+        rows: d.parties.map((p) => ({ ...p, ...p.buckets })),
+        totals: { code: 'Total', ...d.totals },
+      },
+      {
+        name: 'Bills',
+        columns: [
+          { key: 'code', label: 'Code' }, { key: 'party', label: 'Party' }, { key: 'doc_no', label: 'Document' }, { key: 'party_ref', label: 'Ref' },
+          { key: 'date', label: 'Date', type: 'date' }, { key: 'due', label: 'Due', type: 'date' }, { key: 'days', label: d.basis === 'bill' ? 'Age (days)' : 'Overdue (days)', type: 'number' },
+          money('open', 'Open amount'), ...buckets,
+        ],
+        rows: d.parties.flatMap((p) => p.bills.map((b) => ({ ...b, code: p.code, party: p.name, days: d.basis === 'bill' ? b.age : b.overdue_days, [b.bucket]: b.open }))),
+        totals: { code: 'Total', open: d.totals.outstanding, ...Object.fromEntries(d.buckets.map((b) => [b.key, d.totals[b.key]])) },
+      },
+    ],
+  };
+}
+
 export function Ageing({ side, asOf }: { side: 'receivable' | 'payable'; asOf: string }) {
   const [basis, setBasis] = useState<'bill' | 'due'>('bill');
   const [open, setOpen] = useState<number | null>(null);
@@ -204,6 +265,7 @@ export function Ageing({ side, asOf }: { side: 'receivable' | 'payable'; asOf: s
         </Select>
         <span className="flex-1" />
         <Button onClick={() => downloadCsv(data)} disabled={data.parties.length === 0}>Export CSV</Button>
+        <ExportExcel build={() => ageingXlsx(data)} disabled={data.parties.length === 0} />
       </div>
       {data.parties.length === 0 ? (
         <Empty>Nothing outstanding as at {fmtDate(asOf)}.</Empty>

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
 import { Alert, Button, Card, Empty, Field, Input, PageHeader, Table, cx } from '../components/ui';
+import { ExportExcel, type XlsxColumn, type XlsxSpec } from '../components/ExportExcel';
 
 type Heads = { igst: number; cgst: number; sgst: number };
 type Row = Record<string, unknown>;
@@ -85,6 +86,97 @@ export default function GstReturns() {
   );
 }
 
+const monthLabel = (m: string) => {
+  const [y, mm] = m.split('-');
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mm) - 1] ?? mm} ${y}`;
+};
+const heads = (extra: XlsxColumn[] = []): XlsxColumn[] => [{ key: 'label', label: 'Particulars' }, ...extra, { key: 'igst', label: 'IGST', type: 'money' }, { key: 'cgst', label: 'CGST', type: 'money' }, { key: 'sgst', label: 'SGST', type: 'money' }];
+
+function gstr1Xlsx(data: G1, month: string): XlsxSpec {
+  const sum = (k: string) => data.summary[k] as { taxable: number; igst: number; cgst: number; sgst: number } | undefined;
+  const sheetFor = ([k, name]: [keyof G1, string, string]) => {
+    const rows = (data[k] as Row[]) ?? [];
+    const cols: XlsxColumn[] = (rows.length ? Object.keys(rows[0]) : []).map((c) => ({
+      key: c,
+      label: label(c),
+      type: MONEY.has(c) ? 'money' : /date$/.test(c) ? 'date' : typeof rows[0][c] === 'number' ? 'number' : 'text',
+    }));
+    const t = sum(k as string);
+    return { name, columns: cols.length ? cols : [{ key: 'none', label: 'Nothing in this table' }], rows, totals: t && cols.length ? { [cols[0].key]: 'Total', ...t } : undefined };
+  };
+  return {
+    title: 'GSTR-1',
+    subtitle: `${monthLabel(month)}${data.gstin ? `, GSTIN ${data.gstin}` : ''}`,
+    sheets: [
+      {
+        name: 'Summary',
+        columns: [{ key: 'table', label: 'Table' }, { key: 'desc', label: 'Description' }, { key: 'rows', label: 'Rows', type: 'number' }, { key: 'taxable', label: 'Taxable', type: 'money' }, { key: 'igst', label: 'IGST', type: 'money' }, { key: 'cgst', label: 'CGST', type: 'money' }, { key: 'sgst', label: 'SGST', type: 'money' }],
+        rows: [
+          ...SECTIONS.map(([k, name, desc]) => ({ table: name, desc, rows: (data[k] as Row[]).length, ...(sum(k as string) ?? {}) })),
+          { table: 'Nil rated', desc: '8: nil rated supplies', taxable: data.nil.nil_rated },
+          { table: 'Exempt', desc: '8: exempted supplies', taxable: data.nil.exempt },
+          { table: 'Non-GST', desc: '8: non-GST supplies', taxable: data.nil.non_gst },
+        ],
+      },
+      ...SECTIONS.map(sheetFor),
+      {
+        name: 'Documents issued',
+        columns: [{ key: 'nature', label: 'Nature' }, { key: 'from', label: 'From' }, { key: 'to', label: 'To' }, { key: 'total', label: 'Total', type: 'number' }, { key: 'cancelled', label: 'Cancelled', type: 'number' }, { key: 'net', label: 'Net issued', type: 'number' }],
+        rows: data.docs.filter((d) => d.total > 0).map((d) => ({ ...d, net: d.total - d.cancelled })),
+      },
+    ],
+  };
+}
+
+function gstr3bXlsx(data: G3B, month: string): XlsxSpec {
+  const t = data.t31;
+  return {
+    title: 'GSTR-3B',
+    subtitle: monthLabel(month),
+    sheets: [
+      {
+        name: '3.1 Outward',
+        columns: heads([{ key: 'taxable', label: 'Taxable value', type: 'money' }]),
+        rows: [
+          { label: '(a) Outward taxable supplies', ...t.a },
+          { label: '(b) Zero rated (exports)', ...t.b },
+          { label: '(c) Nil rated, exempted', ...t.c },
+          { label: '(d) Inward supplies liable to reverse charge', ...t.d },
+          { label: '(e) Non-GST outward supplies', ...t.e },
+        ],
+      },
+      { name: '3.2 Inter-state B2C', columns: [{ key: 'pos', label: 'Place of supply' }, { key: 'taxable', label: 'Taxable value', type: 'money' }, { key: 'igst', label: 'IGST', type: 'money' }], rows: data.t32 },
+      {
+        name: '4 ITC',
+        columns: heads(),
+        rows: [
+          { label: '(A)(3) Inward supplies liable to reverse charge', ...data.t4.a3_rcm },
+          { label: '(A)(5) All other ITC (net of vendor debit notes)', ...data.t4.a5_others },
+          { label: '(B)(1) ITC reversed / not eligible', ...data.t4.b1_reversed },
+          { label: 'Vendor debit notes (included in 4A(5))', ...data.t4.vendorDebitNotes },
+        ],
+        totals: { label: '(C) Net ITC available', ...data.t4.net },
+      },
+      { name: '5 Exempt inward', columns: [{ key: 'label', label: 'Particulars' }, { key: 'amount', label: 'Amount', type: 'money' }], rows: [{ label: 'Inter-state', amount: data.t5.inter }, { label: 'Intra-state', amount: data.t5.intra }] },
+      {
+        name: '6.1 Payment of tax',
+        columns: [
+          { key: 'tax', label: 'Tax' }, { key: 'liability', label: 'Liability', type: 'money' }, { key: 'by_igst', label: 'Paid by IGST credit', type: 'money' }, { key: 'by_cgst', label: 'Paid by CGST credit', type: 'money' },
+          { key: 'by_sgst', label: 'Paid by SGST credit', type: 'money' }, { key: 'cash', label: 'Cash (forward charge)', type: 'money' }, { key: 'rcm', label: 'Cash (reverse charge)', type: 'money' },
+        ],
+        rows: (['igst', 'cgst', 'sgst'] as const).map((h) => ({
+          tax: h.toUpperCase(), liability: data.liability[h], by_igst: data.setOff.used.igst[h], by_cgst: data.setOff.used.cgst[h], by_sgst: data.setOff.used.sgst[h], cash: data.setOff.cash[h], rcm: data.cashPayable.rcm[h],
+        })),
+      },
+      {
+        name: 'Credit',
+        columns: heads(),
+        rows: [{ label: 'Opening credit', ...data.openingCredit }, { label: 'Tax to pay in cash (incl. reverse charge)', ...data.cashPayable }, { label: 'ITC carried forward', ...data.closingCredit }],
+      },
+    ],
+  };
+}
+
 function Gstr1({ month }: { month: string }) {
   const { data, error } = useQuery({ queryKey: ['gstr1', month], queryFn: () => api.get<G1>(`/api/gst/gstr1?month=${month}`) });
   const [sec, setSec] = useState<keyof G1>('b2b');
@@ -95,6 +187,7 @@ function Gstr1({ month }: { month: string }) {
   const s = (k: string) => data.summary[k] as { taxable: number; igst: number; cgst: number; sgst: number } | undefined;
   return (
     <div className="space-y-3">
+      <div className="flex justify-end"><ExportExcel label="Export GSTR-1 to Excel" build={() => gstr1Xlsx(data, month)} /></div>
       <Table tour="gst-tables">
         <thead><tr><th>Table</th><th className="!text-right">Rows</th><th className="!text-right">Taxable</th><th className="!text-right">IGST</th><th className="!text-right">CGST</th><th className="!text-right">SGST</th><th /></tr></thead>
         <tbody>
@@ -184,6 +277,7 @@ function Gstr3b({ month }: { month: string }) {
   const total = (h: Heads) => h.igst + h.cgst + h.sgst;
   return (
     <div className="space-y-3">
+      <div className="flex justify-end"><ExportExcel label="Export GSTR-3B to Excel" build={() => gstr3bXlsx(data, month)} /></div>
       <div data-tour="gst-3b-cards" className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Card><div className="text-xs text-slate-500">Tax to pay in cash (incl. reverse charge)</div><div className="text-2xl font-semibold">₹{inr(total(data.cashPayable))}</div><div className="text-xs text-slate-500">IGST {inr(data.cashPayable.igst)} · CGST {inr(data.cashPayable.cgst)} · SGST {inr(data.cashPayable.sgst)}</div></Card>
         <Card><div className="text-xs text-slate-500">Reverse charge (always paid in cash)</div><div className="text-2xl font-semibold">₹{inr(total(data.cashPayable.rcm))}</div><div className="text-xs text-slate-500">Shown separately in 3.1(d); claimed back as ITC in 4A(3)</div></Card>

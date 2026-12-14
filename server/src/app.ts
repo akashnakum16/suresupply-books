@@ -33,8 +33,14 @@ import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerReporting } from './routes/reporting.js';
+import { registerReminders } from './routes/reminders.js';
+import { registerFixedAssets } from './routes/fixed-assets.js';
+import { diffRows } from './engine/auditlog.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerUsers } from './routes/users.js';
+import { registerCompanies } from './routes/companies.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
@@ -48,6 +54,8 @@ export interface AppOptions {
   logger?: boolean;
   /** Data folder, backups and log. Absent in tests that only exercise the engine. */
   system?: SystemContext;
+  /** Where companies.json lives (the default company's folder). Defaults to system.dataDir. */
+  registryDir?: string;
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit'];
@@ -103,6 +111,7 @@ function crud(
     const o = pick(req.body as Record<string, unknown>, fields);
     validate?.(o, id);
     const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
+    const before = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
     try {
       db.transaction(() => {
         if (sets) db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
@@ -112,7 +121,9 @@ function crud(
       if (e instanceof UserError) throw e;
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
-    audit(db, 'update', table, id, o);
+    // Only what changed, old -> new (the change log shows "Changed customer X: mobile").
+    const saved = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    audit(db, 'update', table, id, { name: saved?.name ?? before?.name, changes: diffRows(before, saved) });
     return { id };
   });
   // What uses this record (shown before deleting).
@@ -140,6 +151,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
+  // Users and roles: who is asking and what their role allows. Before every other route.
+  registerUsers(app, db);
   await registerPhase4(app, db);
   registerMasterRoutes(app, db);
   registerLotRoutes(app, db);
@@ -384,7 +397,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const side = q.side === 'payable' ? 'payable' : 'receivable';
     return ageing(db, side, isoDate(q.asOf, todayIso()), q.basis === 'due' ? 'due' : 'bill');
   });
-  app.get('/api/audit', async () => db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all());
+  // /api/audit (change log, with filters and paging) lives in routes/reporting.ts.
 
   // ---- system: backups, restore, data folder ----
   if (opts.system) systemRoutes(app, db, opts.system);
@@ -425,6 +438,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
+  registerReporting(app, db);
+  registerReminders(app, db);
+  registerFixedAssets(app, db);
+  registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

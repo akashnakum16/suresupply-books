@@ -1,4 +1,5 @@
 import { Attachments, flushPendingFiles } from '../components/Attachments';
+import { DocHistory } from '../components/DocHistory';
 import { QuickBillButton } from '../components/QuickBill';
 import { SEND_DOC_TYPES, SendButton, SentNote } from '../components/SendDoc';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
@@ -18,6 +19,7 @@ import { ask, toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
+import { usePermissions } from '../auth';
 
 /** Line as edited on screen: rate in rupees. */
 type Part = { head: string; amount: number };
@@ -96,6 +98,8 @@ const EXTRA_SOURCES = ['DELIVERY_CHALLAN', 'OUTWARD_CHALLAN', 'GRN', 'PURCHASE_O
 
 export default function DocumentForm() {
   const { type = '', id } = useParams();
+  // Roles (Settings > Users): Data entry and Viewer do not see post, cancel, amend or delete.
+  const { can } = usePermissions();
   const nav = useNavigate();
   const qc = useQueryClient();
   const meta = useMeta();
@@ -526,9 +530,9 @@ export default function DocumentForm() {
               </Button>
             )}
             {id && doc.status === 'posted' && !!doc.party_id && SEND_DOC_TYPES.includes(type) && <SendButton id={Number(id)} disabled={busy} />}
-            {doc.status === 'posted' && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
-            {doc.status === 'posted' && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
-            {id && editable && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
+            {doc.status === 'posted' && can('post') && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
+            {doc.status === 'posted' && can('post') && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
+            {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
           </>
         }
       />
@@ -1058,12 +1062,13 @@ export default function DocumentForm() {
       )}
       {id && doc.status === 'posted' && <CostPanel docId={Number(id)} docType={type} />}
       {id && doc.status && doc.status !== 'draft' && <DocFiles documentId={Number(id)} />}
+      {id && id !== 'new' && <DocHistory documentId={Number(id)} status={doc.status} />}
 
       {editable && (
         <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">
           {priced && <span className="mr-auto text-[13px] text-slate-600">Total <b className="text-base text-ink tabular-nums">₹{inr(grand)}</b></span>}
           <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft · Ctrl+S</Button>
-          <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save and post · Ctrl+Enter</Button>
+          {can('post') && <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save and post · Ctrl+Enter</Button>}
         </div>
       )}
     </div>
