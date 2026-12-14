@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, ArrowLeft } from 'lucide-react';
-import { api, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
+import { api, ApiError, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { useListValues } from './Lists';
@@ -13,7 +13,7 @@ import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
 import { LotsCell } from '../components/LotPicker';
 import { usePartyAddresses } from '../components/AddressBook';
-import { toast } from '../components/Feedback';
+import { ask, toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
 import { clearRecovery, recoverable, writeRecovery, type RecoveryCopy } from '../safety/recovery';
@@ -25,6 +25,9 @@ const partsFrom = (b: DocLine['breakup']): Part[] | null => {
   const arr = typeof b === 'string' ? (JSON.parse(b) as Part[]) : b;
   return arr?.length ? arr.map((p) => ({ head: p.head, amount: p.amount / 100 })) : null;
 };
+
+/** Sales documents whose item rate comes from the customer's price list, else the item's sale rate. */
+const PRICE_LIST_TYPES = ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'SALES_INVOICE'];
 
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
@@ -217,14 +220,21 @@ export default function DocumentForm() {
   const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset'), [accounts.data]);
 
   const inter = doc?.gst_mode === 'export' || (!!doc?.place_of_supply && doc.place_of_supply.padStart(2, '0') !== companyState.padStart(2, '0'));
-  const computed = lines.map((l) => (priced ? calcLine(l, inter, doc?.gst_mode ?? 'gst') : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }));
+  // Export with IGST paid is taxed like an inter-state sale; under LUT it carries no tax.
+  const isExport = doc?.gst_mode === 'export' && info?.side === 'sales';
+  const calcMode = isExport && doc?.export_with_tax ? 'gst' : (doc?.gst_mode ?? 'gst');
+  // Foreign-currency export: line rates are typed in that currency; the rupee rate follows the exchange rate.
+  const fxCur = isExport && doc?.currency ? doc.currency : '';
+  const fx = fxCur ? Number(doc?.fx_rate) || 0 : 0;
+  const inrLine = (l: UiLine): UiLine => (fxCur ? { ...l, rate: Math.round((Number(l.fc_rate) || 0) * fx * 100) / 100 } : l);
+  const computed = lines.map((l) => (priced ? calcLine(inrLine(l), inter, calcMode) : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }));
   const totals = computed.reduce((a, c) => ({ taxable: a.taxable + c.taxable, cgst: a.cgst + c.cgst, sgst: a.sgst + c.sgst, igst: a.igst + c.igst, total: a.total + c.total }), { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 });
   // Mirrors computeTotals in server/src/engine/tax.ts: freight is taxed at the GST rate of the
   // principal line (largest taxable value) and is part of the taxable value.
   const freight = Math.round((doc?.freight ?? 0));
   if (priced && freight) {
     const principal = lines[computed.reduce((best, c, i) => (c.taxable > computed[best].taxable ? i : best), 0)];
-    const f = calcLine({ ...principal, qty: 1, rate: freight / 100, discount_pct: 0, gst_rate: principal?.gst_rate ?? 0 } as UiLine, inter, doc?.gst_mode ?? 'gst');
+    const f = calcLine({ ...principal, qty: 1, rate: freight / 100, discount_pct: 0, gst_rate: principal?.gst_rate ?? 0 } as UiLine, inter, calcMode);
     totals.taxable += f.taxable;
     totals.cgst += f.cgst;
     totals.sgst += f.sgst;
@@ -258,6 +268,25 @@ export default function DocumentForm() {
     // An item bought in another unit starts in that unit on purchase documents.
     const uom = puType && it?.purchase_unit && Number(it.purchase_factor) > 0 ? it.purchase_unit : (it?.uom ?? '');
     setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom, gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+    // The customer's own rate (price list), else the item's default sale rate.
+    if (iid && PRICE_LIST_TYPES.includes(type)) {
+      const qs = new URLSearchParams({ item_id: String(iid), date: doc?.doc_date ?? today() });
+      if (doc?.party_id) qs.set('party_id', String(doc.party_id));
+      void api
+        .get<{ rate: number | null; source: string | null }>(`/api/sale-rate?${qs}`)
+        .then((r) => {
+          if (r.rate === null) return;
+          const rupees = r.rate / 100;
+          setLines((ls) =>
+            ls.map((x) =>
+              x.key !== key || x.item_id !== iid ? x
+              : fxCur && fx > 0 ? { ...x, fc_rate: Math.round((rupees / fx) * 100) / 100 }
+              : { ...x, rate: rupees, parts: null },
+            ),
+          );
+        })
+        .catch(() => undefined);
+    }
     if (assembly && lines[0]?.key === key && iid) void fillFromBom(key, iid, lines[0].qty || 1);
   };
 
@@ -301,13 +330,14 @@ export default function DocumentForm() {
         entered_qty: inPu ? l.qty : null,
         entered_unit: inPu ? it!.purchase_unit! : null,
         entered_rate: inPu ? Math.round(l.rate * 10000) / 100 : null,
-        rate: Math.round(l.rate * 10000) / 100,
+        rate: Math.round(inrLine(l as UiLine).rate * 10000) / 100,
+        fc_rate: fxCur ? (l.fc_rate ?? null) : null,
         breakup: parts?.length ? parts.map((p) => ({ head: p.head, amount: Math.round(p.amount * 10000) / 100 })) : null,
         component_of: (type === 'PURCHASE_BILL' || type === 'GRN' || type === 'ASSEMBLY') && component_key ? (pos.get(component_key) ?? null) : null,
         };
       }),
     };
-  }, [doc, lines, type, puType, items.data]);
+  }, [doc, lines, type, puType, items.data, fxCur, fx]);
 
   const snapshot = JSON.stringify(payload());
   const dirty = editable && baseline !== null && snapshot !== baseline;
@@ -364,7 +394,8 @@ export default function DocumentForm() {
     run(async () => {
       const body = payload();
       if (!body) return;
-      const res = id ? await api.put<{ id: number }>(`/api/documents/${id}`, body) : await api.post<{ id: number }>('/api/documents', body);
+      type Saved = { id: number; credit?: { message: string | null } | null };
+      const res = id ? await api.put<Saved>(`/api/documents/${id}`, body) : await api.post<Saved>('/api/documents', body);
       await flushPendingFiles(res.id);
       // The draft is safely stored from here on, even if posting fails below.
       clearRecovery(formKey);
@@ -373,7 +404,27 @@ export default function DocumentForm() {
       saveStore.markSaved(label);
       if (andPost) {
         try {
-          const r = await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`);
+          const postIt = async (): Promise<{ warnings: string[] }> => {
+            try {
+              return await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`, {});
+            } catch (e) {
+              // Over the customer's credit limit: a warning, not a block. Ask, then post with confirm_credit.
+              const d = e instanceof ApiError ? (e.details as { code?: string; credit?: { message?: string } } | undefined) : undefined;
+              if (!(e instanceof ApiError) || e.status !== 409 || d?.code !== 'CREDIT_LIMIT') throw e;
+              const k = await ask({
+                title: 'Over the credit limit',
+                body: d.credit?.message ?? e.message,
+                buttons: [
+                  { key: 'no', label: 'Keep as draft' },
+                  { key: 'yes', label: 'Post anyway', variant: 'primary' },
+                ],
+                cancelKey: 'no',
+              });
+              if (k !== 'yes') throw new Error('over the credit limit. You chose to keep it as a draft.');
+              return await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`, { confirm_credit: true });
+            }
+          };
+          const r = await postIt();
           const text = r.warnings.length ? 'Saved and posted, with warnings: ' + r.warnings.join('; ') : 'Saved and posted to the books.';
           setNotice({ tone: r.warnings.length ? 'warn' : 'ok', text });
           toast(text, r.warnings.length ? 'warn' : 'ok');
@@ -383,7 +434,7 @@ export default function DocumentForm() {
         }
       } else {
         const text = `Draft saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It is not in the books until you post it.`;
-        setNotice({ tone: 'ok', text });
+        setNotice(res.credit?.message ? { tone: 'warn', text: `${text} Credit limit: ${res.credit.message}` } : { tone: 'ok', text });
         toast('Draft saved.');
       }
       await refresh(res.id);
@@ -565,6 +616,26 @@ export default function DocumentForm() {
                   onChange={(v) => set('gst_mode', v)}
                 />
               </Field>
+              {doc.gst_mode === 'export' && info.side === 'sales' && (
+                <>
+                  <Field label="Export type" className="col-span-2" hint={doc.export_with_tax ? 'IGST is charged and paid; you claim it back as a refund. GSTR-1 6A (WPAY), 3B 3.1(b).' : 'No tax. The LUT number from Settings is printed. GSTR-1 6A (WOPAY).'}>
+                    <Tabs
+                      tabs={[['lut', 'Under LUT / bond'], ['igst', 'With IGST paid']]}
+                      value={doc.export_with_tax ? 'igst' : 'lut'}
+                      disabled={!editable}
+                      onChange={(v) => set('export_with_tax', v === 'igst' ? 1 : 0)}
+                    />
+                  </Field>
+                  <Field label="Currency" hint="Blank = rupees. e.g. USD, EUR">
+                    <Input className="uppercase" maxLength={3} value={doc.currency ?? ''} disabled={!editable} onChange={(e) => set('currency', e.target.value.toUpperCase() || null)} />
+                  </Field>
+                  {!!doc.currency && doc.currency !== 'INR' && (
+                    <Field label={`₹ for 1 ${doc.currency}`} hint="Rates on the lines are in this currency. The books stay in rupees.">
+                      <Input type="number" step="any" value={doc.fx_rate ?? ''} disabled={!editable} onChange={(e) => set('fx_rate', e.target.value === '' ? null : Number(e.target.value))} />
+                    </Field>
+                  )}
+                </>
+              )}
             </>
           )}
           {(type === 'PURCHASE_BILL' || type === 'VENDOR_DEBIT_NOTE') && (
@@ -704,7 +775,7 @@ export default function DocumentForm() {
                 {type === 'STOCK_ADJUSTMENT' && <th className="w-24">In / Out</th>}
                 <th className="w-28 !text-right">Qty</th>
                 <th className="w-16">UOM</th>
-                {(priced || type === 'STOCK_ADJUSTMENT') && <th className="w-28 !text-right">Rate ₹</th>}
+                {(priced || type === 'STOCK_ADJUSTMENT') && <th className="w-28 !text-right">{fxCur ? `Rate ${fxCur}` : 'Rate ₹'}</th>}
                 {priced && <th className="w-16 !text-right">Disc %</th>}
                 {priced && <th className="w-16 !text-right">GST %</th>}
                 {priced && <th className="w-28 !text-right">Taxable ₹</th>}
@@ -803,8 +874,15 @@ export default function DocumentForm() {
                     </td>
                     {(priced || type === 'STOCK_ADJUSTMENT') && (
                       <td>
+                        {fxCur ? (
+                          <>
+                            <Input type="number" step="any" className="text-right" value={l.fc_rate ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { fc_rate: e.target.value === '' ? null : Number(e.target.value) })} />
+                            <div className="mt-0.5 text-right text-[11px] text-slate-500">₹ {inr(Math.round(inrLine(l).rate * 100))}</div>
+                          </>
+                        ) : (
                         <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />
-                        {priced && info?.side === 'sales' && (
+                        )}
+                        {priced && info?.side === 'sales' && !fxCur && (
                           <button type="button" className="mt-0.5 block w-full text-right text-[11px] text-brand-700 hover:underline disabled:text-slate-400" disabled={!editable && !l.parts?.length} onClick={() => setBuilding(l.key)}>
                             {l.parts?.length ? `${l.parts.length} cost heads` : 'Build-up'}
                           </button>
@@ -919,6 +997,12 @@ export default function DocumentForm() {
               {roundOffBad && editable && <p className="text-xs text-red-600">Round-off must be within ±₹5.</p>}
               <div className="flex justify-between border-t border-line pt-2.5 text-lg font-bold"><dt>Total</dt><dd className="tabular-nums">₹{inr(grand)}</dd></div>
               {doc.gst_mode === 'rcm' && <p className="text-xs text-amber-700">Reverse charge: you pay the GST to the government; it is not added to the bill.</p>}
+              {fxCur && (
+                <p className="text-xs text-slate-500">
+                  Goods value {fxCur} {lines.reduce((t, l) => t + (Number(l.fc_rate) || 0) * (l.qty || 0) * (1 - (l.discount_pct || 0) / 100), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {fx > 0 ? ` at ₹ ${fx} per ${fxCur}. The books and GST use the rupee figures.` : '. Enter the exchange rate.'}
+                </p>
+              )}
             </dl>
           </Card>
         ) : (

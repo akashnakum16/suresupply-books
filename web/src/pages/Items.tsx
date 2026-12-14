@@ -190,6 +190,11 @@ export default function Items() {
             <Select {...f('gst_rate')}>{[0, 0.25, 3, 5, 12, 18, 28, 40].map((g) => <option key={g} value={g}>{g}%</option>)}</Select>
           </Field>
           <Field label="Reorder level"><Input type="number" {...f('reorder_level')} /></Field>
+          {edit?.type !== 'non_stock' && (
+            <Field label="Default sale rate ₹" hint="Filled in when the item is picked on a quotation, order, challan or invoice, unless the customer has their own rate.">
+              <Input type="number" step="any" value={edit?.sale_rate ? edit.sale_rate / 100 : ''} onChange={(e) => setEdit((x) => ({ ...x, sale_rate: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) }))} />
+            </Field>
+          )}
           <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Fixed assets go to the Fixed Assets ledger; consumables to an expense head. Never Purchases - Goods.' : undefined}>
             <Select value={edit?.purchase_account_id ?? ''} onChange={(e) => setEdit((x) => ({ ...x, purchase_account_id: e.target.value ? Number(e.target.value) : null }))}>
               <option value="">{edit?.type === 'non_stock' ? 'Miscellaneous Expenses (default)' : 'Purchases - Goods (default)'}</option>

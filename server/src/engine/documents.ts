@@ -12,6 +12,7 @@ import { avgCosts } from './stock.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
+import { PRICE_LIST_TYPES, creditLimitError, creditStatus, normCurrency, saleRate } from './salesmasters.js';
 import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
 export class UserError extends Error {
@@ -29,7 +30,10 @@ export interface LineIn {
   hsn?: string | null;
   uom?: string | null;
   qty: number;
-  rate: number; // paise
+  /** Paise. Sales documents: left out (null) on a line with an item, the customer's price-list rate is used. */
+  rate: number;
+  /** Export invoices in a foreign currency: the rate in that currency; `rate` is then worked out in INR. */
+  fc_rate?: number | null;
   discount_pct?: number;
   gst_rate?: number;
   lot_no?: string | null;
@@ -87,6 +91,11 @@ export interface DocIn {
   against_id?: number | null;
   place_of_supply?: string | null;
   gst_mode?: GstMode;
+  /** Export invoices: IGST charged and paid (1) or under LUT / bond without payment (0). */
+  export_with_tax?: boolean | number;
+  /** Export invoices: foreign currency code (USD…) and rupees per unit. Blank = rupees. */
+  currency?: string | null;
+  fx_rate?: number | null;
   itc_eligible?: boolean | number;
   reason?: string | null;
   return_expected?: boolean | number;
@@ -124,6 +133,9 @@ export interface DocRow {
   place_of_supply: string | null;
   is_interstate: number;
   gst_mode: GstMode;
+  export_with_tax: number;
+  currency: string | null;
+  fx_rate: number | null;
   itc_eligible: number;
   reason: string | null;
   return_expected: number;
@@ -172,6 +184,7 @@ export interface LineRow {
   uom: string | null;
   qty: number;
   rate: number;
+  fc_rate: number | null;
   discount_pct: number;
   taxable: number;
   gst_rate: number;
@@ -276,6 +289,14 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const pos = input.place_of_supply || party?.state_code || settings.state_code;
     const mode: GstMode = info.priced ? (input.gst_mode ?? 'gst') : 'non_gst';
     const inter = mode === 'export' ? true : isInterstate(settings.state_code, pos);
+    // Export with IGST paid is taxed like an inter-state supply; under LUT / bond it carries no tax.
+    const exportWithTax = mode === 'export' && !!input.export_with_tax && info.side === 'sales';
+    const calcMode: GstMode = exportWithTax ? 'gst' : mode;
+    // Foreign-currency export: line rates are entered in that currency and converted to INR here.
+    const currency = mode === 'export' && info.side === 'sales' ? normCurrency(input.currency) : null;
+    const fx = currency ? Number(input.fx_rate) : 0;
+    if (currency && !(fx > 0)) throw new UserError(`Enter the exchange rate: rupees for one ${currency}`);
+    const priceList = PRICE_LIST_TYPES.includes(input.doc_type);
 
     const isMoney = MONEY_TYPES.includes(input.doc_type);
     const lines = (input.lines ?? [])
@@ -291,7 +312,13 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
       const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
       const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
-      let rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
+      const fcRate = currency && l.fc_rate !== null && l.fc_rate !== undefined && String(l.fc_rate) !== '' ? Number(l.fc_rate) : null;
+      // No rate sent for an item on a sales document: the customer's own rate (price list), else the item's sale rate.
+      const listed = priceList && (l.rate === null || l.rate === undefined) && !l.against_line_id ? saleRate(db, input.party_id, l.item_id, input.doc_date).rate : null;
+      let rate =
+        fcRate !== null ? Math.round(fcRate * fx * 100 * 100) / 100
+        : parts.length ? Math.round(built * 100) / 100
+        : Math.round((Number(listed ?? l.rate) || 0) * 100) / 100;
       let qty = Number(l.qty);
       // Bought in another unit (10 Kg): GST is worked on what was entered, stock is kept in the item's unit (30 Nos).
       const pu = purchaseUnitEntry(it, l, input.doc_type, l._pos);
@@ -300,7 +327,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         rate = Math.round((pu.rate / pu.factor) * 10000) / 10000;
       }
       const t = info.priced
-        ? computeLine({ qty: pu ? pu.qty : qty, rate: pu ? pu.rate : rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
+        ? computeLine({ qty: pu ? pu.qty : qty, rate: pu ? pu.rate : rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, calcMode)
         : { taxable: Math.round(qty * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(qty * rate) };
       return {
         ...l,
@@ -308,8 +335,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         description: l.description ?? it?.name ?? null,
         hsn: l.hsn ?? it?.hsn ?? null,
         uom: pu ? it!.uom : (l.uom ?? it?.uom ?? null),
-        gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
+        gst_rate: info.priced && (calcMode === 'gst' || calcMode === 'rcm') ? gst : 0,
         rate,
+        fc_rate: fcRate,
         entered_qty: pu ? pu.qty : null,
         entered_unit: pu ? pu.unit : null,
         entered_rate: pu ? pu.rate : null,
@@ -324,7 +352,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     });
     const freight = Math.round(input.freight ?? 0);
     const totals = info.priced
-      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', mode, inter)
+      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', calcMode, inter)
       : { taxable: computed.reduce((a, l) => a + l.taxable, 0), cgst: 0, sgst: 0, igst: 0, total: computed.reduce((a, l) => a + l.total, 0), round_off: 0 };
     const tds = Math.round(Number(input.tds_amount) || 0);
     if (input.doc_type === 'RECEIPT' || input.doc_type === 'PAYMENT') {
@@ -363,6 +391,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       place_of_supply: pos,
       is_interstate: b(inter),
       gst_mode: mode,
+      export_with_tax: b(exportWithTax),
+      currency,
+      fx_rate: currency ? fx : null,
       itc_eligible: input.itc_eligible === undefined ? 1 : b(input.itc_eligible),
       reason: input.reason ?? null,
       return_expected: b(input.return_expected),
@@ -413,8 +444,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,fc_rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@fc_rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate)`);
     computed.forEach((l, i) => {
       const res = insL.run({
         document_id: docId,
@@ -426,6 +457,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         uom: l.uom,
         qty: Number(l.qty),
         rate: l.rate,
+        fc_rate: l.fc_rate,
         discount_pct: l.discount_pct ?? 0,
         taxable: l.taxable,
         gst_rate: l.gst_rate,
@@ -742,6 +774,9 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
     against_id: src.id,
     place_of_supply: src.place_of_supply,
     gst_mode: gstMode,
+    export_with_tax: src.export_with_tax,
+    currency: src.currency,
+    fx_rate: src.fx_rate,
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
     bill_to: src.bill_to,
@@ -799,6 +834,7 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
     uom: l.uom,
     qty: r3(qty),
     rate: l.rate,
+    fc_rate: l.fc_rate,
     discount_pct: l.discount_pct,
     gst_rate: l.gst_rate || undefined,
     lot_no: l.lot_no,
@@ -1046,7 +1082,7 @@ export interface PostResult {
   warnings: string[];
 }
 
-export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean; silent?: boolean } = {}): PostResult {
+export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean; silent?: boolean; /** Post even if it takes the customer over their credit limit. */ confirmCredit?: boolean } = {}): PostResult {
   const settings = getSettings(db);
   const run = db.transaction((): PostResult => {
     const doc = getDocument(db, id);
@@ -1060,6 +1096,14 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     }
     if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
+    // Credit limit (a warning, not a block): ask first, then post with confirmCredit.
+    if (doc.doc_type === 'SALES_INVOICE' && doc.party_id) {
+      const cs = creditStatus(db, doc.party_id, doc.total, id);
+      if (cs?.over) {
+        if (!opts.confirmCredit) throw creditLimitError(cs);
+        warnings.push(`Posted over the credit limit: ${cs.message}`);
+      }
+    }
     if (info.side === 'money') validateMoney(db, doc);
     // Inward notes, outward challans and returns may carry free-text lines (e.g. a gauge sent for calibration).
     const freeText = doc.doc_type === 'MISC_INWARD' || doc.doc_type === 'OUTWARD_CHALLAN' || doc.doc_type === 'MATERIAL_IN';

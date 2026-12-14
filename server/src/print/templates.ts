@@ -4,6 +4,7 @@ import { getDocument, UserError } from '../engine/documents.js';
 import { DOC_TYPES } from '../engine/doctypes.js';
 import { amountInWords, STATES } from '../engine/tax.js';
 import { renderVoucherHtml } from './statements.js';
+import { exportDeclaration } from '../engine/salesmasters.js';
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -68,7 +69,14 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   const top = letterhead ? Number(s.letterhead_top_cm || 3.5) : 1;
   const bottom = letterhead ? Number(s.letterhead_bottom_cm || 2.6) : 1;
   const priced = info.priced;
-  const showTax = priced && (d.gst_mode === 'gst' || d.gst_mode === 'rcm');
+  const showTax = priced && (d.gst_mode === 'gst' || d.gst_mode === 'rcm' || (d.gst_mode === 'export' && !!d.export_with_tax));
+  // Export: the LUT / with-IGST declaration, and line rates in the invoice currency next to the rupee figures.
+  const exportNote = priced && info.side === 'sales' ? exportDeclaration(db, d) : '';
+  const cur = priced && d.currency && d.fx_rate ? d.currency : '';
+  const fc = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fcAmount = (l: { qty: number; fc_rate: number | null; discount_pct: number; rate: number }) =>
+    Math.round(l.qty * (l.fc_rate ?? l.rate / 100 / Number(d.fx_rate)) * (1 - (l.discount_pct || 0) / 100) * 100) / 100;
+  const fcGoods = cur ? d.lines.reduce((a, l) => a + fcAmount(l), 0) : 0;
   const inter = d.is_interstate === 1;
   const title = PRINT_TITLES[d.doc_type] ?? info.label.toUpperCase();
   const partyLabel =
@@ -116,6 +124,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
       <td class="c">${esc(l.hsn)}</td>
       <td class="r">${qtyFmt(shown(l).qty)}</td>
       <td class="c">${esc(shown(l).uom)}</td>
+      ${cur ? `<td class="r">${l.fc_rate !== null ? fc(l.fc_rate) : ''}</td><td class="r">${fc(fcAmount(l))}</td>` : ''}
       ${priced ? `<td class="r">${inr(shown(l).rate)}</td><td class="r">${inr(l.taxable)}</td>` : ''}
       ${showTax ? `<td class="c">${l.gst_rate}%</td><td class="r">${inr(l.cgst + l.sgst + l.igst)}</td>` : ''}
       ${priced ? `<td class="r">${inr(l.total)}</td>` : ''}
@@ -185,7 +194,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   </div>
   <table>
     <thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>UOM</th>
-      ${priced ? '<th>Rate</th><th>Taxable</th>' : ''}${showTax ? '<th>GST</th><th>Tax</th>' : ''}${priced ? '<th>Amount</th>' : ''}</tr></thead>
+      ${cur ? `<th>Rate ${esc(cur)}</th><th>Amount ${esc(cur)}</th>` : ''}${priced ? `<th>Rate${cur ? ' ₹' : ''}</th><th>Taxable${cur ? ' ₹' : ''}</th>` : ''}${showTax ? '<th>GST</th><th>Tax</th>' : ''}${priced ? '<th>Amount</th>' : ''}</tr></thead>
     <tbody>${lines}</tbody>
   </table>
   ${rule55Block}
@@ -204,6 +213,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
             : ''
         }
         ${d.terms || (info.side === 'sales' && s.default_terms) ? `<div style="margin-top:8px"><div class="lbl">Terms</div><div style="white-space:pre-line">${esc(d.terms || s.default_terms)}</div></div>` : ''}
+        ${exportNote ? `<div style="margin-top:8px"><b>${esc(exportNote)}</b></div>` : ''}
         ${declaration ? `<div style="margin-top:8px"><div class="lbl">Declaration</div><div class="small">${esc(declaration)}</div></div>` : ''}
       </div><div>
         <table class="totals">
@@ -212,6 +222,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
           ${inter ? `<tr><td>IGST</td><td class="r">${inr(d.igst)}</td></tr>` : `<tr><td>CGST</td><td class="r">${inr(d.cgst)}</td></tr><tr><td>SGST</td><td class="r">${inr(d.sgst)}</td></tr>`}
           ${d.round_off ? `<tr><td>Round off</td><td class="r">${inr(d.round_off)}</td></tr>` : ''}
           <tr><td style="font-size:13px"><b>Total</b></td><td class="r" style="font-size:13px"><b>₹ ${inr(d.total)}</b></td></tr>
+          ${cur ? `<tr><td>Value of goods in ${esc(cur)}</td><td class="r">${esc(cur)} ${fc(fcGoods)}</td></tr><tr><td colspan="2" class="small">Exchange rate: 1 ${esc(cur)} = ₹ ${esc(d.fx_rate)}. Amounts in ₹ are the values for GST and the books.</td></tr>` : ''}
         </table>
         <div class="r" style="margin-top:18px">For <b>${esc(s.company_name)}</b></div>
         <div class="signbox">${stamp ? `<img class="stamp" src="${stamp}" alt="">` : ''}${signature ? `<img class="sig" src="${signature}" alt="">` : ''}</div>
