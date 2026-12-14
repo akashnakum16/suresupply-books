@@ -34,8 +34,9 @@ export default function DocumentList() {
   const status = sp.get('status') ?? '';
   const from = sp.get('from') ?? '';
   const to = sp.get('to') ?? '';
-  const params = new URLSearchParams({ ...(type !== 'ALL' && { type }), ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) });
-  const { data = [], isLoading } = useQuery({ queryKey: ['documents', type, q, status, from, to], queryFn: () => api.get<Row[]>(`/api/documents?${params}`) });
+  const pending = sp.get('pending') ?? '';
+  const params = new URLSearchParams({ ...(type !== 'ALL' && { type }), ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }), ...(pending && { pending }) });
+  const { data = [], isLoading } = useQuery({ queryKey: ['documents', type, q, status, from, to, pending], queryFn: () => api.get<Row[]>(`/api/documents?${params}`) });
   const info = meta.data?.docTypes[type];
   const priced = info ? info.priced : true;
   const set = (k: string, v: string) => {
@@ -66,6 +67,12 @@ export default function DocumentList() {
           <Stat label="Drafts not posted" value={data.filter((r) => r.status === 'draft').length} tone={data.some((r) => r.status === 'draft') ? 'bad' : undefined} />
           <Stat label="This month" value={priced ? inrShort(posted.filter((r) => r.doc_date.startsWith(thisMonth)).reduce((a, r) => a + r.total, 0)) : posted.filter((r) => r.doc_date.startsWith(thisMonth)).length} />
           {priced && <Stat label="All posted (incl. GST)" value={inrShort(sum('total'))} />}
+        </div>
+      )}
+      {pending === 'credit_note' && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Goods came back on these returns, but no credit note has been made for all of them yet. Open one and use <b>Make › Credit Note</b>.{' '}
+          <button className="underline" onClick={() => set('pending', '')}>Show all returns</button>
         </div>
       )}
       <div className="mb-3 flex flex-wrap gap-2">

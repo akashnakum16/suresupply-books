@@ -1,16 +1,18 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
-import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType, isWriteOff } from './doctypes.js';
 import { challanPurposes, inwardCategories } from './lists.js';
 
 /** Party code shown on a document: customer code on sales documents, vendor code otherwise. */
 const SALES_TYPES = Object.entries(DOC_TYPES).filter(([, t]) => t.side === 'sales').map(([k]) => `'${k}'`).join(',');
 const PARTY_CODE_SQL = `CASE WHEN d.doc_type IN (${SALES_TYPES}) THEN COALESCE(p.customer_code, p.vendor_code, p.code) ELSE COALESCE(p.vendor_code, p.customer_code, p.code) END`;
 import { autoAllocate, validateAllocations } from './allocations.js';
-import { qcOnInward } from './qc.js';
+import { heldAt, qcOnInward } from './qc.js';
+import { avgCosts } from './stock.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
+import { PRICE_LIST_TYPES, creditLimitError, creditStatus, normCurrency, saleRate } from './salesmasters.js';
 import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
 export class UserError extends Error {
@@ -28,7 +30,10 @@ export interface LineIn {
   hsn?: string | null;
   uom?: string | null;
   qty: number;
-  rate: number; // paise
+  /** Paise. Sales documents: left out (null) on a line with an item, the customer's price-list rate is used. */
+  rate: number;
+  /** Export invoices in a foreign currency: the rate in that currency; `rate` is then worked out in INR. */
+  fc_rate?: number | null;
   discount_pct?: number;
   gst_rate?: number;
   lot_no?: string | null;
@@ -52,7 +57,19 @@ export interface LineIn {
   lots?: LotPick[] | null;
   /** Sales side: how the unit rate is built up from cost heads (RM, process, jigs, logistics…). Rate = their sum. */
   breakup?: { head: string; amount: number }[] | null;
+  /**
+   * Purchase documents: the line as entered in the item's purchase unit (e.g. 10 Kg at ₹100 per Kg).
+   * When given, qty / rate / uom are worked out in the stock unit from these (see PURCHASE_UNIT_TYPES).
+   * A line whose uom is the item's purchase unit is read the same way, with qty and rate per purchase unit.
+   */
+  entered_qty?: number | null;
+  entered_unit?: string | null;
+  /** Paise per purchase unit. */
+  entered_rate?: number | null;
 }
+
+/** Documents on which a line can be entered in the item's purchase unit. Stock is always kept in the item's uom. */
+export const PURCHASE_UNIT_TYPES: DocType[] = ['PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
 
 export interface DocIn {
   /** Bank or cash account on receipts, payments, contra and paid expenses. */
@@ -74,11 +91,18 @@ export interface DocIn {
   against_id?: number | null;
   place_of_supply?: string | null;
   gst_mode?: GstMode;
+  /** Export invoices: IGST charged and paid (1) or under LUT / bond without payment (0). */
+  export_with_tax?: boolean | number;
+  /** Export invoices: foreign currency code (USD…) and rupees per unit. Blank = rupees. */
+  currency?: string | null;
+  fx_rate?: number | null;
   itc_eligible?: boolean | number;
   reason?: string | null;
   return_expected?: boolean | number;
   return_due?: string | null;
   affects_stock?: boolean | number | null;
+  /** Let lines go above what is still open on their source line (invoice over challan, GRN over PO). */
+  allow_extra?: boolean | number;
   ship_to?: string | null;
   /** Billing address picked from the party's address book (blank = the party's default). */
   bill_to?: string | null;
@@ -109,11 +133,15 @@ export interface DocRow {
   place_of_supply: string | null;
   is_interstate: number;
   gst_mode: GstMode;
+  export_with_tax: number;
+  currency: string | null;
+  fx_rate: number | null;
   itc_eligible: number;
   reason: string | null;
   return_expected: number;
   return_due: string | null;
   affects_stock: number | null;
+  allow_extra?: number | null;
   freight: number;
   round_off: number;
   taxable: number;
@@ -156,6 +184,7 @@ export interface LineRow {
   uom: string | null;
   qty: number;
   rate: number;
+  fc_rate: number | null;
   discount_pct: number;
   taxable: number;
   gst_rate: number;
@@ -175,6 +204,10 @@ export interface LineRow {
   trace_code: string | null;
   /** JSON: [{ head, amount }] unit-rate build-up from cost heads. */
   breakup: string | null;
+  /** Purchase unit figures as entered (qty / uom / rate hold the stock-unit figures). */
+  entered_qty: number | null;
+  entered_unit: string | null;
+  entered_rate: number | null;
 }
 
 interface ItemRow {
@@ -188,6 +221,8 @@ interface ItemRow {
   track_lots: number;
   purchase_account_id: number | null;
   sales_account_id: number | null;
+  purchase_unit: string | null;
+  purchase_factor: number | null;
 }
 
 const b = (v: unknown) => (v ? 1 : 0);
@@ -195,6 +230,32 @@ const b = (v: unknown) => (v ? 1 : 0);
 function item(db: DB, id: number | null | undefined): ItemRow | undefined {
   if (!id) return undefined;
   return db.prepare('SELECT * FROM items WHERE id = ?').get(id) as ItemRow | undefined;
+}
+
+/**
+ * A purchase line entered in the item's purchase unit: { qty, rate } as entered (rate in paise per
+ * purchase unit) and how many stock units make one purchase unit. Null when the line is in the stock unit.
+ */
+function purchaseUnitEntry(it: ItemRow | undefined, l: LineIn, docType: DocType, pos: number) {
+  if (!it || !PURCHASE_UNIT_TYPES.includes(docType)) return null;
+  const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const typed = String(l.entered_unit ?? '').trim();
+  const unit = typed || (same(l.uom, it.purchase_unit) && !same(l.uom, it.uom) ? String(l.uom).trim() : '');
+  if (!unit || same(unit, it.uom)) return null;
+  const factor = Number(it.purchase_factor);
+  if (!same(unit, it.purchase_unit) || !(factor > 0)) {
+    throw new UserError(
+      `Line ${pos} (${it.name}): ${it.name} is kept in ${it.uom}${it.purchase_unit && factor > 0 ? ` and bought in ${it.purchase_unit}` : ''}, not ${unit}. ` +
+        (it.purchase_unit ? '' : 'Set its purchase unit on the item first.'),
+    );
+  }
+  const fromEntered = typed && l.entered_qty != null;
+  return {
+    unit: it.purchase_unit!,
+    factor,
+    qty: Number(fromEntered ? l.entered_qty : l.qty),
+    rate: Math.round(Number(fromEntered && l.entered_rate != null ? l.entered_rate : l.rate) * 100) / 100,
+  };
 }
 
 function partyRow(db: DB, id: number | null | undefined) {
@@ -228,6 +289,14 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const pos = input.place_of_supply || party?.state_code || settings.state_code;
     const mode: GstMode = info.priced ? (input.gst_mode ?? 'gst') : 'non_gst';
     const inter = mode === 'export' ? true : isInterstate(settings.state_code, pos);
+    // Export with IGST paid is taxed like an inter-state supply; under LUT / bond it carries no tax.
+    const exportWithTax = mode === 'export' && !!input.export_with_tax && info.side === 'sales';
+    const calcMode: GstMode = exportWithTax ? 'gst' : mode;
+    // Foreign-currency export: line rates are entered in that currency and converted to INR here.
+    const currency = mode === 'export' && info.side === 'sales' ? normCurrency(input.currency) : null;
+    const fx = currency ? Number(input.fx_rate) : 0;
+    if (currency && !(fx > 0)) throw new UserError(`Enter the exchange rate: rupees for one ${currency}`);
+    const priceList = PRICE_LIST_TYPES.includes(input.doc_type);
 
     const isMoney = MONEY_TYPES.includes(input.doc_type);
     const lines = (input.lines ?? [])
@@ -237,30 +306,53 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       );
     // Cost components point at another line by its position in the input; map that to the saved line number.
     const newNo = new Map(lines.map((l, i) => [l._pos, i + 1]));
-    const computed = lines.map((l) => {
+    const assembly = input.doc_type === 'ASSEMBLY';
+    const computed = lines.map((l, idx) => {
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
       const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
       const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
-      const rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
+      const fcRate = currency && l.fc_rate !== null && l.fc_rate !== undefined && String(l.fc_rate) !== '' ? Number(l.fc_rate) : null;
+      // No rate sent for an item on a sales document: the customer's own rate (price list), else the item's sale rate.
+      const listed = priceList && (l.rate === null || l.rate === undefined) && !l.against_line_id ? saleRate(db, input.party_id, l.item_id, input.doc_date).rate : null;
+      let rate =
+        fcRate !== null ? Math.round(fcRate * fx * 100 * 100) / 100
+        : parts.length ? Math.round(built * 100) / 100
+        : Math.round((Number(listed ?? l.rate) || 0) * 100) / 100;
+      let qty = Number(l.qty);
+      // Bought in another unit (10 Kg): GST is worked on what was entered, stock is kept in the item's unit (30 Nos).
+      const pu = purchaseUnitEntry(it, l, input.doc_type, l._pos);
+      if (pu) {
+        qty = Math.round(pu.qty * pu.factor * 1e6) / 1e6;
+        rate = Math.round((pu.rate / pu.factor) * 10000) / 10000;
+      }
       const t = info.priced
-        ? computeLine({ qty: Number(l.qty), rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
-        : { taxable: Math.round(Number(l.qty) * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(Number(l.qty) * rate) };
+        ? computeLine({ qty: pu ? pu.qty : qty, rate: pu ? pu.rate : rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, calcMode)
+        : { taxable: Math.round(qty * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(qty * rate) };
       return {
         ...l,
+        qty,
         description: l.description ?? it?.name ?? null,
         hsn: l.hsn ?? it?.hsn ?? null,
-        uom: l.uom ?? it?.uom ?? null,
-        gst_rate: info.priced && (mode === 'gst' || mode === 'rcm') ? gst : 0,
+        uom: pu ? it!.uom : (l.uom ?? it?.uom ?? null),
+        gst_rate: info.priced && (calcMode === 'gst' || calcMode === 'rcm') ? gst : 0,
         rate,
-        component_of: input.doc_type === 'PURCHASE_BILL' && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
+        fc_rate: fcRate,
+        entered_qty: pu ? pu.qty : null,
+        entered_unit: pu ? pu.unit : null,
+        entered_rate: pu ? pu.rate : null,
+        // Assembly: line 1 is the finished item, every other line a part used to make it.
+        direction: assembly ? (idx === 0 ? 1 : -1) : l.direction,
+        component_of: assembly
+          ? idx === 0 ? null : 1
+          : (input.doc_type === 'PURCHASE_BILL' || input.doc_type === 'GRN') && l.component_of ? (newNo.get(Number(l.component_of)) ?? null) : null,
         breakup: parts.length && info.side === 'sales' ? JSON.stringify(parts.map((b) => ({ head: String(b.head).trim(), amount: Math.round(Number(b.amount) * 100) / 100 }))) : null,
         ...t,
       };
     });
     const freight = Math.round(input.freight ?? 0);
     const totals = info.priced
-      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', mode, inter)
+      ? computeTotals(computed, freight, settings.round_off_invoices === 'Y' && info.side === 'sales', calcMode, inter)
       : { taxable: computed.reduce((a, l) => a + l.taxable, 0), cgst: 0, sgst: 0, igst: 0, total: computed.reduce((a, l) => a + l.total, 0), round_off: 0 };
     const tds = Math.round(Number(input.tds_amount) || 0);
     if (input.doc_type === 'RECEIPT' || input.doc_type === 'PAYMENT') {
@@ -299,11 +391,15 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       place_of_supply: pos,
       is_interstate: b(inter),
       gst_mode: mode,
+      export_with_tax: b(exportWithTax),
+      currency,
+      fx_rate: currency ? fx : null,
       itc_eligible: input.itc_eligible === undefined ? 1 : b(input.itc_eligible),
       reason: input.reason ?? null,
       return_expected: b(input.return_expected),
       return_due: returnDue,
       affects_stock: input.affects_stock === null || input.affects_stock === undefined ? null : b(input.affects_stock),
+      allow_extra: b(input.allow_extra),
       ship_to: input.ship_to ?? null,
       bill_to: input.bill_to ?? null,
       terms: input.terms ?? null,
@@ -333,6 +429,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       if (input.doc_no) {
         db.prepare('UPDATE documents SET doc_no = ? WHERE id = ?').run(input.doc_no, docId);
       }
+      // A reopened (amended) document keeps its stock entries until it is posted again; they lose their line link meanwhile.
+      db.prepare('UPDATE stock_entries SET line_id = NULL WHERE line_id IN (SELECT id FROM document_lines WHERE document_id = ?)').run(docId);
       db.prepare('DELETE FROM document_lines WHERE document_id = ?').run(docId);
     } else {
       const docNo = input.doc_no?.trim() || nextDocNo(db, input.doc_type, input.doc_date, input.party_id ?? null);
@@ -346,8 +444,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,fc_rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@fc_rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate)`);
     computed.forEach((l, i) => {
       const res = insL.run({
         document_id: docId,
@@ -359,6 +457,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         uom: l.uom,
         qty: Number(l.qty),
         rate: l.rate,
+        fc_rate: l.fc_rate,
         discount_pct: l.discount_pct ?? 0,
         taxable: l.taxable,
         gst_rate: l.gst_rate,
@@ -376,6 +475,9 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         vendor_series: l.vendor_series?.trim() || null,
         batch_no: l.batch_no?.trim() || null,
         trace_code: l.trace_code?.trim() || null,
+        entered_qty: l.entered_qty,
+        entered_unit: l.entered_unit,
+        entered_rate: l.entered_rate,
       });
       if (l.lots?.length) saveLineLots(db, Number(res.lastInsertRowid), l.lots);
     });
@@ -416,13 +518,7 @@ export function getDocument(db: DB, id: number) {
     )
     .all(id) as (LineRow & { item_code: string | null; item_type: string | null; against_doc_no: string | null; against_doc_type: string | null; lots?: LotPick[] })[];
   for (const l of lines) l.lots = lineLots(db, l.id);
-  const linked = db
-    .prepare(
-      `SELECT DISTINCT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, d.total FROM documents d
-        WHERE d.against_id = ? OR d.id IN (SELECT document_id FROM document_lines WHERE against_line_id IN
-              (SELECT id FROM document_lines WHERE document_id = ?)) ORDER BY d.doc_date`,
-    )
-    .all(id, id);
+  const linked = documentTrail(db, id);
   const fulfilment = lineFulfilment(db, id);
   const allocations = db
     .prepare(
@@ -439,6 +535,49 @@ export function getDocument(db: DB, id: number) {
   return { ...doc, extra: doc.extra ? JSON.parse(doc.extra) : null, lines, linked, fulfilment, allocations, settledBy };
 }
 
+type TrailDoc = { id: number; doc_type: DocType; doc_no: string; doc_date: string; status: string; total: number; rel: 'source' | 'next' };
+
+/**
+ * Every document this one came from (PO -> GRN -> bill) and every document that came from it,
+ * however many steps away, so each document links to its source and to what followed.
+ */
+export function documentTrail(db: DB, id: number): TrailDoc[] {
+  const up = db.prepare(
+    `SELECT DISTINCT sd.id FROM document_lines l JOIN document_lines sl ON sl.id = l.against_line_id JOIN documents sd ON sd.id = sl.document_id
+      WHERE l.document_id = ? UNION SELECT against_id FROM documents WHERE id = ? AND against_id IS NOT NULL`,
+  );
+  const down = db.prepare(
+    `SELECT DISTINCT l.document_id AS id FROM document_lines l JOIN document_lines sl ON sl.id = l.against_line_id
+      WHERE sl.document_id = ? UNION SELECT id FROM documents WHERE against_id = ?`,
+  );
+  const walk = (stmt: typeof up) => {
+    const seen = new Set<number>([id]);
+    const out: number[] = [];
+    let frontier = [id];
+    for (let depth = 0; frontier.length && depth < 8; depth++) {
+      const next: number[] = [];
+      for (const f of frontier) {
+        for (const r of stmt.all(f, f) as { id: number }[]) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          out.push(r.id);
+          next.push(r.id);
+        }
+      }
+      frontier = next;
+    }
+    return out;
+  };
+  const sources = walk(up);
+  const nexts = walk(down).filter((x) => !sources.includes(x));
+  const get = db.prepare('SELECT id, doc_type, doc_no, doc_date, status, total FROM documents WHERE id = ?');
+  const rows = (ids: number[], rel: TrailDoc['rel']) =>
+    ids
+      .map((x) => ({ ...(get.get(x) as Omit<TrailDoc, 'rel'>), rel }))
+      .sort((a, b) => a.doc_date.localeCompare(b.doc_date) || a.id - b.id);
+  return [...rows(sources, 'source'), ...rows(nexts, 'next')];
+}
+
 export interface ListFilter {
   type?: string;
   party_id?: number;
@@ -446,9 +585,17 @@ export interface ListFilter {
   from?: string;
   to?: string;
   q?: string;
+  /** 'credit_note': customer returns still waiting for their credit note. */
+  pending?: string;
   limit?: number;
   offset?: number;
 }
+
+/** Posted customer returns with goods not yet covered by a posted credit note. */
+export const RETURNS_WITHOUT_CN_SQL = `SELECT r.id FROM documents r JOIN document_lines rl ON rl.document_id = r.id
+   WHERE r.doc_type = 'CUSTOMER_RETURN' AND r.status = 'posted'
+     AND rl.qty - COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                             WHERE c.against_line_id = rl.id AND cd.status = 'posted' AND cd.doc_type = 'CREDIT_NOTE'), 0) > 0.0005`;
 
 export function listDocuments(db: DB, f: ListFilter) {
   const where: string[] = [];
@@ -473,6 +620,8 @@ export function listDocuments(db: DB, f: ListFilter) {
     where.push('d.doc_date <= @to');
     args.to = f.to;
   }
+  // Customer returns whose goods came back but no credit note has been raised for all of them yet.
+  if (f.pending === 'credit_note') where.push(`d.id IN (${RETURNS_WITHOUT_CN_SQL})`);
   if (f.q) {
     where.push('(d.doc_no LIKE @q OR d.party_ref LIKE @q OR p.name LIKE @q OR d.payee LIKE @q)');
     args.q = `%${f.q}%`;
@@ -508,78 +657,402 @@ export function lineFulfilment(db: DB, docId: number) {
 // Convert (create a draft of target type from a source document)
 // ---------------------------------------------------------------------------
 
-export function convertDocument(db: DB, sourceId: number, target: DocType, date?: string): number {
-  const src = getDocument(db, sourceId);
-  if (!src) throw new UserError('Source document not found');
-  if (src.status === 'cancelled') throw new UserError('Cannot convert a cancelled document');
+/** Sources that can be combined into one target document (one vendor bill for several GRNs, one invoice for several challans). */
+const MERGEABLE: [DocType, DocType][] = [
+  ['GRN', 'PURCHASE_BILL'],
+  ['MISC_INWARD', 'PURCHASE_BILL'],
+  ['DELIVERY_CHALLAN', 'SALES_INVOICE'],
+  ['OUTWARD_CHALLAN', 'SALES_INVOICE'],
+];
+
+/** Qty already carried from a line into child documents of these types (drafts count, cancelled don't). */
+function childQty(db: DB, lineId: number, types: string[], opts: { stockOnly?: boolean; noStockOnly?: boolean } = {}): number {
+  const ph = types.map(() => '?').join(',');
+  const extra = opts.stockOnly
+    ? "AND COALESCE(c.skip_stock,0) = 0 AND NOT (d.doc_type = 'VENDOR_DEBIT_NOTE' AND COALESCE(d.affects_stock,0) != 1)"
+    : opts.noStockOnly
+      ? "AND (c.skip_stock = 1 OR (d.doc_type = 'VENDOR_DEBIT_NOTE' AND COALESCE(d.affects_stock,0) != 1))"
+      : '';
+  return (
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+          WHERE c.against_line_id = ? AND d.status != 'cancelled' AND d.doc_type IN (${ph}) AND c.component_of IS NULL ${extra}`,
+      )
+      .get(lineId, ...types) as { q: number }
+  ).q;
+}
+
+/** Goods sent back to the vendor from Quality Check (Rejected › Return), per inward line. */
+export function qcReturnedQty(db: DB, lineId: number): number {
+  return (
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(q.qty),0) AS q FROM qc_checks q JOIN documents d ON d.id = q.document_id
+          WHERE q.line_id = ? AND q.action = 'return' AND d.status = 'posted'`,
+      )
+      .get(lineId) as { q: number }
+  ).q;
+}
+
+function rejectedQty(db: DB, itemId: number, lot: string | null): number {
+  if (!lot) return 0;
+  return (
+    db
+      .prepare(`SELECT COALESCE(SUM(qty),0) AS q FROM stock_entries WHERE item_id = ? AND lot_no = ? AND location_id = ?`)
+      .get(itemId, lot, locationId(db, 'REJ')) as { q: number }
+  ).q;
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+export function convertDocument(db: DB, sourceId: number | number[], target: DocType, date?: string): number {
+  const ids = [...new Set((Array.isArray(sourceId) ? sourceId : [sourceId]).map(Number))];
+  if (!ids.length) throw new UserError('Pick the document to create this from');
+  const srcs = ids.map((i) => {
+    const s = getDocument(db, i);
+    if (!s) throw new UserError('Source document not found');
+    if (s.status === 'cancelled') throw new UserError(`Cannot convert a cancelled document (${s.doc_no})`);
+    return s;
+  });
+  const src = srcs[0];
   const tInfo = DOC_TYPES[target];
   if (!tInfo.from.includes(src.doc_type)) throw new UserError(`${tInfo.label} cannot be created from ${DOC_TYPES[src.doc_type].label}`);
-
-  // An outward challan line is closed by an invoice (approved) or a return, so both use up its qty.
-  const closing: string[] = src.doc_type === 'OUTWARD_CHALLAN' ? ['SALES_INVOICE', 'MATERIAL_IN'] : [target];
+  if (srcs.length > 1) {
+    if (!MERGEABLE.some(([a, b]) => a === src.doc_type && b === target)) {
+      throw new UserError(`Only GRNs or inward notes can go on one vendor bill, and challans on one invoice`);
+    }
+    for (const s of srcs) {
+      if (s.doc_type !== src.doc_type) throw new UserError('Pick documents of the same kind');
+      if (s.party_id !== src.party_id) throw new UserError(`${s.doc_no} is for another party. One bill or invoice is for one party.`);
+      if (s.status !== 'posted') throw new UserError(`${s.doc_no} is not posted yet`);
+    }
+  }
   if (target === 'SALES_INVOICE' && src.party_id) {
     const p = partyRow(db, src.party_id);
     if (p && !p.is_customer) throw new UserError(`${p.name} is not marked as a customer. Tick "Customer" on the party first.`);
   }
-  const used = new Map<number, number>();
-  for (const f of src.fulfilment) if (closing.includes(f.doc_type)) used.set(f.line_id, (used.get(f.line_id) ?? 0) + f.qty);
 
-  // Non-stock inward -> bill: each line goes to its own ledger head, else the category's default
-  // (fixed asset or indirect expense), never Purchases - Goods.
-  const catTag = src.doc_type === 'MISC_INWARD' ? inwardCategories(db).find((c) => c.name === src.reason)?.account : undefined;
-  const defaultAcc = (l: LineRow) =>
-    l.account_id ?? item(db, l.item_id)?.purchase_account_id ?? (src.doc_type === 'MISC_INWARD' ? systemAccount(db, catTag ?? 'MISC_EXP') : null);
+  let affectsStock: number | null | undefined;
+  let reason: string | null | undefined;
   const lines: LineIn[] = [];
-  for (const l of src.lines) {
-    const pending = l.qty - (used.get(l.id) ?? 0);
-    if (pending <= 0.0005) continue;
-    lines.push({
-      item_id: l.item_id,
-      account_id: target === 'PURCHASE_BILL' ? defaultAcc(l) : l.account_id,
-      description: l.description,
-      hsn: l.hsn,
-      uom: l.uom,
-      qty: Math.round(pending * 1000) / 1000,
-      rate: l.rate,
-      discount_pct: l.discount_pct,
-      gst_rate: l.gst_rate || undefined,
-      lot_no: l.lot_no,
-      vendor_series: l.vendor_series,
-      // An invoice for goods on a challan keeps the challan's customer batch.
-      batch_no: target === 'SALES_INVOICE' ? l.batch_no : null,
-      trace_code: target === 'SALES_INVOICE' ? l.trace_code : null,
-      breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
-      skip_stock:
-        (src.doc_type === 'GRN' && target === 'PURCHASE_BILL') ||
-        ((src.doc_type === 'DELIVERY_CHALLAN' || src.doc_type === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE')
-          ? 1
-          : 0,
-      against_line_id: l.id,
-    });
+  for (const s of srcs) {
+    const r = pendingLines(db, s, target);
+    lines.push(...r.lines);
+    if (r.affects_stock !== undefined) affectsStock = r.affects_stock;
+    if (r.reason !== undefined) reason = r.reason;
   }
-  if (!lines.length) throw new UserError(`Nothing pending on ${src.doc_no} for a new ${tInfo.label}`);
+  if (!lines.length) throw new UserError(`Nothing pending on ${srcs.map((s) => s.doc_no).join(', ')} for a new ${tInfo.label}`);
 
+  const nos = srcs.map((s) => s.doc_no).join(', ');
   const partyRef =
     src.doc_type === 'SALES_ORDER' || src.doc_type === 'DELIVERY_CHALLAN' ? src.party_ref : src.doc_type === 'OUTWARD_CHALLAN' ? null : src.doc_no;
   // A challan is often made without GST; the invoice for approved goods must carry GST.
-  const gstMode = src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' && src.gst_mode === 'non_gst' ? 'gst' : src.gst_mode;
+  let gstMode: GstMode =
+    (src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' && src.gst_mode === 'non_gst') || (src.doc_type === 'MATERIAL_OUT' && target === 'GRN') ? 'gst' : src.gst_mode;
+  // A credit note for returned goods is priced like the invoice they were sold on (the return itself has no prices).
+  if (src.doc_type === 'CUSTOMER_RETURN' && target === 'CREDIT_NOTE') {
+    const inv = db
+      .prepare(
+        `SELECT d.gst_mode FROM document_lines rl JOIN document_lines il ON il.id = rl.against_line_id JOIN documents d ON d.id = il.document_id
+          WHERE rl.document_id = ? AND d.doc_type = 'SALES_INVOICE' LIMIT 1`,
+      )
+      .get(src.id) as { gst_mode: GstMode } | undefined;
+    gstMode = inv?.gst_mode ?? 'gst';
+  }
+  const notes =
+    src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE'
+      ? `Goods sent on challan ${nos}${srcs.length === 1 ? ` dated ${src.doc_date}` : ''}`
+      : srcs.length > 1
+        ? `Against ${srcs.map((s) => `${s.doc_no} (${s.doc_date})`).join(', ')}`
+        : undefined;
   return saveDocument(db, {
     doc_type: target,
     doc_date: date ?? new Date().toISOString().slice(0, 10),
     party_id: src.party_id,
-    party_ref: target === 'GRN' || target === 'PURCHASE_BILL' ? null : partyRef,
+    party_ref: target === 'GRN' || target === 'PURCHASE_BILL' ? null : srcs.length > 1 && src.doc_type !== 'DELIVERY_CHALLAN' ? nos : partyRef,
     against_id: src.id,
     place_of_supply: src.place_of_supply,
     gst_mode: gstMode,
+    export_with_tax: src.export_with_tax,
+    currency: src.currency,
+    fx_rate: src.fx_rate,
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
     bill_to: src.bill_to,
     terms: src.terms,
-    return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' ? 0 : src.return_expected,
-    reason: target === 'MATERIAL_IN' ? `Return against ${src.doc_no}` : target === 'SALES_INVOICE' ? null : src.reason,
-    notes: src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' ? `Goods sent on challan ${src.doc_no} dated ${src.doc_date}` : undefined,
+    return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' || target === 'GRN' || target === 'STOCK_ADJUSTMENT' ? 0 : src.return_expected,
+    reason:
+      reason !== undefined
+        ? reason
+        : target === 'STOCK_ADJUSTMENT'
+          ? 'Lost at vendor'
+          : target === 'MATERIAL_IN'
+          ? `Return against ${src.doc_no}`
+          : target === 'SALES_INVOICE' || target === 'GRN' || target === 'VENDOR_DEBIT_NOTE' || target === 'CREDIT_NOTE'
+            ? null
+            : src.reason,
+    affects_stock: affectsStock,
+    notes,
     lines,
   });
+}
+
+/** Other posted documents of the same kind and party with something still open, to put on the same bill or invoice. */
+export function mergeCandidates(db: DB, id: number, target: DocType) {
+  const d = db.prepare('SELECT id, doc_type, party_id FROM documents WHERE id = ?').get(id) as { id: number; doc_type: DocType; party_id: number | null } | undefined;
+  if (!d || !MERGEABLE.some(([a, b]) => a === d.doc_type && b === target)) return [];
+  const rows = db
+    .prepare(
+      `SELECT id, doc_no, doc_date, party_ref, total FROM documents
+        WHERE doc_type = ? AND party_id IS ? AND status = 'posted' AND id != ? ORDER BY doc_date, id`,
+    )
+    .all(d.doc_type, d.party_id, id) as { id: number; doc_no: string; doc_date: string; party_ref: string | null; total: number }[];
+  return rows
+    .map((r) => {
+      const lines = pendingLines(db, getDocument(db, r.id)!, target).lines;
+      return { ...r, pending_qty: r3(lines.reduce((a, l) => a + Number(l.qty), 0)), pending_lines: lines.length };
+    })
+    .filter((r) => r.pending_lines > 0);
+}
+
+type SrcDoc = NonNullable<ReturnType<typeof getDocument>>;
+type SrcLine = SrcDoc['lines'][number];
+
+/** The lines still open on one source document for a new document of type `target`. */
+function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; affects_stock?: number | null; reason?: string | null } {
+  const T = src.doc_type;
+  // Non-stock inward -> bill: each line goes to its own ledger head, else the category's default
+  // (fixed asset or indirect expense), never Purchases - Goods.
+  const catTag = T === 'MISC_INWARD' ? inwardCategories(db).find((c) => c.name === src.reason)?.account : undefined;
+  const defaultAcc = (l: SrcLine) => l.account_id ?? item(db, l.item_id)?.purchase_account_id ?? (T === 'MISC_INWARD' ? systemAccount(db, catTag ?? 'MISC_EXP') : null);
+  const mk = (l: SrcLine, qty: number, o: Partial<LineIn> = {}): LineIn => ({
+    item_id: l.item_id,
+    account_id: target === 'PURCHASE_BILL' ? defaultAcc(l) : l.account_id,
+    description: l.description,
+    hsn: l.hsn,
+    uom: l.uom,
+    qty: r3(qty),
+    rate: l.rate,
+    fc_rate: l.fc_rate,
+    discount_pct: l.discount_pct,
+    gst_rate: l.gst_rate || undefined,
+    lot_no: l.lot_no,
+    vendor_series: l.vendor_series,
+    // An invoice for goods on a challan keeps the challan's customer batch.
+    batch_no: target === 'SALES_INVOICE' ? l.batch_no : null,
+    trace_code: target === 'SALES_INVOICE' ? l.trace_code : null,
+    breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
+    ...carryEntered(l, qty),
+    skip_stock:
+      (T === 'GRN' && target === 'PURCHASE_BILL') || ((T === 'DELIVERY_CHALLAN' || T === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE') ? 1 : 0,
+    against_line_id: l.id,
+    ...o,
+  });
+
+  // Customer PO -> invoice and PO -> bill: what already moved on a challan / GRN is billed against that
+  // challan / GRN (no second stock movement); only what never moved is billed against the order itself.
+  if ((T === 'PURCHASE_ORDER' && target === 'PURCHASE_BILL') || (T === 'SALES_ORDER' && target === 'SALES_INVOICE')) {
+    const moveType = T === 'PURCHASE_ORDER' ? 'GRN' : 'DELIVERY_CHALLAN';
+    const out: LineIn[] = [];
+    for (const l of src.lines) {
+      const moves = db
+        .prepare(
+          `SELECT c.*, d.status AS doc_status FROM document_lines c JOIN documents d ON d.id = c.document_id
+            WHERE c.against_line_id = ? AND d.doc_type = ? AND d.status != 'cancelled' AND c.component_of IS NULL
+            ORDER BY d.doc_date, c.id`,
+        )
+        .all(l.id, moveType) as (LineRow & { doc_status: string })[];
+      const direct = childQty(db, l.id, [target], { stockOnly: true });
+      // Older bills (and the Excel import) were linked to the order with "stock already moved" ticked.
+      let oldCover = childQty(db, l.id, [target]) - direct;
+      for (const m of moves) {
+        if (m.doc_status !== 'posted') continue;
+        let un = m.qty - childQty(db, m.id, [target]) - (moveType === 'GRN' ? qcReturnedQty(db, m.id) : childQty(db, m.id, ['CUSTOMER_RETURN']));
+        const c = Math.min(Math.max(un, 0), Math.max(oldCover, 0));
+        un -= c;
+        oldCover -= c;
+        if (un > 0.0005) {
+          out.push(mk(l, un, { against_line_id: m.id, skip_stock: 1, lot_no: m.lot_no, vendor_series: m.vendor_series, batch_no: target === 'SALES_INVOICE' ? m.batch_no : null, trace_code: target === 'SALES_INVOICE' ? m.trace_code : null }));
+        }
+      }
+      const rest = l.qty - moves.reduce((a, m) => a + m.qty, 0) - direct;
+      if (rest > 0.0005) out.push(mk(l, rest, { skip_stock: 0 }));
+    }
+    return { lines: out };
+  }
+
+  // Debit note for a bill: goods QC rejected are sent back on it (from rejected stock), and goods
+  // already sent back from Quality Check are debited without moving stock again.
+  if (T === 'PURCHASE_BILL' && target === 'VENDOR_DEBIT_NOTE') {
+    const qcLines: LineIn[] = [];
+    let anyRej = false;
+    for (const bl of src.lines) {
+      if (bl.component_of || item(db, bl.item_id)?.type !== 'stock') continue;
+      const origin = bl.against_doc_type === 'GRN' && bl.against_line_id ? (db.prepare('SELECT * FROM document_lines WHERE id = ?').get(bl.against_line_id) as LineRow) : bl;
+      const R = qcReturnedQty(db, origin.id);
+      const B = origin.id === bl.id ? bl.qty : childQty(db, origin.id, ['PURCHASE_BILL']);
+      const ret = Math.max(0, Math.min(R, B + R - origin.qty) - childQty(db, bl.id, ['VENDOR_DEBIT_NOTE'], { noStockOnly: true }));
+      const open = bl.qty - childQty(db, bl.id, ['VENDOR_DEBIT_NOTE']);
+      const rej = Math.max(0, Math.min(rejectedQty(db, bl.item_id!, origin.lot_no), open - ret));
+      if (ret > 0.0005) qcLines.push(mk(bl, ret, { skip_stock: 1 }));
+      if (rej > 0.0005) {
+        qcLines.push(mk(bl, rej, { skip_stock: 0, lot_no: origin.lot_no }));
+        anyRej = true;
+      }
+    }
+    if (qcLines.length) return { lines: qcLines, affects_stock: anyRej ? 1 : 0, reason: 'Quality Rejection' };
+  }
+
+  // What already used up each source line's qty.
+  const used = (l: SrcLine): number => {
+    if (T === 'PURCHASE_ORDER' && target === 'GRN') return childQty(db, l.id, ['GRN']) + childQty(db, l.id, ['PURCHASE_BILL'], { stockOnly: true });
+    if (T === 'SALES_ORDER' && target === 'DELIVERY_CHALLAN') return childQty(db, l.id, ['DELIVERY_CHALLAN']) + childQty(db, l.id, ['SALES_INVOICE'], { stockOnly: true });
+    // Goods the customer sent back before the invoice are not invoiced; returns of invoiced goods are still allowed.
+    if (T === 'DELIVERY_CHALLAN') return childQty(db, l.id, target === 'SALES_INVOICE' ? ['SALES_INVOICE', 'CUSTOMER_RETURN'] : [target]);
+    // An outward challan line is closed by an invoice (approved) or a return.
+    if (T === 'OUTWARD_CHALLAN') return childQty(db, l.id, ['SALES_INVOICE', 'MATERIAL_IN']);
+    // Job work: material comes back as it is, or is used up making the finished goods received on a GRN.
+    if (T === 'MATERIAL_OUT') return childQty(db, l.id, ['MATERIAL_IN', 'STOCK_ADJUSTMENT']) + consumedQty(db, l.id);
+    if (T === 'GRN' && target === 'PURCHASE_BILL') return childQty(db, l.id, ['PURCHASE_BILL']) + qcReturnedQty(db, l.id);
+    return childQty(db, l.id, [target]);
+  };
+  const out: LineIn[] = [];
+  for (const l of src.lines) {
+    // Raw material used up on a GRN is not billed by the vendor: it was ours.
+    if (T === 'GRN' && l.component_of) continue;
+    const pending = l.qty - used(l);
+    if (pending <= 0.0005) continue;
+    if (T === 'CUSTOMER_RETURN' && target === 'CREDIT_NOTE' && l.against_line_id) {
+      const il = db.prepare('SELECT rate, discount_pct, gst_rate FROM document_lines WHERE id = ?').get(l.against_line_id) as
+        | { rate: number; discount_pct: number; gst_rate: number }
+        | undefined;
+      out.push(mk(l, pending, il ? { rate: il.rate, discount_pct: il.discount_pct, gst_rate: il.gst_rate } : {}));
+      continue;
+    }
+    // Material that will not come back from the vendor: written off from the vendor's stock.
+    if (T === 'MATERIAL_OUT' && target === 'STOCK_ADJUSTMENT') {
+      out.push(mk(l, pending, { rate: 0, direction: -1, lot_no: null }));
+      continue;
+    }
+    // Job work: the raw material sent out is listed so it can be marked "used to make" the finished item.
+    if (T === 'MATERIAL_OUT' && target === 'GRN') {
+      out.push(mk(l, pending, { rate: 0, lot_no: null }));
+      continue;
+    }
+    out.push(mk(l, pending));
+  }
+  return { lines: out };
+}
+
+/**
+ * A line bought in the purchase unit stays in that unit on the next purchase document (PO -> GRN -> bill)
+ * when the open quantity is a whole number of thousandths of it; otherwise it carries on in the stock unit.
+ */
+function carryEntered(l: LineRow, qty: number): Pick<LineIn, 'entered_qty' | 'entered_unit' | 'entered_rate'> {
+  if (!l.entered_unit || !l.entered_qty || !l.qty) return { entered_unit: null, entered_qty: null, entered_rate: null };
+  const factor = l.qty / l.entered_qty;
+  const eq = r3(qty / factor);
+  if (Math.abs(eq * factor - qty) > 0.0005) return { entered_unit: null, entered_qty: null, entered_rate: null };
+  return { entered_unit: l.entered_unit, entered_qty: eq, entered_rate: l.entered_rate };
+}
+
+/** Raw material sent for job work and used up making finished goods received on a GRN. */
+function consumedQty(db: DB, lineId: number): number {
+  return (
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+          WHERE c.against_line_id = ? AND d.status != 'cancelled' AND d.doc_type = 'GRN' AND c.component_of IS NOT NULL`,
+      )
+      .get(lineId) as { q: number }
+  ).q;
+}
+
+/** Qty of a line already carried into posted child documents of these types (this document left out). */
+function postedChildQty(db: DB, lineId: number, types: string[], exclude: number, opts: { stockOnly?: boolean } = {}): number {
+  const ph = types.map(() => '?').join(',');
+  const extra = opts.stockOnly ? 'AND COALESCE(c.skip_stock,0) = 0' : '';
+  return (
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+          WHERE c.against_line_id = ? AND d.status = 'posted' AND d.id != ? AND d.doc_type IN (${ph}) AND c.component_of IS NULL ${extra}`,
+      )
+      .get(lineId, exclude, ...types) as { q: number }
+  ).q;
+}
+
+interface OpenOnSource {
+  open: number;
+  label: string;
+  /** "Allow more" may be ticked for this pair. */
+  extraOk: boolean;
+  /** With "allow more", the extra qty moves stock on the new document (it never moved on the source). */
+  extraMoves: boolean;
+  extraHow: string;
+  never: string;
+}
+
+/**
+ * What is still open on a source line for a document of type `childType` (posted documents only, the
+ * document being posted left out). Same rules as pendingLines. Null = no limit for this pair.
+ */
+export function openOnSource(db: DB, childType: string, srcLineId: number, exclude: number): OpenOnSource | null {
+  const src = db
+    .prepare('SELECT l.qty, d.doc_type FROM document_lines l JOIN documents d ON d.id = l.document_id WHERE l.id = ?')
+    .get(srcLineId) as { qty: number; doc_type: string } | undefined;
+  if (!src) return null;
+  const S = src.doc_type;
+  const q = (types: string[], o: { stockOnly?: boolean } = {}) => postedChildQty(db, srcLineId, types, exclude, o);
+  const base = { label: DOC_TYPES[S as DocType]?.label ?? S, never: '', extraHow: '' };
+  const sell = 'sent or are billing more than the order';
+  if (childType === 'SALES_INVOICE' && (S === 'DELIVERY_CHALLAN' || S === 'OUTWARD_CHALLAN')) {
+    const used = S === 'DELIVERY_CHALLAN' ? q(['SALES_INVOICE', 'CUSTOMER_RETURN']) : q(['SALES_INVOICE', 'MATERIAL_IN']);
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: true, extraHow: 'sent more than the challan (the extra will be taken out of stock on this invoice)' };
+  }
+  if (childType === 'PURCHASE_BILL' && S === 'GRN') {
+    return { ...base, open: src.qty - q(['PURCHASE_BILL']) - qcReturnedQty(db, srcLineId), extraOk: true, extraMoves: true, extraHow: 'received more than the GRN (the extra will be added to stock on this bill)' };
+  }
+  if ((childType === 'GRN' || childType === 'PURCHASE_BILL') && S === 'PURCHASE_ORDER') {
+    const used = q(['GRN']) + q(['PURCHASE_BILL'], { stockOnly: true });
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: false, extraHow: 'received more than you ordered' };
+  }
+  if ((childType === 'DELIVERY_CHALLAN' || childType === 'SALES_INVOICE') && S === 'SALES_ORDER') {
+    const used = q(['DELIVERY_CHALLAN']) + q(['SALES_INVOICE'], { stockOnly: true });
+    return { ...base, open: src.qty - used, extraOk: true, extraMoves: false, extraHow: sell };
+  }
+  if (childType === 'VENDOR_DEBIT_NOTE' && S === 'PURCHASE_BILL') {
+    return { ...base, open: src.qty - q(['VENDOR_DEBIT_NOTE']), extraOk: false, extraMoves: false, never: 'A debit note can never be for more than was billed.' };
+  }
+  if (childType === 'CREDIT_NOTE' && S === 'SALES_INVOICE') {
+    // Credit notes made from a return of this invoice line count too.
+    const viaReturn = (
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(c.qty),0) AS q FROM document_lines c JOIN documents d ON d.id = c.document_id
+            JOIN document_lines r ON r.id = c.against_line_id
+            WHERE r.against_line_id = ? AND d.status = 'posted' AND d.id != ? AND d.doc_type = 'CREDIT_NOTE'`,
+        )
+        .get(srcLineId, exclude) as { q: number }
+    ).q;
+    return { ...base, open: src.qty - q(['CREDIT_NOTE']) - viaReturn, extraOk: false, extraMoves: false, never: 'A credit note can never be for more than was invoiced.' };
+  }
+  if (childType === 'CREDIT_NOTE' && S === 'CUSTOMER_RETURN') {
+    return { ...base, open: src.qty - q(['CREDIT_NOTE']), extraOk: false, extraMoves: false, never: 'A credit note can never be for more than came back.' };
+  }
+  if (childType === 'CUSTOMER_RETURN' && (S === 'SALES_INVOICE' || S === 'DELIVERY_CHALLAN')) {
+    return { ...base, open: src.qty - q(['CUSTOMER_RETURN']), extraOk: false, extraMoves: false, never: 'More can never come back than was sent.' };
+  }
+  return null;
+}
+
+/** "Allow more than the source document": the qty above what was open on the source line, which moves stock here. */
+function extraOverSource(db: DB, doc: { id: number; doc_type: string; allow_extra?: number | null }, l: LineRow): number {
+  if (doc.allow_extra !== 1 || !l.against_line_id) return 0;
+  const o = openOnSource(db, doc.doc_type, l.against_line_id, doc.id);
+  if (!o || !o.extraOk || !o.extraMoves) return 0;
+  return Math.max(0, r3(l.qty - Math.max(o.open, 0)));
 }
 
 // ---------------------------------------------------------------------------
@@ -609,7 +1082,7 @@ export interface PostResult {
   warnings: string[];
 }
 
-export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean; silent?: boolean } = {}): PostResult {
+export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean; silent?: boolean; /** Post even if it takes the customer over their credit limit. */ confirmCredit?: boolean } = {}): PostResult {
   const settings = getSettings(db);
   const run = db.transaction((): PostResult => {
     const doc = getDocument(db, id);
@@ -623,10 +1096,20 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     }
     if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
+    // Credit limit (a warning, not a block): ask first, then post with confirmCredit.
+    if (doc.doc_type === 'SALES_INVOICE' && doc.party_id) {
+      const cs = creditStatus(db, doc.party_id, doc.total, id);
+      if (cs?.over) {
+        if (!opts.confirmCredit) throw creditLimitError(cs);
+        warnings.push(`Posted over the credit limit: ${cs.message}`);
+      }
+    }
     if (info.side === 'money') validateMoney(db, doc);
     // Inward notes, outward challans and returns may carry free-text lines (e.g. a gauge sent for calibration).
     const freeText = doc.doc_type === 'MISC_INWARD' || doc.doc_type === 'OUTWARD_CHALLAN' || doc.doc_type === 'MATERIAL_IN';
     if (doc.doc_type === 'PURCHASE_BILL') validateComponents(doc.lines);
+    if (doc.doc_type === 'GRN') validateJobWork(db, doc.lines);
+    if (doc.doc_type === 'ASSEMBLY') validateAssembly(doc);
     for (const l of info.side === 'money' ? [] : doc.lines) {
       if (l.component_of) continue; // checked above; its cost goes into the finished-goods line
       if (!l.item_id && !l.account_id && !(freeText && l.description?.trim())) {
@@ -662,21 +1145,24 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       if (dup) throw new UserError(`Vendor bill ${doc.party_ref} is already entered as ${dup.doc_no}`);
     }
 
-    // Over-quantity against source lines (warning, not blocking).
+    // Over-quantity: a line can't take more than is still open on the line it was made from, unless the
+    // user ticks "Allow more than the source document" (only where the extra can really move stock).
+    // Debit and credit notes can never go above what was billed or invoiced.
     for (const l of doc.lines) {
-      if (!l.against_line_id) continue;
-      const src = db.prepare('SELECT qty FROM document_lines WHERE id = ?').get(l.against_line_id) as { qty: number } | undefined;
-      if (!src) continue;
-      const done = db
-        .prepare(
-          `SELECT COALESCE(SUM(l.qty),0) AS q FROM document_lines l JOIN documents d ON d.id = l.document_id
-            WHERE l.against_line_id = ? AND d.status = 'posted'
-              AND (d.doc_type = ? OR (? = 'OUTWARD_CHALLAN' AND d.doc_type IN ('SALES_INVOICE','MATERIAL_IN')))`,
-        )
-        .get(l.against_line_id, doc.doc_type, l.against_doc_type) as { q: number };
-      if (done.q + l.qty > src.qty + 0.0005) {
-        warnings.push(`Line ${l.line_no} (${l.description}): ${done.q + l.qty} exceeds ${src.qty} on ${l.against_doc_no}`);
+      if (!l.against_line_id || l.component_of) continue;
+      const o = openOnSource(db, doc.doc_type, l.against_line_id, id);
+      if (!o) continue;
+      if (l.qty <= o.open + 0.0005) continue;
+      const msg = `Line ${l.line_no} (${l.description}): ${o.label} ${l.against_doc_no ?? ''} has only ${r3(Math.max(o.open, 0))} ${l.uom ?? ''} still open, but this line is for ${r3(l.qty)}.`.replace(/ {2,}/g, ' ');
+      if (opts.allowNegative) {
+        warnings.push(msg);
+        continue;
       }
+      if (!o.extraOk) throw new UserError(`${msg} ${o.never}`);
+      if (doc.allow_extra !== 1) {
+        throw new UserError(`${msg} Lower the quantity, or tick "Allow more than the source document" if you really ${o.extraHow}.`);
+      }
+      warnings.push(`${msg} Allowed: the extra ${r3(l.qty - Math.max(o.open, 0))} ${o.extraMoves ? 'moves stock on this document' : 'is taken as extra'}.`.replace(/ {2,}/g, ' '));
     }
 
     // Batch traceability: every line that takes goods from the store says which lots they come from.
@@ -693,9 +1179,11 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
           continue;
         }
         if (l.lot_no || opts.allowNegative) continue; // a single lot typed on the line, or old data being imported
+        // Parts used up in our own assembly never reach a customer: they always come from the oldest lots unless picked.
+        const mustPick = strict && doc.doc_type !== 'ASSEMBLY';
         // Not enough in the store at all: let the stock check below say why (e.g. still under inspection).
-        if (strict && suggestLots(db, l.item_id!, l.qty, 'MAIN').short > 0.0005) continue;
-        if (strict) {
+        if (mustPick && suggestLots(db, l.item_id!, l.qty, 'MAIN').short > 0.0005) continue;
+        if (mustPick) {
           throw new UserError(`Line ${l.line_no} (${l.description}): pick the lots these ${l.qty} ${l.uom ?? ''} come from (Lots button, then "Oldest first").`.replace('  ', ' '));
         }
         const s = suggestLots(db, l.item_id!, l.qty, 'MAIN');
@@ -705,8 +1193,12 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       }
     }
 
-    const gl = info.gl ? buildGl(db, doc) : [];
+    // An amended document still holds its old stock entries: replace them, and check the change.
+    const replaced = db.prepare('SELECT item_id, location_id, -qty AS qty FROM stock_entries WHERE document_id = ?').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
+    db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
     const stock = buildStock(db, doc);
+    if (doc.doc_type === 'ASSEMBLY') warnings.push(...recordAssemblyValues(db, doc, stock));
+    const gl = info.gl ? buildGl(db, doc) : doc.doc_type === 'STOCK_ADJUSTMENT' && isWriteOff(doc.reason) ? writeOffGl(db, doc, stock) : [];
 
     const insG = db.prepare(
       'INSERT INTO gl_entries(document_id,entry_date,account_id,party_id,debit,credit,narration) VALUES (?,?,?,?,?,?,?)',
@@ -728,11 +1220,14 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     // Write generated lot numbers back to lines so prints and later docs show them.
     const setLot = db.prepare('UPDATE document_lines SET lot_no = ? WHERE id = ? AND (lot_no IS NULL OR lot_no = \'\')');
     // Only inward lines: an outgoing line can hold several lots (see lot_allocations).
-    if (['GRN', 'PURCHASE_BILL', 'STOCK_ADJUSTMENT', 'MATERIAL_IN', 'CUSTOMER_RETURN'].includes(doc.doc_type)) {
+    if (['GRN', 'PURCHASE_BILL', 'STOCK_ADJUSTMENT', 'MATERIAL_IN', 'CUSTOMER_RETURN', 'ASSEMBLY'].includes(doc.doc_type)) {
       for (const s of stock) if (s.lot_no && s.qty > 0) setLot.run(s.lot_no, s.line_id);
     }
 
     if (!opts.allowNegative) checkStock(db, stock, doc.doc_date, settings.allow_negative_stock === 'Y');
+    if (!opts.allowNegative && replaced.length) {
+      checkStock(db, replaced, doc.doc_date, settings.allow_negative_stock === 'Y', `Some of the goods ${doc.doc_no} first brought in have already been used: keep at least that quantity, or correct the later documents first.`);
+    }
     afterStockPosted(db, doc, stock, !opts.allowNegative && settings.allow_negative_stock !== 'Y');
 
     // Bill-wise settlement: check what the user chose, else settle oldest bills first.
@@ -756,7 +1251,7 @@ function afterStockPosted(db: DB, doc: NonNullable<ReturnType<typeof getDocument
   const qcHold = locationId(db, 'QC');
   const lineOf = new Map(doc.lines.map((l) => [l.id, l]));
   const purchase = doc.doc_type === 'GRN' || doc.doc_type === 'PURCHASE_BILL';
-  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed' };
+  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed', ASSEMBLY: 'processed' };
   for (const s of stock) {
     if (!s.lot_no || s.qty <= 0 || (s.location_id !== main && s.location_id !== qcHold)) continue;
     const exists = db.prepare('SELECT 1 FROM lots WHERE lot_no = ? AND item_id = ?').get(s.lot_no, s.item_id);
@@ -812,8 +1307,8 @@ function afterStockPosted(db: DB, doc: NonNullable<ReturnType<typeof getDocument
   }
 }
 
-function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boolean) {
-  const keys = new Map<string, StockLine>();
+function checkStock(db: DB, stock: Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[], date: string, allowNegative: boolean, hint?: string) {
+  const keys = new Map<string, Pick<StockLine, 'item_id' | 'location_id' | 'qty'>>();
   for (const s of stock) if (s.qty < 0) keys.set(`${s.item_id}:${s.location_id}`, s);
   const mainId = locationId(db, 'MAIN');
   for (const s of keys.values()) {
@@ -835,7 +1330,7 @@ function checkStock(db: DB, stock: StockLine[], date: string, allowNegative: boo
         const held = code === 'MAIN' ? (db.prepare("SELECT COALESCE(SUM(qty),0) AS q FROM stock_entries WHERE item_id = ? AND location_id = (SELECT id FROM locations WHERE code = 'QC')").get(s.item_id) as { q: number }).q : 0;
         throw new UserError(
           `Not enough ${it.name} (${it.code}) ${loc} on ${r.entry_date}: short by ${Math.abs(Math.round(bal * 1000) / 1000)}. ` +
-            (held > 0.0005 ? `${Math.round(held * 1000) / 1000} are still under inspection: accept them in Stock › Quality Check first.` : 'Record the purchase or material inward first.'),
+            (hint ?? (held > 0.0005 ? `${Math.round(held * 1000) / 1000} are still under inspection: accept them in Stock › Quality Check first.` : 'Record the purchase or material inward first.')),
         );
       }
     }
@@ -871,6 +1366,8 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
       | undefined)?.return_expected === 1;
   const out: StockLine[] = [];
   const partyCode = doc.party_code ?? '000';
+  let costs: Map<number, number> | undefined;
+  const rmCost = (itemId: number) => (costs ??= avgCosts(db, doc.doc_date)).get(itemId) ?? 0;
   for (const l of doc.lines) {
     const it = item(db, l.item_id);
     if (!it || it.type !== 'stock') continue;
@@ -881,8 +1378,16 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
     const netRate = l.qty ? Math.round(((l.taxable + nonItcTax) / l.qty) * 100) / 100 : l.rate;
     switch (doc.doc_type) {
       case 'GRN': {
+        if (l.component_of) {
+          // Job work: our raw material lying at the vendor is used up making the finished item.
+          push(vendor, -l.qty, rmCost(l.item_id!));
+          break;
+        }
         const lot = base.lot_no || nextLot(db, partyCode, it.code);
-        push(inward, l.qty, l.taxable ? netRate : l.rate, lot);
+        // A finished item made from our raw material comes in at the material's cost plus this line's value.
+        const rm = doc.lines.filter((c) => c.component_of === l.line_no).reduce((a, c) => a + Math.round(c.qty * rmCost(c.item_id!)), 0);
+        const own = l.taxable ? netRate : l.rate;
+        push(inward, l.qty, rm && l.qty ? Math.round((own + rm / l.qty) * 100) / 100 : own, lot);
         break;
       }
       case 'PURCHASE_BILL': {
@@ -915,7 +1420,8 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         if (doc.affects_stock === 1 && srcType !== 'CUSTOMER_RETURN') push(main, l.qty);
         break;
       case 'VENDOR_DEBIT_NOTE':
-        if (doc.affects_stock === 1) push(main, -l.qty);
+        // A line marked "stock already moved" was sent back from Quality Check: money only.
+        if (doc.affects_stock === 1 && !l.skip_stock) push(main, -l.qty);
         break;
       case 'MATERIAL_OUT':
         push(main, -l.qty);
@@ -931,14 +1437,116 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, -l.qty);
         if (doc.return_expected) push(away, l.qty);
         break;
-      case 'STOCK_ADJUSTMENT':
-        push(main, l.direction >= 0 ? l.qty : -l.qty, l.direction >= 0 ? l.rate : 0);
+      case 'ASSEMBLY': {
+        if (l.component_of) {
+          // A part used up: leaves the main store at average cost.
+          push(main, -l.qty, rmCost(it.id));
+          break;
+        }
+        // The finished item comes in at the value of the parts used: stock value only moves, so no ledger entry.
+        const value = doc.lines.filter((c) => c.component_of === l.line_no).reduce((a, c) => a + c.qty * rmCost(c.item_id!), 0);
+        push(main, l.qty, l.qty ? Math.round((value / l.qty) * 100) / 100 : 0, base.lot_no || nextLot(db, 'ASM', it.code));
         break;
+      }
+      case 'STOCK_ADJUSTMENT': {
+        if (l.direction < 0) {
+          // Going out (scrap, loss, count short): valued at average cost, so a write-off books its true value.
+          // Material lying at a vendor that will not come back is written off from the vendor's stock.
+          push(srcType === 'MATERIAL_OUT' ? vendor : main, -l.qty, rmCost(it.id));
+          break;
+        }
+        push(main, l.qty, l.rate);
+        break;
+      }
       default:
         break;
     }
   }
-  return splitByLots(db, doc, out, main, rej);
+  const res = splitByLots(db, doc, out, main, rej);
+  // "Allow more than the source document": the extra never moved on the challan / GRN, so it moves here.
+  for (const l of doc.lines) {
+    const it = item(db, l.item_id);
+    if (!it || it.type !== 'stock') continue;
+    const extra = extraOverSource(db, doc, l);
+    if (extra <= 0.0005) continue;
+    const base = { line_id: l.id, item_id: it.id, party_id: doc.party_id };
+    if (doc.doc_type === 'SALES_INVOICE') {
+      // Oldest lots first; anything not in the store is left unlotted so the stock check says what is short.
+      const s = suggestLots(db, it.id, extra, 'MAIN');
+      for (const p of s.picks) res.push({ ...base, location_id: main, qty: -p.qty, rate: 0, lot_no: p.lot_no });
+      if (s.short > 0.0005) res.push({ ...base, location_id: main, qty: -r3(s.short), rate: 0, lot_no: null });
+    } else if (doc.doc_type === 'PURCHASE_BILL') {
+      const rate = l.qty ? Math.round((l.taxable / l.qty) * 100) / 100 : l.rate;
+      res.push({ ...base, location_id: inward, qty: extra, rate, lot_no: nextLot(db, partyCode, it.code) });
+    }
+  }
+  return onRejectedLine(db, doc.doc_type === 'VENDOR_DEBIT_NOTE' ? fromRejected(db, doc, res, main, rej) : res, rej);
+}
+
+/**
+ * Rejected goods leaving (scrapped on a stock adjustment, sent back on a challan or debit note) are
+ * booked on the inward line QC rejected them from, so Quality Check's rejected list clears.
+ */
+function onRejectedLine(db: DB, entries: StockLine[], rej: number): StockLine[] {
+  if (!entries.some((e) => e.location_id === rej && e.qty < 0)) return entries;
+  const held = heldAt(db, 'REJ');
+  const res: StockLine[] = [];
+  for (const e of entries) {
+    if (e.location_id !== rej || e.qty >= 0 || held.some((h) => h.line_id === e.line_id)) {
+      res.push(e);
+      continue;
+    }
+    let left = -e.qty;
+    for (const h of held) {
+      if (left <= 0.0005) break;
+      if (h.item_id !== e.item_id || (h.lot_no ?? null) !== (e.lot_no ?? null) || h.qty <= 0.0005) continue;
+      const t = Math.min(h.qty, left);
+      h.qty -= t;
+      left -= t;
+      res.push({ ...e, line_id: h.line_id, qty: -r3(t) });
+    }
+    if (left > 0.0005) res.push({ ...e, qty: -r3(left) });
+  }
+  return res;
+}
+
+/**
+ * Goods returned to the vendor on a debit note leave rejected stock first (what QC rejected), then the
+ * store. The rejected part is booked on the inward line QC rejected it from, so Quality Check clears it.
+ */
+function fromRejected(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, entries: StockLine[], main: number, rej: number): StockLine[] {
+  const held = heldAt(db, 'REJ');
+  const res: StockLine[] = [];
+  for (const e of entries) {
+    const l = doc.lines.find((x) => x.id === e.line_id);
+    if (e.qty >= 0 || e.location_id !== main || !e.lot_no || l?.lots?.length) {
+      res.push(e);
+      continue;
+    }
+    let left = -e.qty;
+    for (const h of held) {
+      if (left <= 0.0005) break;
+      if (h.item_id !== e.item_id || h.lot_no !== e.lot_no || h.qty <= 0.0005) continue;
+      const t = Math.min(h.qty, left);
+      h.qty -= t;
+      left -= t;
+      res.push({ ...e, line_id: h.line_id, location_id: rej, qty: -r3(t) });
+    }
+    if (left > 0.0005) res.push({ ...e, qty: -r3(left) });
+  }
+  return res;
+}
+
+/** Stock written off (scrap, damage, lost at vendor): the loss shows in the books at average cost. */
+function writeOffGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, stock: StockLine[]): GlLine[] {
+  const value = Math.round(stock.filter((s) => s.qty < 0).reduce((a, s) => a + -s.qty * s.rate, 0));
+  if (!value) return [];
+  const nar = `${doc.reason ?? 'Stock written off'} - ${doc.doc_no}`;
+  // Credit purchases so cost of goods sold stays the true cost; the loss shows on its own line.
+  return [
+    { account_id: systemAccount(db, 'STOCK_WRITE_OFF'), debit: value, credit: 0, narration: nar },
+    { account_id: systemAccount(db, 'PURCHASES'), debit: 0, credit: value, narration: nar },
+  ];
 }
 
 /** Lines that take goods out of the store and so must say which lots they come from. */
@@ -954,9 +1562,11 @@ function takesFromStore(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>
     case 'SALES_INVOICE':
       return !(l.skip_stock || src === 'DELIVERY_CHALLAN' || src === 'OUTWARD_CHALLAN' || doc.affects_stock === 0);
     case 'STOCK_ADJUSTMENT':
-      return l.direction < 0;
+      return l.direction < 0 && lineAgainstType(db, l.against_line_id) !== 'MATERIAL_OUT';
+    case 'ASSEMBLY':
+      return !!l.component_of;
     case 'VENDOR_DEBIT_NOTE':
-      return doc.affects_stock === 1;
+      return doc.affects_stock === 1 && !l.skip_stock;
     default:
       return false;
   }
@@ -1184,6 +1794,72 @@ function validateComponents(lines: (LineRow & { item_type: string | null })[]) {
   }
 }
 
+/**
+ * Job work on a GRN: lines marked "used to make line N" are our raw material sent out on a Material
+ * Out to Vendor challan and used up making the finished item on line N. Material that came back
+ * unchanged goes on Material Back instead.
+ */
+function validateJobWork(db: DB, lines: (LineRow & { item_type: string | null; against_doc_type: string | null; against_doc_no: string | null })[]) {
+  for (const l of lines) {
+    const name = l.description || `line ${l.line_no}`;
+    if (l.component_of) {
+      const fg = lines.find((x) => x.line_no === l.component_of);
+      if (!fg) throw new UserError(`Line ${l.line_no} (${name}) is used to make line ${l.component_of}, which isn't on this GRN`);
+      if (fg.component_of || fg.item_type !== 'stock' || fg.against_doc_type === 'MATERIAL_OUT') {
+        throw new UserError(`Line ${l.line_no} (${name}) must point at the finished item you received, and line ${fg.line_no} is not one`);
+      }
+      if (l.item_type !== 'stock') throw new UserError(`Line ${l.line_no} (${name}) is not a stock item, so it can't be raw material used up`);
+      if (l.against_doc_type !== 'MATERIAL_OUT') {
+        throw new UserError(`Line ${l.line_no} (${name}) is marked as raw material used, but it wasn't sent out for job work. Make this GRN from the Material Out to Vendor challan.`);
+      }
+      const ret = (db.prepare('SELECT d.return_expected FROM document_lines x JOIN documents d ON d.id = x.document_id WHERE x.id = ?').get(l.against_line_id) as { return_expected: number }).return_expected;
+      if (ret !== 1) throw new UserError(`${l.against_doc_no} was not sent as returnable, so its material is no longer counted at the vendor. Tick "Return expected" on it for job work.`);
+    } else if (l.against_doc_type === 'MATERIAL_OUT') {
+      throw new UserError(
+        `Line ${l.line_no} (${name}) was sent out on ${l.against_doc_no}. If the vendor used it to make a finished item, add that item on this GRN and set this line's "Used to make". If it came back unchanged, record it on Material Back instead.`,
+      );
+    }
+  }
+}
+
+/**
+ * Assembly / Production: line 1 is the finished item made, every other line a stock item used up making it.
+ * One finished item per document keeps its cost plain: parts' value / qty made.
+ */
+function validateAssembly(doc: NonNullable<ReturnType<typeof getDocument>>) {
+  const fgs = doc.lines.filter((l) => !l.component_of);
+  if (fgs.length !== 1) throw new UserError('Line 1 must be the finished item you made, and the other lines the parts used to make it');
+  const fg = fgs[0];
+  const fgName = fg.description || `line ${fg.line_no}`;
+  if (!fg.item_id || fg.item_type !== 'stock') throw new UserError(`Line ${fg.line_no}: pick the finished item you made (a stock item)`);
+  if (!(fg.qty > 0)) throw new UserError(`Line ${fg.line_no} (${fgName}): enter the quantity made`);
+  const parts = doc.lines.filter((l) => l.component_of);
+  if (!parts.length) throw new UserError(`Add the parts used to make ${fgName}. Set its bill of materials on the item to fill them in by itself.`);
+  for (const p of parts) {
+    const name = p.description || `line ${p.line_no}`;
+    if (p.component_of !== fg.line_no) throw new UserError(`Line ${p.line_no} (${name}) must be a part of line ${fg.line_no}`);
+    if (!p.item_id || p.item_type !== 'stock') throw new UserError(`Line ${p.line_no} (${name}): pick a stock item. Only stock items can be used up in an assembly.`);
+    if (p.item_id === fg.item_id) throw new UserError(`Line ${p.line_no}: ${fgName} can't be a part of itself`);
+    if (!(p.qty > 0)) throw new UserError(`Line ${p.line_no} (${name}): enter the quantity used`);
+  }
+}
+
+/** Shows the cost on a posted assembly: each line's rate and value, and the document total (the finished item's value). */
+function recordAssemblyValues(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, stock: StockLine[]): string[] {
+  const warnings: string[] = [];
+  const upd = db.prepare('UPDATE document_lines SET rate = ?, taxable = ?, total = ? WHERE id = ?');
+  let made = 0;
+  for (const l of doc.lines) {
+    const rate = stock.find((s) => s.line_id === l.id)?.rate ?? 0;
+    const value = Math.round(l.qty * rate);
+    upd.run(rate, value, value, l.id);
+    if (!l.component_of) made = value;
+    else if (!rate) warnings.push(`No cost is known yet for ${l.description} (line ${l.line_no}), so it adds nothing to the finished item's cost.`);
+  }
+  db.prepare('UPDATE documents SET taxable = ?, total = ? WHERE id = ?').run(made, made, doc.id);
+  return warnings;
+}
+
 /** Debtors for a customer, Creditors for a vendor; a firm that is both follows the voucher's natural side. */
 function partyAccount(db: DB, partyId: number | null | undefined, prefer: 'DEBTORS' | 'CREDITORS'): number {
   const p = partyRow(db, partyId);
@@ -1272,6 +1948,15 @@ export function cancelDocument(db: DB, id: number, reason?: string) {
          SELECT document_id,line_id,entry_date,item_id,location_id,lot_no,-qty,rate,party_id,1
            FROM stock_entries WHERE document_id = ? AND is_reversal = 0`,
       ).run(id);
+      // Goods this document brought in may already have been sold or sent out.
+      const rev = db.prepare('SELECT item_id, location_id, qty FROM stock_entries WHERE document_id = ? AND is_reversal = 1').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
+      checkStock(db, rev, doc.doc_date, settings.allow_negative_stock === 'Y', `These goods have already been used, so ${doc.doc_no} can't be cancelled. Cancel the later documents first, or correct it with a stock adjustment.`);
+    }
+    // An amended document that is cancelled instead of re-posted: its stock goes too.
+    if (doc.status === 'draft' && db.prepare('SELECT 1 FROM stock_entries WHERE document_id = ? LIMIT 1').get(id)) {
+      const held = db.prepare('SELECT item_id, location_id, -qty AS qty FROM stock_entries WHERE document_id = ?').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
+      db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
+      checkStock(db, held, doc.doc_date, settings.allow_negative_stock === 'Y', `These goods have already been used, so ${doc.doc_no} can't be cancelled. Cancel the later documents first, or correct it with a stock adjustment.`);
     }
     db.prepare("UPDATE documents SET status = 'cancelled', notes = COALESCE(notes,'') || ? WHERE id = ?").run(
       reason ? `\nCancelled: ${reason}` : '',
@@ -1298,7 +1983,8 @@ export function amendDocument(db: DB, id: number) {
     }
     const snapshot = getDocument(db, id);
     db.prepare('DELETE FROM gl_entries WHERE document_id = ?').run(id);
-    db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
+    // Stock entries stay until the corrected document is posted again (then they are replaced and
+    // checked), so goods already sold out of this inward never leave the store showing negative.
     db.prepare('DELETE FROM bill_allocations WHERE from_doc_id = ? AND auto = 1').run(id);
     db.prepare("UPDATE documents SET status = 'draft', posted_at = NULL WHERE id = ?").run(id);
     audit(db, 'amend', 'document', id, snapshot);
@@ -1324,6 +2010,9 @@ export function deleteDraft(db: DB, id: number) {
   const doc = db.prepare('SELECT status FROM documents WHERE id = ?').get(id) as { status: string } | undefined;
   if (!doc) throw new UserError('Document not found');
   if (doc.status !== 'draft') throw new UserError('Only drafts can be deleted. Cancel a posted document instead.');
+  if (db.prepare('SELECT 1 FROM stock_entries WHERE document_id = ? LIMIT 1').get(id)) {
+    throw new UserError('This was a posted document reopened for correction. Post it again, or cancel it.');
+  }
   db.prepare('DELETE FROM documents WHERE id = ?').run(id);
   audit(db, 'delete', 'document', id);
 }

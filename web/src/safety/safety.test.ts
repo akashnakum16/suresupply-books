@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createSaveStore } from './store';
-import { MAX_AGE_MS, clearRecovery, pruneRecovery, readRecovery, recoverable, writeRecovery } from './recovery';
+import { MAX_AGE_MS, clearRecovery, pruneRecovery, readRecovery, recoverable, setRecoveryScope, writeRecovery } from './recovery';
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -75,5 +75,19 @@ describe('recovery copies', () => {
     expect(kv.getItem('other')).toBe('kept');
     clearRecovery('b', kv);
     expect(readRecovery('b', kv)).toBeNull();
+  });
+
+  it('keeps each company copies apart, and prunes them all by age', () => {
+    const kv = new MemStorage();
+    writeRecovery('new-SALES_INVOICE', { n: 1 }, 'x', kv, 0);
+    setRecoveryScope('patel-engineering');
+    expect(readRecovery('new-SALES_INVOICE', kv)).toBeNull();
+    writeRecovery('new-SALES_INVOICE', { n: 2 }, 'x', kv, MAX_AGE_MS);
+    expect(readRecovery<{ n: number }>('new-SALES_INVOICE', kv)?.data.n).toBe(2);
+    pruneRecovery(kv, MAX_AGE_MS + 10);
+    expect(readRecovery('new-SALES_INVOICE', kv)).not.toBeNull();
+    setRecoveryScope('default');
+    expect(readRecovery('new-SALES_INVOICE', kv)).toBeNull(); // the first company's old copy was pruned
+    expect(kv.getItem('books.recovery.co.patel-engineering.new-SALES_INVOICE')).not.toBeNull();
   });
 });

@@ -21,7 +21,25 @@ function chosenDataDir() {
 }
 const movedTo = process.env.BOOKS_DATA_DIR ? null : chosenDataDir();
 const dataDir = process.env.BOOKS_DATA_DIR || movedTo || path.join(app.getPath('documents'), 'SureSupplyBooks');
-const logDir = path.join(dataDir, 'logs');
+// Several companies (Settings > Companies): companies.json in the books folder lists them and says
+// which one to open. The first company's books stay in the books folder itself; each added one has
+// its own folder (companies/<slug>) with its own books, backups and logs.
+let companyNote = null;
+function currentCompanyDir(base) {
+  try {
+    const reg = JSON.parse(fs.readFileSync(path.join(base, 'companies.json'), 'utf8'));
+    const c = (Array.isArray(reg.companies) ? reg.companies : []).find((x) => x && x.id === reg.current);
+    if (!c || typeof c.folder !== 'string' || c.folder === '.') return base;
+    const dir = path.join(base, c.folder);
+    if (fs.existsSync(path.join(dir, 'books.db'))) return dir;
+    companyNote = `The books of ${c.name || c.id} were not found in ${dir}, so the first company was opened.`;
+  } catch {
+    /* no companies.json: one company, in the books folder */
+  }
+  return base;
+}
+const companyDir = currentCompanyDir(dataDir);
+const logDir = path.join(companyDir, 'logs');
 let mainWindow;
 let baseUrl;
 let server; // { stop, ... } from server/dist/index.js
@@ -111,13 +129,13 @@ async function startServer() {
   // finished tours) belongs to the address, so a random port would hide it.
   for (let port = 4180; port < 4190; port++) {
     try {
-      return await mod.start({ dataDir, logDir, port });
+      return await mod.start({ dataDir: companyDir, registryDir: dataDir, logDir, port });
     } catch (e) {
       if (!e || e.code !== 'EADDRINUSE') throw e;
       log('warn', `Port ${port} is in use, trying the next one`);
     }
   }
-  return mod.start({ dataDir, logDir, port: 0 });
+  return mod.start({ dataDir: companyDir, registryDir: dataDir, logDir, port: 0 });
 }
 let serverMod;
 
@@ -257,9 +275,9 @@ async function shutdown({ relaunch = false, update = false, afterClose } = {}) {
 ipcMain.on('books:set-dirty', (_e, labels) => {
   dirty = Array.isArray(labels) ? labels.map(String).slice(0, 20) : [];
 });
-ipcMain.handle('books:app-info', () => ({ desktop: true, version: app.getVersion(), dataDir, logDir }));
+ipcMain.handle('books:app-info', () => ({ desktop: true, version: app.getVersion(), dataDir: companyDir, booksFolder: dataDir, logDir }));
 ipcMain.handle('books:open-folder', (_e, which) => {
-  const target = { data: dataDir, backups: path.join(dataDir, 'backups'), logs: logDir }[which];
+  const target = { data: companyDir, backups: path.join(companyDir, 'backups'), logs: logDir }[which];
   if (!target) return { ok: false };
   fs.mkdirSync(target, { recursive: true });
   return shell.openPath(target).then((err) => ({ ok: !err, error: err || undefined }));
@@ -271,7 +289,7 @@ ipcMain.handle('books:choose-folder', async (_e, current) => {
 ipcMain.handle('books:choose-backup-file', async () => {
   const r = await dialog.showOpenDialog(mainWindow, {
     title: 'Choose a SureSupply Books backup',
-    defaultPath: path.join(dataDir, 'backups'),
+    defaultPath: path.join(companyDir, 'backups'),
     filters: [{ name: 'Books backup', extensions: ['db'] }],
     properties: ['openFile'],
   });
@@ -309,6 +327,11 @@ ipcMain.handle('books:move-data', async () => {
     afterClose: async () => {
       const res = serverMod.moveDataFolder(dataDir, target);
       log(res.ok ? 'info' : 'error', `Move books folder: ${res.message}`);
+      // Other companies (companies/ and companies.json) go along with the first company's books.
+      if (res.ok && serverMod.moveCompanies) {
+        const co = serverMod.moveCompanies(dataDir, target);
+        log(co.ok ? 'info' : 'error', `Move companies: ${co.message}`);
+      }
       if (res.ok) {
         fs.mkdirSync(path.dirname(locationFile()), { recursive: true });
         fs.writeFileSync(locationFile(), JSON.stringify({ dataDir: target, movedFrom: dataDir, at: new Date().toISOString() }, null, 2));
@@ -344,10 +367,11 @@ app.whenReady().then(async () => {
     return;
   }
   try {
+    if (companyNote) log('warn', companyNote);
     server = await startServer();
     const addr = server.app.server.address();
     baseUrl = `http://127.0.0.1:${addr.port}`;
-    require('./archive.cjs').registerArchive({ ipcMain, BrowserWindow, shell, dialog, getBaseUrl: () => baseUrl, getDataDir: () => dataDir, bookEvents: serverEvents });
+    require('./archive.cjs').registerArchive({ ipcMain, BrowserWindow, shell, dialog, getBaseUrl: () => baseUrl, getDataDir: () => companyDir, bookEvents: serverEvents });
     createWindow();
     require('./gstportal.cjs').registerGstPortal({ ipcMain, BrowserWindow, getWindow: () => mainWindow, log });
     updater = require('./updater.cjs').registerUpdater({ app, ipcMain, log, getWindow: () => mainWindow, shutdown });
@@ -358,7 +382,7 @@ app.whenReady().then(async () => {
       type: 'error',
       title: 'SureSupply Books',
       message: 'SureSupply Books could not start.',
-      detail: `${locked ? 'The books file is in use by another program. Close it and try again.\n\n' : ''}${String((e && e.message) || e)}\n\nData folder: ${dataDir}\nLog: ${logDir}`,
+      detail: `${locked ? 'The books file is in use by another program. Close it and try again.\n\n' : ''}${String((e && e.message) || e)}\n\nData folder: ${companyDir}\nLog: ${logDir}`,
       buttons: ['Quit', 'Open data folder'],
       defaultId: 0,
     });

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, inr, qty, fmtDate } from '../api';
 import { useSettings } from '../hooks';
 import { Input, PageHeader, Pill, Table, cx } from '../components/ui';
+import { ExportExcel, type XlsxSpec } from '../components/ExportExcel';
 
 /** Purchase registers kept apart: goods we sell (stock) vs everyday purchases, plus fixed assets. */
 interface Row {
@@ -40,6 +41,24 @@ export default function Registers() {
   const url = TABS.find((x) => x[0] === tab)![2] + (tab === 'assets' ? '' : `?from=${f}&to=${t}`);
   const { data = [] } = useQuery({ queryKey: [url], queryFn: () => api.get<Row[]>(url), enabled: !!f });
   const sum = (k: 'taxable' | 'gst' | 'total') => data.reduce((a, r) => a + r[k], 0);
+  const label = TABS.find((x) => x[0] === tab)![1];
+  const xlsx = (): XlsxSpec => ({
+    title: label,
+    subtitle: tab === 'assets' ? `As on ${fmtDate(t)}` : `${fmtDate(f)} to ${fmtDate(t)}`,
+    sheets: [{
+      name: label,
+      columns: [
+        { key: 'doc_date', label: 'Date', type: 'date' }, { key: 'doc_no', label: 'Document' }, { key: 'party_name', label: 'Vendor' }, { key: 'party_ref', label: 'Vendor bill' },
+        { key: 'item_code', label: 'Item code' }, { key: 'description', label: 'Description' },
+        ...(tab !== 'stock' ? [{ key: 'account_name', label: 'Ledger head' }] : []),
+        ...(tab === 'nonstock' ? [{ key: 'nature', label: 'Nature' }] : []),
+        { key: 'qty', label: 'Qty', type: 'qty' }, { key: 'uom', label: 'Unit' },
+        { key: 'taxable', label: 'Taxable', type: 'money' }, { key: 'gst', label: 'GST', type: 'money' }, { key: 'total', label: 'Total', type: 'money' },
+      ],
+      rows: data,
+      totals: { doc_date: 'Total', taxable: sum('taxable'), gst: sum('gst'), total: sum('total') },
+    }],
+  });
   return (
     <div>
       <PageHeader pdf
@@ -55,10 +74,12 @@ export default function Registers() {
           )
         }
       />
-      <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
+      <div className="mb-4 flex flex-wrap items-end gap-1 border-b border-slate-200">
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>{l}</button>
         ))}
+        <span className="flex-1" />
+        <span className="pb-1.5"><ExportExcel size="sm" build={xlsx} disabled={!data.length} /></span>
       </div>
       {!data.length ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Nothing in this period.</div>

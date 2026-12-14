@@ -4,6 +4,7 @@ import { getDocument, UserError } from '../engine/documents.js';
 import { DOC_TYPES } from '../engine/doctypes.js';
 import { amountInWords, STATES } from '../engine/tax.js';
 import { renderVoucherHtml } from './statements.js';
+import { exportDeclaration } from '../engine/salesmasters.js';
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -34,6 +35,7 @@ const PRINT_TITLES: Record<string, string> = {
   MATERIAL_OUT: 'DELIVERY CHALLAN (MATERIAL OUT)',
   MATERIAL_IN: 'MATERIAL RECEIPT',
   STOCK_ADJUSTMENT: 'STOCK ADJUSTMENT',
+  ASSEMBLY: 'ASSEMBLY / PRODUCTION NOTE',
   MISC_INWARD: 'INWARD NOTE (NON-STOCK MATERIAL)',
   OUTWARD_CHALLAN: 'DELIVERY CHALLAN',
 };
@@ -42,7 +44,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
   SALES_INVOICE: 'Tax Invoices', PROFORMA: 'Proforma Invoices', QUOTATION: 'Quotations', SALES_ORDER: 'Customer POs',
   DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders',
   GRN: 'Material Inward', PURCHASE_BILL: 'Purchase Bills', VENDOR_DEBIT_NOTE: 'Debit Notes', MATERIAL_OUT: 'Material Out Challans',
-  MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments',
+  MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments', ASSEMBLY: 'Assembly',
   MISC_INWARD: 'Inward Notes (Non-stock)', OUTWARD_CHALLAN: 'Outward Challans',
 };
 
@@ -51,7 +53,7 @@ const ARCHIVE_FOLDERS: Record<string, string> = {
  * our own inward papers. Anything that goes to a customer or another vendor shows the customer batch
  * and the trace code: a keyed hash only this app can decode back to the vendor lots (Batch Trace).
  */
-const INTERNAL_LOT_DOCS = ['GRN', 'MATERIAL_IN', 'STOCK_ADJUSTMENT'];
+const INTERNAL_LOT_DOCS = ['GRN', 'MATERIAL_IN', 'STOCK_ADJUSTMENT', 'ASSEMBLY'];
 function lineTrace(docType: string, l: { batch_no?: string | null; trace_code?: string | null; lot_no?: string | null }) {
   if (INTERNAL_LOT_DOCS.includes(docType)) return l.lot_no ? ' · Lot ' + esc(l.lot_no) : '';
   return (l.batch_no ? ' · Batch ' + esc(l.batch_no) : '') + (l.trace_code ? ' · Trace code ' + esc(l.trace_code) : '');
@@ -67,7 +69,14 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   const top = letterhead ? Number(s.letterhead_top_cm || 3.5) : 1;
   const bottom = letterhead ? Number(s.letterhead_bottom_cm || 2.6) : 1;
   const priced = info.priced;
-  const showTax = priced && (d.gst_mode === 'gst' || d.gst_mode === 'rcm');
+  const showTax = priced && (d.gst_mode === 'gst' || d.gst_mode === 'rcm' || (d.gst_mode === 'export' && !!d.export_with_tax));
+  // Export: the LUT / with-IGST declaration, and line rates in the invoice currency next to the rupee figures.
+  const exportNote = priced && info.side === 'sales' ? exportDeclaration(db, d) : '';
+  const cur = priced && d.currency && d.fx_rate ? d.currency : '';
+  const fc = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fcAmount = (l: { qty: number; fc_rate: number | null; discount_pct: number; rate: number }) =>
+    Math.round(l.qty * (l.fc_rate ?? l.rate / 100 / Number(d.fx_rate)) * (1 - (l.discount_pct || 0) / 100) * 100) / 100;
+  const fcGoods = cur ? d.lines.reduce((a, l) => a + fcAmount(l), 0) : 0;
   const inter = d.is_interstate === 1;
   const title = PRINT_TITLES[d.doc_type] ?? info.label.toUpperCase();
   const partyLabel =
@@ -104,15 +113,19 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
         </div>`
       : '';
 
+  // A line bought in the purchase unit prints as entered (10 Kg at ₹100), not in the stock unit.
+  const shown = (l: (typeof d.lines)[number]) => (l.entered_unit && l.entered_qty != null ? { qty: l.entered_qty, uom: l.entered_unit, rate: l.entered_rate ?? l.rate } : { qty: l.qty, uom: l.uom, rate: l.rate });
+  const role = (l: (typeof d.lines)[number]) => (d.doc_type !== 'ASSEMBLY' ? '' : l.component_of ? ' · Used' : ' · Made');
   const lines = d.lines
     .map(
       (l, i) => `<tr>
       <td class="c">${i + 1}</td>
-      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${lineTrace(d.doc_type, l)}</div>` : ''}</td>
+      <td>${esc(l.description)}${l.item_code ? `<div class="muted">${esc(l.item_code)}${role(l)}${lineTrace(d.doc_type, l)}</div>` : ''}</td>
       <td class="c">${esc(l.hsn)}</td>
-      <td class="r">${qtyFmt(l.qty)}</td>
-      <td class="c">${esc(l.uom)}</td>
-      ${priced ? `<td class="r">${inr(l.rate)}</td><td class="r">${inr(l.taxable)}</td>` : ''}
+      <td class="r">${qtyFmt(shown(l).qty)}</td>
+      <td class="c">${esc(shown(l).uom)}</td>
+      ${cur ? `<td class="r">${l.fc_rate !== null ? fc(l.fc_rate) : ''}</td><td class="r">${fc(fcAmount(l))}</td>` : ''}
+      ${priced ? `<td class="r">${inr(shown(l).rate)}</td><td class="r">${inr(l.taxable)}</td>` : ''}
       ${showTax ? `<td class="c">${l.gst_rate}%</td><td class="r">${inr(l.cgst + l.sgst + l.igst)}</td>` : ''}
       ${priced ? `<td class="r">${inr(l.total)}</td>` : ''}
     </tr>`,
@@ -181,7 +194,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   </div>
   <table>
     <thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>UOM</th>
-      ${priced ? '<th>Rate</th><th>Taxable</th>' : ''}${showTax ? '<th>GST</th><th>Tax</th>' : ''}${priced ? '<th>Amount</th>' : ''}</tr></thead>
+      ${cur ? `<th>Rate ${esc(cur)}</th><th>Amount ${esc(cur)}</th>` : ''}${priced ? `<th>Rate${cur ? ' ₹' : ''}</th><th>Taxable${cur ? ' ₹' : ''}</th>` : ''}${showTax ? '<th>GST</th><th>Tax</th>' : ''}${priced ? '<th>Amount</th>' : ''}</tr></thead>
     <tbody>${lines}</tbody>
   </table>
   ${rule55Block}
@@ -200,6 +213,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
             : ''
         }
         ${d.terms || (info.side === 'sales' && s.default_terms) ? `<div style="margin-top:8px"><div class="lbl">Terms</div><div style="white-space:pre-line">${esc(d.terms || s.default_terms)}</div></div>` : ''}
+        ${exportNote ? `<div style="margin-top:8px"><b>${esc(exportNote)}</b></div>` : ''}
         ${declaration ? `<div style="margin-top:8px"><div class="lbl">Declaration</div><div class="small">${esc(declaration)}</div></div>` : ''}
       </div><div>
         <table class="totals">
@@ -208,6 +222,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
           ${inter ? `<tr><td>IGST</td><td class="r">${inr(d.igst)}</td></tr>` : `<tr><td>CGST</td><td class="r">${inr(d.cgst)}</td></tr><tr><td>SGST</td><td class="r">${inr(d.sgst)}</td></tr>`}
           ${d.round_off ? `<tr><td>Round off</td><td class="r">${inr(d.round_off)}</td></tr>` : ''}
           <tr><td style="font-size:13px"><b>Total</b></td><td class="r" style="font-size:13px"><b>₹ ${inr(d.total)}</b></td></tr>
+          ${cur ? `<tr><td>Value of goods in ${esc(cur)}</td><td class="r">${esc(cur)} ${fc(fcGoods)}</td></tr><tr><td colspan="2" class="small">Exchange rate: 1 ${esc(cur)} = ₹ ${esc(d.fx_rate)}. Amounts in ₹ are the values for GST and the books.</td></tr>` : ''}
         </table>
         <div class="r" style="margin-top:18px">For <b>${esc(s.company_name)}</b></div>
         <div class="signbox">${stamp ? `<img class="stamp" src="${stamp}" alt="">` : ''}${signature ? `<img class="sig" src="${signature}" alt="">` : ''}</div>

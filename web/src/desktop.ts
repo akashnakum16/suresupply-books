@@ -14,6 +14,12 @@ export interface DesktopBridge {
   checkForUpdate?(): Promise<UpdateState>;
   installUpdate?(): Promise<boolean>;
   onUpdate?(fn: (s: UpdateState) => void): () => void;
+  /** Saves a document's PDF into the archive and returns its path. */
+  archiveDoc?(id: number): Promise<{ ok: boolean; path?: string }>;
+  /** Reveals a file in Explorer. */
+  showFile?(file: string): Promise<{ ok: boolean }>;
+  /** Opens a wa.me or mailto: link with the PC's WhatsApp / mail program. Older builds lack it. */
+  openExternal?(url: string): Promise<{ ok: boolean; error?: string }>;
   /** Free GSTIN look-up in the GST portal's own search page (user types the captcha). Older builds lack it. */
   gstPortalLookup?(gstin: string): Promise<{ ok: boolean; cancelled?: boolean; error?: string; data?: unknown }>;
 }

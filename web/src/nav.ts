@@ -29,7 +29,7 @@ export interface NavModule {
 }
 
 export const MODULES: NavModule[] = [
-  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }] },
+  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
   {
     key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },
     label: 'Sales',
@@ -82,6 +82,7 @@ export const MODULES: NavModule[] = [
       { to: '/trace', label: 'Batch Trace' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
+      { to: '/docs/ASSEMBLY', label: 'Assembly / Production' },
     ],
   },
   {
@@ -116,6 +117,8 @@ export const MODULES: NavModule[] = [
     icon: BarChart3,
     pages: [
       { to: '/reports', label: 'Reports' },
+      { to: '/daybook', label: 'Day Book' },
+      { to: '/fixed-assets', label: 'Fixed Assets & Depreciation' },
       { to: '/costing', label: 'Product Profit' },
     ],
   },
@@ -137,9 +140,12 @@ export const MODULES: NavModule[] = [
     icon: Cog,
     pages: [
       { to: '/settings', label: 'Company & Settings' },
+      { to: '/companies', label: 'Companies' },
+      { to: '/users', label: 'Users' },
       { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/audited-opening', label: 'Audited Opening (Tally)' },
+      { to: '/changelog', label: 'Change Log' },
       { to: '/help', label: 'Help & Tutorials' },
       { to: '/tours', label: 'Guided Tours' },
     ],

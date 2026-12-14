@@ -10,6 +10,7 @@ import {
   amendDocument,
   cancelDocument,
   convertDocument,
+  mergeCandidates,
   deleteDraft,
   getDocument,
   listDocuments,
@@ -32,11 +33,20 @@ import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerReporting } from './routes/reporting.js';
+import { registerReminders } from './routes/reminders.js';
+import { registerFixedAssets } from './routes/fixed-assets.js';
+import { diffRows } from './engine/auditlog.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerUsers } from './routes/users.js';
+import { registerCompanies } from './routes/companies.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
+import { assemblyLines, getBom, saveBom } from './engine/assembly.js';
+import { creditStatus, invoiceCreditWarning, saleRate, listPartyRates, savePartyRates, type PartyRate } from './engine/salesmasters.js';
+import { SECRET_SETTINGS, listSends, sendDocument, sendPreview, type SendRequest } from './engine/send.js';
 
 export interface AppOptions {
   db: DB;
@@ -44,10 +54,12 @@ export interface AppOptions {
   logger?: boolean;
   /** Data folder, backups and log. Absent in tests that only exercise the engine. */
   system?: SystemContext;
+  /** Where companies.json lives (the default company's folder). Defaults to system.dataDir. */
+  registryDir?: string;
 }
 
-const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
+const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots', 'purchase_unit', 'purchase_factor', 'sale_rate'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -99,6 +111,7 @@ function crud(
     const o = pick(req.body as Record<string, unknown>, fields);
     validate?.(o, id);
     const sets = Object.keys(o).map((c) => `${c} = @${c}`).join(', ');
+    const before = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
     try {
       db.transaction(() => {
         if (sets) db.prepare(`UPDATE ${table} SET ${sets} WHERE id = @id`).run({ ...o, id });
@@ -108,7 +121,9 @@ function crud(
       if (e instanceof UserError) throw e;
       throw new UserError(String((e as Error).message).includes('UNIQUE') ? 'Code or name already exists' : (e as Error).message);
     }
-    audit(db, 'update', table, id, o);
+    // Only what changed, old -> new (the change log shows "Changed customer X: mobile").
+    const saved = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    audit(db, 'update', table, id, { name: saved?.name ?? before?.name, changes: diffRows(before, saved) });
     return { id };
   });
   // What uses this record (shown before deleting).
@@ -127,7 +142,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof UserError) return reply.status(400).send({ error: err.message, details: err.details });
+    if (err instanceof UserError) return reply.status(err.status || 400).send({ error: err.message, details: err.details });
     const e = err as { statusCode?: number; message: string };
     if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ error: e.message });
     app.log.error(err);
@@ -136,6 +151,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // Phone access sign-in, GSTR-2B, e-way bills, reorder. Registered first so its sign-in check covers every route.
+  // Users and roles: who is asking and what their role allows. Before every other route.
+  registerUsers(app, db);
   await registerPhase4(app, db);
   registerMasterRoutes(app, db);
   registerLotRoutes(app, db);
@@ -152,21 +169,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }));
 
   // ---- settings ----
-  // The trace-code secret never leaves the server: without it nobody can link a printed code to a vendor.
+  // Secrets never leave the server: the trace-code secret (without it nobody can link a printed code to a vendor)
+  // and the mail password. The screen only learns whether a mail password is saved.
   const publicSettings = () => {
-    const { trace_secret: _secret, ...rest } = getSettings(db) as Record<string, string>;
-    return rest;
+    const all = getSettings(db) as Record<string, string>;
+    const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_SETTINGS.includes(k)));
+    return { ...rest, smtp_pass_set: all.smtp_pass ? 'Y' : 'N' };
   };
   app.get('/api/settings', async () => publicSettings());
   app.put('/api/settings', async (req) => {
     const body = { ...(req.body as Record<string, string>) };
     delete body.trace_secret;
+    delete body.smtp_pass_set;
+    // A blank mail password means "keep the saved one"; smtp_pass_clear = 'Y' forgets it.
+    if (body.smtp_pass_clear === 'Y') body.smtp_pass = '';
+    else if (!body.smtp_pass) delete body.smtp_pass;
+    delete body.smtp_pass_clear;
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
-    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : v])));
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : k === 'smtp_pass' ? (v ? '(password saved)' : '(password removed)') : v])));
     return publicSettings();
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
@@ -194,7 +218,48 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
     if (Array.isArray(body.contacts)) saveContacts(db, id, body.contacts as never);
   });
-  crud(app, db, 'items', ITEM_FIELDS);
+  // Credit limit and customer price list (Customers screen; the document form asks for the rate when an item is picked).
+  app.get('/api/parties/:id/credit', async (req) => {
+    const q = req.query as { amount?: string; exclude?: string };
+    const s = creditStatus(db, Number((req.params as { id: string }).id), Number(q.amount) || 0, q.exclude ? Number(q.exclude) : null);
+    if (!s) throw new UserError('Party not found');
+    return s;
+  });
+  app.get('/api/parties/:id/rates', async (req) => listPartyRates(db, Number((req.params as { id: string }).id)));
+  app.put('/api/parties/:id/rates', async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const rows = savePartyRates(db, id, ((req.body as { rates?: PartyRate[] })?.rates ?? []) as PartyRate[]);
+    audit(db, 'update', 'party_item_rates', id, { count: rows.length });
+    return rows;
+  });
+  // Rate for an item picked on a sales document: customer price list first, then the item's sale rate.
+  app.get('/api/parties/:id/rate', async (req) => {
+    const q = req.query as { item_id?: string; date?: string };
+    return saleRate(db, Number((req.params as { id: string }).id) || null, Number(q.item_id) || null, q.date);
+  });
+  app.get('/api/sale-rate', async (req) => {
+    const q = req.query as { party_id?: string; item_id?: string; date?: string };
+    return saleRate(db, Number(q.party_id) || null, Number(q.item_id) || null, q.date);
+  });
+  crud(app, db, 'items', ITEM_FIELDS, (o) => {
+    // Bought in another unit: how many stock units make one purchase unit (e.g. 1 Kg = 3 Nos).
+    if ('purchase_unit' in o || 'purchase_factor' in o) {
+      const unit = String(o.purchase_unit ?? '').trim();
+      o.purchase_unit = unit || null;
+      o.purchase_factor = unit ? Number(o.purchase_factor) : null;
+      if (unit && !(Number(o.purchase_factor) > 0)) throw new UserError(`Enter how many ${o.uom ?? 'stock units'} make 1 ${unit}`);
+      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) throw new UserError('The purchase unit is the same as the stock unit. Leave it blank.');
+    }
+  }, (id, body) => {
+    // Bill of materials, sent as `bom`: [{ component_item_id, qty }] per 1 unit of this item.
+    if (Array.isArray(body.bom)) saveBom(db, id, body.bom as never);
+  });
+  app.get('/api/items/:id/bom', async (req) => getBom(db, Number((req.params as { id: string }).id)));
+  // Assembly / Production: the finished item and the parts its BOM uses for this quantity.
+  app.get('/api/assembly/lines', async (req) => {
+    const q = req.query as { item_id?: string; qty?: string };
+    return assemblyLines(db, Number(q.item_id), Number(q.qty) || 1);
+  });
   crud(app, db, 'accounts', ACCOUNT_FIELDS);
   app.get('/api/locations', async () => db.prepare('SELECT * FROM locations').all());
 
@@ -208,6 +273,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       from: q.from,
       to: q.to,
       q: q.q,
+      pending: q.pending,
       limit: q.limit ? Number(q.limit) : undefined,
     });
   });
@@ -216,13 +282,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!d) throw new UserError('Not found');
     return d;
   });
-  app.post('/api/documents', async (req) => ({ id: saveDocument(db, req.body as never) }));
-  app.put('/api/documents/:id', async (req) => ({ id: saveDocument(db, req.body as never, Number((req.params as { id: string }).id)) }));
+  // `credit`: set when a sales invoice takes the customer over their credit limit (shown before posting).
+  app.post('/api/documents', async (req) => {
+    const id = saveDocument(db, req.body as never);
+    return { id, credit: invoiceCreditWarning(db, id) };
+  });
+  app.put('/api/documents/:id', async (req) => {
+    const id = saveDocument(db, req.body as never, Number((req.params as { id: string }).id));
+    return { id, credit: invoiceCreditWarning(db, id) };
+  });
   app.delete('/api/documents/:id', async (req) => {
     deleteDraft(db, Number((req.params as { id: string }).id));
     return { ok: true };
   });
-  app.post('/api/documents/:id/post', async (req) => postDocument(db, Number((req.params as { id: string }).id)));
+  // Over a customer's credit limit the answer is 409 CREDIT_LIMIT; post again with confirm_credit once the user agrees.
+  app.post('/api/documents/:id/post', async (req) =>
+    postDocument(db, Number((req.params as { id: string }).id), { confirmCredit: !!(req.body as { confirm_credit?: boolean } | undefined)?.confirm_credit }),
+  );
   app.post('/api/documents/:id/cancel', async (req) => {
     cancelDocument(db, Number((req.params as { id: string }).id), (req.body as { reason?: string } | undefined)?.reason);
     return { ok: true };
@@ -232,14 +308,33 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
   app.post('/api/documents/:id/convert', async (req) => {
-    const b = req.body as { to: string; date?: string };
+    const b = req.body as { to: string; date?: string; with?: number[] };
     if (!isDocType(b.to)) throw new UserError('Unknown target type');
-    return { id: convertDocument(db, Number((req.params as { id: string }).id), b.to, b.date) };
+    const id = Number((req.params as { id: string }).id);
+    // `with`: more GRNs / challans of the same party to put on the same bill / invoice.
+    const newId = convertDocument(db, [id, ...(b.with ?? []).map(Number)], b.to, b.date);
+    return { id: newId, credit: invoiceCreditWarning(db, newId) };
+  });
+  app.get('/api/documents/:id/mergeable', async (req) => {
+    const to = (req.query as { to?: string }).to ?? '';
+    if (!isDocType(to)) throw new UserError('Unknown target type');
+    return mergeCandidates(db, Number((req.params as { id: string }).id), to);
   });
   app.get('/api/documents/:id/print', async (req, reply) => {
     const q = req.query as { mode?: string; copies?: string };
     const html = renderDocumentHtml(db, Number((req.params as { id: string }).id), q.mode, q.copies);
     return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  // ---- send by email / WhatsApp ----
+  app.get('/api/documents/:id/send-preview', async (req) => sendPreview(db, Number((req.params as { id: string }).id)));
+  app.get('/api/documents/:id/sends', async (req) => listSends(db, Number((req.params as { id: string }).id)));
+  app.post('/api/documents/:id/send', async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const b = (req.body ?? {}) as SendRequest;
+    const r = await sendDocument(db, id, b);
+    audit(db, 'send', 'documents', id, { channel: r.mode, to: r.to });
+    return r;
   });
 
   // ---- stock ----
@@ -302,7 +397,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const side = q.side === 'payable' ? 'payable' : 'receivable';
     return ageing(db, side, isoDate(q.asOf, todayIso()), q.basis === 'due' ? 'due' : 'bill');
   });
-  app.get('/api/audit', async () => db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all());
+  // /api/audit (change log, with filters and paging) lives in routes/reporting.ts.
 
   // ---- system: backups, restore, data folder ----
   if (opts.system) systemRoutes(app, db, opts.system);
@@ -343,6 +438,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
+  registerReporting(app, db);
+  registerReminders(app, db);
+  registerFixedAssets(app, db);
+  registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

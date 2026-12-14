@@ -21,6 +21,8 @@ interface Doc {
   place_of_supply: string | null;
   is_interstate: number;
   gst_mode: string;
+  /** Export invoices: 1 = with payment of IGST (WPAY), 0 = under LUT / bond (WOPAY). */
+  export_with_tax: number;
   itc_eligible: number;
   taxable: number;
   cgst: number;
@@ -51,7 +53,7 @@ function docs(db: DB, types: string[], from: string, to: string, status = `d.sta
   return db
     .prepare(
       `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.party_id, p.name AS party_name, NULLIF(TRIM(p.gstin),'') AS gstin,
-              d.place_of_supply, d.is_interstate, d.gst_mode, d.itc_eligible, d.taxable, d.cgst, d.sgst, d.igst, d.total, d.status,
+              d.place_of_supply, d.is_interstate, d.gst_mode, d.export_with_tax, d.itc_eligible, d.taxable, d.cgst, d.sgst, d.igst, d.total, d.status,
               a.doc_no AS against_no, a.doc_date AS against_date
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN documents a ON a.id = d.against_id
         WHERE ${status} AND d.doc_type IN (${types.map((t) => `'${t}'`).join(',')}) AND d.doc_date BETWEEN ? AND ?
@@ -149,7 +151,8 @@ export function gstr1(db: DB, month: string) {
     if (rows.every((r) => r.rate === 0)) nil.nil_rated += d.taxable;
     const head = { gstin: d.gstin, party: d.party_name, doc_no: d.doc_no, doc_date: d.doc_date, value: d.total, pos: pos(d.place_of_supply), reverse_charge: 'N' };
     if (d.gst_mode === 'export') {
-      for (const r of rows) exp.push({ ...head, export_type: 'WOPAY', ...r });
+      // Table 6A: with payment of IGST (WPAY) or under LUT / bond (WOPAY).
+      for (const r of rows) exp.push({ ...head, export_type: d.export_with_tax ? 'WPAY' : 'WOPAY', ...r });
       addHsn(d, 1, d.gstin ? 'B2B' : 'B2C');
     } else if (d.gstin) {
       for (const r of rows) b2b.push({ ...head, invoice_type: 'Regular B2B', ...r });
@@ -176,7 +179,11 @@ export function gstr1(db: DB, month: string) {
   for (const d of notes) {
     const rows = rateRows(db, d);
     const head = { gstin: d.gstin, party: d.party_name, note_no: d.doc_no, note_date: d.doc_date, note_type: 'C', original_no: d.against_no, original_date: d.against_date, value: d.total, pos: pos(d.place_of_supply) };
-    if (d.gstin) {
+    if (d.gst_mode === 'export' && !d.gstin) {
+      // Credit note on an export invoice: Table 9B unregistered, type EXPWP / EXPWOP.
+      for (const r of rows) cdnur.push({ ...head, ur_type: d.export_with_tax ? 'EXPWP' : 'EXPWOP', ...r });
+      addHsn(d, -1, 'B2C');
+    } else if (d.gstin) {
       for (const r of rows) cdnr.push({ ...head, ...r });
       addHsn(d, -1, 'B2B');
     } else if (d.is_interstate && d.total > B2CL_LIMIT) {
@@ -360,7 +367,7 @@ export function gstr3b(db: DB, month: string) {
   const credit = zero();
   add(credit, opening);
   add(credit, x.netItc);
-  // Exports here are without payment (LUT), so 3.1(b) tax is normally zero.
+  // 3.1(b) carries all exports: IGST only on exports with payment, zero under LUT / bond.
   const liability = { igst: x.t31a.igst + x.t31b.igst, cgst: x.t31a.cgst + x.t31b.cgst, sgst: x.t31a.sgst + x.t31b.sgst };
   const so = setOff(liability, credit);
   const rcmCash = { igst: x.t31d.igst, cgst: x.t31d.cgst, sgst: x.t31d.sgst };
