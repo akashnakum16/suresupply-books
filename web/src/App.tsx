@@ -8,6 +8,7 @@ import { DocFormRoute } from './money/VoucherForm';
 import Banking from './money/Banking';
 import Books from './money/Books';
 import GstReturns from './money/GstReturns';
+import TdsRegister from './pages/TdsRegister';
 import FilesPage from './money/Files';
 import Parties from './pages/Parties';
 import DirectorPage from './money/Director';
@@ -68,6 +69,7 @@ const PAGES: [string, ReactNode][] = [
   ['/banking', <Banking />],
   ['/books', <Books />],
   ['/gst-returns', <GstReturns />],
+  ['/tds', <TdsRegister />],
   ['/files', <FilesPage />],
   ['/costing', <CostingPage />],
   ['/trace', <TracePage />],

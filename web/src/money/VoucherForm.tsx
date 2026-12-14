@@ -13,7 +13,7 @@ import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/Row
 import DocumentForm from '../pages/DocumentForm';
 import { DocFiles } from './Files';
 import { CostPanel } from '../costing/CostPanel';
-import { MONEY_TYPES, toPaise, toRupees, useAccountOptions, useBankAccounts, usePartyOptions, usePayModes } from './shared';
+import { MONEY_TYPES, partyPan, TdsSectionSelect, tdsRate, toPaise, toRupees, useAccountOptions, useBankAccounts, usePartyOptions, usePayModes, useTdsSections } from './shared';
 
 /** /docs/:type/... opens the voucher form for money types and the item form for everything else. */
 export function DocFormRoute() {
@@ -60,6 +60,7 @@ interface SavedDoc {
   gst_mode: string;
   itc_eligible: number;
   tds_amount: number;
+  tds_section?: string | null;
   round_off: number;
   taxable: number;
   cgst: number;
@@ -125,6 +126,8 @@ export default function VoucherForm() {
   const [mode, setMode] = useState('');
   const [notes, setNotes] = useState('');
   const [tds, setTds] = useState('');
+  const [tdsSection, setTdsSection] = useState('');
+  const tdsSections = useTdsSections();
   const [gstMode, setGstMode] = useState('gst');
   const [itc, setItc] = useState(true);
   const [roundOff, setRoundOff] = useState('');
@@ -158,6 +161,7 @@ export default function VoucherForm() {
     setMode(doc.reason ?? '');
     setNotes(doc.notes ?? '');
     setTds(toRupees(doc.tds_amount));
+    setTdsSection(doc.tds_section ?? '');
     setGstMode(doc.gst_mode || 'gst');
     setItc(!!doc.itc_eligible);
     setRoundOff(toRupees(doc.round_off));
@@ -188,6 +192,17 @@ export default function VoucherForm() {
   const gross = lines.reduce((a, l) => a + toPaise(l.amount), 0);
   const gstEst = type === 'EXPENSE' && gstMode === 'gst' ? lines.reduce((a, l) => a + Math.round((toPaise(l.amount) * l.gst_rate) / 100), 0) : 0;
   const net = type === 'RECEIPT' || type === 'PAYMENT' ? gross - toPaise(tds) : type === 'EXPENSE' ? gross + gstEst + toPaise(roundOff) : gross;
+  // TDS section: usual rate for this payee (194C: 1% individual / HUF, 2% others), and the hint under the box.
+  const tdsSec = (tdsSections.data ?? []).find((x) => x.code === tdsSection);
+  const tdsPan = partyPan((parties.data ?? []).find((p) => p.id === partyId));
+  const tdsPct = tdsRate(tdsSec, tdsPan);
+  const tdsHint = !tdsSec
+    ? type === 'JOURNAL'
+      ? 'Pick when a line credits TDS Payable, for the TDS register'
+      : 'For the TDS register and 26Q'
+    : tdsSec.rate === null
+      ? tdsSec.note ? `Rate: ${tdsSec.note}` : 'Enter the TDS amount'
+      : `Usual rate ${tdsSec.note ?? `${tdsSec.rate}%`}${tdsSec.rate_individual !== undefined && tdsPan ? ` (this PAN: ${tdsPct}%)` : ''}`;
   const drTotal = lines.filter((l) => l.dr).reduce((a, l) => a + toPaise(l.amount), 0);
   const crTotal = lines.filter((l) => !l.dr).reduce((a, l) => a + toPaise(l.amount), 0);
   const allocTotal = allocs.reduce((a, x) => a + toPaise(x.amount), 0);
@@ -215,6 +230,7 @@ export default function VoucherForm() {
       reason: mode || null,
       notes: notes || null,
       tds_amount: type === 'RECEIPT' || type === 'PAYMENT' ? toPaise(tds) : 0,
+      tds_section: type === 'RECEIPT' || type === 'PAYMENT' || type === 'JOURNAL' ? tdsSection || null : null,
       gst_mode: type === 'EXPENSE' ? gstMode : 'non_gst',
       itc_eligible: type === 'EXPENSE' ? (itc ? 1 : 0) : 0,
       round_off: type === 'EXPENSE' ? toPaise(roundOff) : 0,
@@ -373,6 +389,18 @@ export default function VoucherForm() {
           {(type === 'RECEIPT' || type === 'PAYMENT') && (
             <Field label={type === 'RECEIPT' ? 'TDS deducted by customer (₹)' : 'TDS we deducted (₹)'} hint="Leave blank if none">
               <Input inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} disabled={!editable} />
+            </Field>
+          )}
+          {(type === 'RECEIPT' || type === 'PAYMENT' || type === 'JOURNAL') && (
+            <Field label={type === 'JOURNAL' ? 'TDS section (if this books TDS)' : 'TDS section'} hint={tdsHint}>
+              <div className="flex gap-1">
+                <TdsSectionSelect value={tdsSection} onChange={setTdsSection} disabled={!editable} />
+                {editable && type !== 'JOURNAL' && tdsPct !== null && gross > 0 && (
+                  <Button size="sm" variant="ghost" type="button" className="shrink-0" onClick={() => setTds(String(Math.round(gross * tdsPct) / 10000))}>
+                    Work out at {tdsPct}%
+                  </Button>
+                )}
+              </div>
             </Field>
           )}
           {type === 'EXPENSE' && (
