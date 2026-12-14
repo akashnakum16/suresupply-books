@@ -59,6 +59,8 @@ export interface DocIn {
   bank_account_id?: number | null;
   /** Paise. TDS deducted on a receipt (by the customer) or a payment (by us). */
   tds_amount?: number;
+  /** TDS section (194C, 194J(b)…) on receipts, payments and journals. */
+  tds_section?: string | null;
   /** Bill-wise settlement: invoices / bills this receipt, payment or note settles. */
   allocations?: { to_doc_id: number; amount: number }[] | null;
   /** Paise. Purchase bills and vendor debit notes only: the vendor's round-off. */
@@ -134,6 +136,9 @@ export interface DocRow {
   attachment: string | null;
   bank_account_id: number | null;
   tds_amount: number;
+  tds_section?: string | null;
+  tds_cert?: string | null;
+  tds_cert_date?: string | null;
   cleared_date: string | null;
   bank_account_name?: string | null;
   party_name?: string | null;
@@ -324,6 +329,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       extra: input.extra ? JSON.stringify(input.extra) : null,
       bank_account_id: input.bank_account_id ?? null,
       tds_amount: tds,
+      tds_section: ['RECEIPT', 'PAYMENT', 'JOURNAL'].includes(input.doc_type) ? String(input.tds_section ?? '').trim() || null : null,
     };
 
     let docId = id;

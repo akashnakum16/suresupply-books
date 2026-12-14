@@ -504,6 +504,8 @@ export interface PostTxnInput {
   description?: string | null;
   allocations?: { to_doc_id: number; amount: number }[] | null;
   tds_amount?: number;
+  /** TDS section (194C, 194J(b)…) when TDS is deducted. */
+  tds_section?: string | null;
   /** Learn: book future lines containing this text the same way. */
   rule_pattern?: string | null;
 }
@@ -527,6 +529,7 @@ export function postTxn(db: DB, txnId: number, input: PostTxnInput) {
         doc_type: input.action,
         party_id: input.account_id ? null : input.party_id ?? null,
         tds_amount: tds,
+        tds_section: tds ? input.tds_section || null : null,
         allocations: input.allocations?.length ? input.allocations : null,
         // A ledger that keeps a per-person account (employees) carries the person on the line.
         lines: [{ qty: 1, rate: amount + tds, account_id: input.account_id ?? null, party_id: input.account_id ? input.party_id ?? null : null, description: input.description ?? null }],

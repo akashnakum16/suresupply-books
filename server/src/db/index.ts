@@ -8,6 +8,7 @@ import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
+import { ensureTdsSchema } from '../engine/tds.js';
 
 export type DB = Database.Database;
 
@@ -69,6 +70,8 @@ export function migrate(db: DB) {
   }
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
+  // Idempotent: TDS section and Form 16A certificate columns on documents.
+  ensureTdsSchema(db);
 }
 
 function ensureV5Schema(db: DB) {

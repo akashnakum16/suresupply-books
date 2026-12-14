@@ -32,6 +32,7 @@ import { backup } from './system/backup.js';
 import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
+import { registerTds } from './routes/tds.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
@@ -343,6 +344,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
+  registerTds(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {
