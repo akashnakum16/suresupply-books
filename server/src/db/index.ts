@@ -11,6 +11,7 @@ import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
 import { ensureSendSchema } from '../engine/send.js';
+import { currentActor } from '../engine/actor.js';
 
 export type DB = Database.Database;
 
@@ -75,6 +76,14 @@ export function migrate(db: DB) {
   }
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
+  ensureAuditColumns(db);
+}
+
+/** Who made each change (the change log screen shows it). */
+function ensureAuditColumns(db: DB) {
+  const ac = (db.prepare('PRAGMA table_info(audit_log)').all() as { name: string }[]).map((c) => c.name);
+  if (!ac.includes('user_name')) db.exec('ALTER TABLE audit_log ADD COLUMN user_name TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS ix_audit_entity ON audit_log(entity, entity_id)');
 }
 
 function ensureV5Schema(db: DB) {
@@ -403,10 +412,11 @@ export function locationId(db: DB, code: string): number {
 }
 
 export function audit(db: DB, action: string, entity: string, entityId: number | null, detail?: unknown) {
-  db.prepare('INSERT INTO audit_log(action,entity,entity_id,detail) VALUES (?,?,?,?)').run(
+  db.prepare('INSERT INTO audit_log(action,entity,entity_id,detail,user_name) VALUES (?,?,?,?,?)').run(
     action,
     entity,
     entityId,
     detail === undefined ? null : JSON.stringify(detail),
+    currentActor().user ?? null,
   );
 }
