@@ -1,4 +1,5 @@
-/** The practice app never sends email. */
-const transport = { sendMail: async () => { throw new Error('Email is not sent from the practice app.'); }, verify: async () => { throw new Error('Email is not sent from the practice app.'); } };
-export const createTransport = () => transport;
+// The practice copy can't send email: the Send window still works, but SMTP sending says so.
+export function createTransport(): never {
+  throw new Error('The practice copy cannot send email. In the real app this sends through your mail account.');
+}
 export default { createTransport };

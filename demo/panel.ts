@@ -99,6 +99,35 @@ export function installPanel() {
     <div class="row"><button type="button" data-a="dec">Load December bank statement</button><button type="button" data-a="csv">Show it as CSV to upload</button></div>
     <textarea readonly hidden aria-label="Sample statement CSV"></textarea>
     <div class="row"><button type="button" class="warn" data-a="reset">Start over with sample data</button><button type="button" class="warn" data-a="empty">Start with empty books</button></div>
+    <details><summary><b>Purchase cases to try</b> (sample data)</summary>
+      <ol style="font-size:13px;padding-left:18px">
+        <li><b>RM + process bill for one item:</b> open bill PBC/26-27/505 (Patel). Line 1 is the nozzle at rate 0, the RM and machining lines add cost to it, so 100 nozzles sit in stock at ₹50.</li>
+        <li><b>GRN first, bill later:</b> open GRN SF/DC/81 (Shakti) › <i>Vendor bill: just bill no and amount</i>. Try ₹4,800 before GST, ₹5,664 total.</li>
+        <li><b>Two part deliveries, one bill:</b> open GRN RST/DC/901 (Rajkot Steel), tick RST/DC/917 under <i>Same vendor bill also covers</i>, then the quick bill. ₹10,000 splits ₹4,000 / ₹6,000 by qty.</li>
+        <li><b>Job work:</b> Stock › Material Out to Vendor › the 40 kg SS bar at Om Machining › <i>Material Inward (GRN)</i>. Add 100 SS shafts as a line, set the bar line to 30 kg and <i>Used to make</i> that line, post, then bill the machining from the GRN. Stock shows the shafts at bar cost + machining, and 10 kg still at the vendor.</li>
+        <li><b>Material never coming back:</b> open the same challan › <i>Write off (not coming back)</i> and post. The 10 kg leaves the vendor's stock, the challan closes, and the cost shows as Stock Written Off in the P&amp;L.</li>
+        <li><b>Scrap to correct stock:</b> + New › Stock Adjustment, reason <i>Scrap / damage</i>, item Brass Rod 25 mm, Out, 5 kg. The loss is booked at average cost. Rejected goods: Stock › Quality Check › Rejected › Scrap (20 valve bodies from Shakti are waiting there).</li>
+        <li><b>Can't bill more than the challan:</b> make an invoice from any delivery challan and raise the qty above the challan. Posting is refused unless you tick <i>Allow more than the source document</i>, and then the extra leaves stock. Debit and credit notes above the bill or invoice are always refused.</li>
+        <li><b>Return waiting for a credit note:</b> post a Goods Return from Customer and don't make the credit note. Home › To review shows <i>Returned goods with no credit note yet</i>.</li>
+        <li><b>Assemble in your own shop:</b> on an item, fill <i>Bill of materials</i>, then Stock › Assembly / Production. Pick the item and qty: the parts fill in, and posting moves them into the finished item at their cost.</li>
+        <li><b>Buy in Kg, keep in Nos:</b> on an item set <i>Bought in</i> Kg and how many Nos make 1 Kg, then enter a bill line in Kg. Stock goes in as Nos.</li>
+        <li><b>Credit limit and price list:</b> on a customer, set a credit limit and add item rates under <i>Price list</i>. Picking that item on an invoice fills the customer's rate; going over the limit asks before posting.</li>
+        <li><b>Export invoice:</b> Settings › Exports (LUT) for the LUT number, then an invoice with GST type Export, under LUT or with IGST, optionally in USD.</li>
+        <li><b>Send:</b> a posted invoice has a <i>Send</i> button (email or WhatsApp). Sending is switched off in the practice copy, but you can see the message it would send.</li>
+      </ol>
+      <p style="font-size:12px;color:#64748b">Saved practice books from before this version don't have these samples: use <i>Start over with sample data</i>.</p>
+    </details>
+    <details><summary><b>New in this version</b> (reports and control)</summary>
+      <ol style="font-size:13px;padding-left:18px">
+        <li><b>Day Book:</b> Reports › Day Book. Every posted voucher of the month in date order; click a row for its debit and credit lines.</li>
+        <li><b>Export to Excel:</b> any Reports tab, Purchase Registers, Stock, GST Returns or Cash &amp; Bank Book has <i>Export to Excel</i> (downloads are switched off here, so this shows a message in the practice copy).</li>
+        <li><b>Change Log:</b> Settings › Change Log. Edit a customer's mobile, then look here: it shows what changed, was and now. Every saved document has a <i>History</i> panel at the bottom.</li>
+        <li><b>Reminders:</b> Home › Reminders (and the panel on the Dashboard): overdue customers with a ready <i>Payment reminder</i> message, bills due, GST dates. Add your own, then Done or Snooze.</li>
+        <li><b>Depreciation:</b> Reports › Fixed Assets &amp; Depreciation. Add an opening asset (e.g. a lathe, cost ₹5,00,000), see the year's schedule, then <i>Post depreciation</i>. Posting the same year twice is refused.</li>
+        <li><b>Users:</b> Settings › Users. Add yourself as Owner and a Viewer; the app then asks who is signing in. Sign in as the Viewer and see Post and Cancel disappear.</li>
+        <li><b>Companies:</b> Settings › Companies lists the companies. Switching needs the desktop app.</li>
+      </ol>
+    </details>
     <p class="msg" role="status"></p>
     <p style="font-size:12px;color:#64748b">Switched off here: printing to PDF, downloads, backups, Excel import from your workbook, phone access. Everything else works the same as the desktop app.</p>`;
   const msg = panel.querySelector('.msg') as HTMLElement;

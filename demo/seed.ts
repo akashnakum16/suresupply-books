@@ -163,6 +163,28 @@ export function seed(db: DB) {
   const vinv = convertDocument(db, dc, 'SALES_INVOICE', '2026-12-07');
   postDocument(db, vinv, { silent: true });
 
+  // The four ways a vendor bill meets the goods (Help › Record a purchase bill). Each one is left at
+  // the step for the person to try; case 1 is a finished example.
+  // 1. Bill with goods: finished item at rate 0, plus raw material and process cost lines that add cost to it.
+  const nozzle = I('FG-401', 'Brass Nozzle 8 mm', 'Brass Parts', '74199930', 'Nos', 18, 'stock', 0);
+  doc({
+    doc_type: 'PURCHASE_BILL', doc_date: '2026-12-08', party_id: patel, party_ref: 'PBC/26-27/505',
+    notes: 'Sample case 1: vendor billed raw material and machining separately for 100 nozzles (₹50 each)',
+    lines: [
+      { item_id: nozzle, qty: 100, rate: 0 },
+      { description: 'RM cost - brass rod', qty: 1, rate: rs(3000), gst_rate: 18, component_of: 1 },
+      { description: 'Process cost - machining', qty: 1, rate: rs(2000), gst_rate: 18, component_of: 1 },
+    ],
+  });
+  // 2. Goods came first on a GRN: open it and use "Vendor bill: just bill no and amount" (try ₹4,800 + GST = ₹5,664).
+  doc({ doc_type: 'GRN', doc_date: '2026-12-09', party_id: shakti, party_ref: 'SF/DC/81', notes: 'Sample case 2: bill not received yet', lines: [{ item_id: bush, qty: 200, rate: rs(24) }] });
+  // 3. Part deliveries: two GRNs, one vendor bill. Open either GRN, tick the other, then bill (try ₹10,000 + GST = ₹11,800: ₹4,000 and ₹6,000 by qty).
+  doc({ doc_type: 'GRN', doc_date: '2026-12-09', party_id: rsteel, party_ref: 'RST/DC/901', notes: 'Sample case 3: first part delivery', lines: [{ item_id: rod, qty: 40, rate: 0 }] });
+  doc({ doc_type: 'GRN', doc_date: '2026-12-11', party_id: rsteel, party_ref: 'RST/DC/917', notes: 'Sample case 3: second part delivery, same bill', lines: [{ item_id: rod, qty: 60, rate: 0 }] });
+  // 4. Job work: the 40 kg SS bar sent to Om Machining (Material Out above) comes back as shafts.
+  //    Open that challan › Material Inward (GRN), add 100 x FG-201 as line 1, set the bar to the kg used and
+  //    "Used to make: Line 1", post, then bill the machining from the GRN.
+
   // A bank statement already imported: two lines match vouchers above, three are waiting to be knocked off.
   const inv2Total = (getDocument(db, inv2) as { total: number }).total;
   const bill2Total = (getDocument(db, bill2) as { total: number }).total;
