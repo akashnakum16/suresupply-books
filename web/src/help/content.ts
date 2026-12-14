@@ -535,12 +535,12 @@ export const ARTICLES: Article[] = [
     id: 'gstr-2b',
     title: 'Match GSTR-2B with your purchase bills',
     category: 'Purchases',
-    summary: 'Upload the month\'s 2B JSON and see which ITC is safe to claim.',
+    summary: 'Upload the month\'s 2B (JSON or Excel) and see which ITC is safe to claim.',
     routes: ['/gst/2b'],
     body: [
       { steps: [
-        'On gst.gov.in open **Returns Dashboard**, pick the month, open **GSTR-2B** and click **Download JSON**. Unzip it if needed.',
-        'In the app open Purchases › [GSTR-2B matching](/gst/2b) and click **Upload 2B JSON**.',
+        'On gst.gov.in open **Returns Dashboard**, pick the month, open **GSTR-2B** and download it: **Download GSTR-2B details (JSON)** or **(Excel)**. Either works. Unzip it if needed.',
+        'In the app open Purchases › [GSTR-2B matching](/gst/2b) and click **Upload 2B (JSON or Excel)**. The month is read from the file; if an Excel file does not show it, pick the month in the box next to the button first.',
         'Read the tiles (ITC in 2B against ITC in your books), then work through the **To look at** list.',
       ] },
       { h: 'What to do with each row' },
@@ -550,7 +550,7 @@ export const ARTICLES: Article[] = [
         '**In 2B, not in books:** enter the bill, **Link** it to an existing one, or **Ignore** it.',
         '**In books, not in 2B:** do not claim the ITC yet. Chase the vendor to file.',
       ] },
-      { tip: 'Uploading the same month again keeps your Links and Ignores.' },
+      { tip: 'Uploading the same month again (JSON or Excel) replaces it and keeps your Links and Ignores.' },
     ],
   },
   {
