@@ -5,6 +5,7 @@ import { audit, systemAccount } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
 import { allAddresses, listAddresses, listContacts, mergeParties } from '../engine/addresses.js';
+import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
@@ -60,6 +61,8 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
     return { ...fromTaxpayer(info, t), existing: existing ?? null };
   });
   app.get('/api/parties/:id/addresses', async (req) => listAddresses(db, Number((req.params as { id: string }).id)));
+  // Bill against goods already received: bill no and amounts only.
+  app.post('/api/purchases/quick-bill', async (req) => quickBillFromInward(db, req.body as QuickBillIn));
   // Inward quality check.
   app.get('/api/qc', async () => qcBoard(db));
   app.post('/api/qc/decide', async (req) => qcDecide(db, req.body as Parameters<typeof qcDecide>[1]));

@@ -22,6 +22,7 @@ import Reports from './pages/Reports';
 import Registers from './pages/Registers';
 import SettingsPage from './pages/Settings';
 import ImportPage from './pages/Import';
+import AuditedOpeningPage from './pages/AuditedOpening';
 import Returnables from './pages/Returnables';
 import { useCanOpen, useMeta, useSettings } from './hooks';
 import { cx, Modal, Empty, PageHeader } from './components/ui';
@@ -57,6 +58,7 @@ const PAGES: [string, ReactNode][] = [
   ['/registers', <Registers />],
   ['/settings', <SettingsPage />],
   ['/import', <ImportPage />],
+  ['/audited-opening', <AuditedOpeningPage />],
   ['/tours', <ToursPage />],
   ['/help', <HelpCenter />],
   ['/help/:id', <HelpCenter />],

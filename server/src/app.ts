@@ -25,6 +25,7 @@ import { STATES, validGstin } from './engine/tax.js';
 import { renderDocumentHtml } from './print/templates.js';
 import { importV16 } from './importer/v16.js';
 import { importBranding } from './importer/branding.js';
+import { planAuditedOpening, postAuditedOpening, readAuditedFile, suggestMapping, type PreviewRow } from './engine/yearend.js';
 import { deleteMaster, nextPartyCode, prepareParty, usage } from './engine/masters.js';
 import { systemRoutes, type SystemContext } from './system/routes.js';
 import { backup } from './system/backup.js';
@@ -322,6 +323,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const res = await importBranding(db, await file.toBuffer());
     if (!res.saved.length) throw new UserError('No logo, stamp or signature pictures were found in that workbook');
     return res;
+  });
+
+  // ---- audited year-end (CA-finalised Tally balances as the new year's opening) ----
+  app.post('/api/yearend/read', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the audited trial balance file (Excel or CSV)');
+    return { rows: suggestMapping(db, await readAuditedFile(await file.toBuffer(), file.filename)) };
+  });
+  app.post('/api/yearend/preview', async (req) => {
+    const b = req.body as { as_of: string; rows: PreviewRow[] };
+    return planAuditedOpening(db, b.as_of, b.rows ?? [], true);
+  });
+  app.post('/api/yearend/post', async (req) => {
+    const b = req.body as { as_of: string; rows: PreviewRow[]; note?: string; lock?: boolean };
+    if (opts.system) backup(db, opts.system.backupDir, 'safety', { why: 'before-audited-opening' });
+    return postAuditedOpening(db, b.as_of, b.rows ?? [], b.note, { lock: b.lock !== false });
   });
 
   registerMoneyRoutes(app, db);

@@ -139,6 +139,7 @@ export const MODULES: NavModule[] = [
       { to: '/settings', label: 'Company & Settings' },
       { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
+      { to: '/audited-opening', label: 'Audited Opening (Tally)' },
       { to: '/help', label: 'Help & Tutorials' },
       { to: '/tours', label: 'Guided Tours' },
     ],
