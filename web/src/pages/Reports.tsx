@@ -6,6 +6,7 @@ import { useParties, useSettings } from '../hooks';
 import { Ageing, BalanceSheet, CashFlow } from './Statements';
 import { Card, Input, PageHeader, Select, Table, Tabs, cx } from '../components/ui';
 import { OutstandingBills, StatementPrint } from '../money/PartyExtras';
+import { ExportExcel } from '../components/ExportExcel';
 
 const TABS = [
   ['pnl', 'Profit & Loss'],
@@ -67,6 +68,25 @@ interface PnlData {
 function Pnl({ from, to }: { from: string; to: string }) {
   const { data } = useQuery({ queryKey: ['pnl', from, to], queryFn: () => api.get<PnlData>(`/api/reports/pnl?from=${from}&to=${to}`) });
   if (!data) return null;
+  const xlsx = () => {
+    const rows: Record<string, unknown>[] = [];
+    const add = (label: string, amount: number | null, section = '') => rows.push({ section, label, amount });
+    data.income.forEach((i) => add(i.name, i.amount, 'Income'));
+    add('Net revenue', data.totalIncome, 'Income');
+    add('Opening stock', data.openingStock, 'Cost of goods sold');
+    add('Add: purchases and direct costs', data.directExpenses, 'Cost of goods sold');
+    data.expense.filter((e) => e.l1 === 'Direct Costs').forEach((e) => add(`   ${e.name}`, -e.amount, 'Cost of goods sold'));
+    add('Less: closing stock', -data.closingStock, 'Cost of goods sold');
+    add('Cost of goods sold', data.cogs, 'Cost of goods sold');
+    add('Gross profit', data.grossProfit, '');
+    data.expense.filter((e) => e.l1 !== 'Direct Costs').forEach((e) => add(e.name, -e.amount, 'Operating expenses'));
+    add('Operating expenses', data.otherExpenses, 'Operating expenses');
+    return {
+      title: 'Profit and Loss',
+      subtitle: `${fmtDate(from)} to ${fmtDate(to)}`,
+      sheets: [{ name: 'Profit and Loss', columns: [{ key: 'section', label: 'Section' }, { key: 'label', label: 'Particulars' }, { key: 'amount', label: 'Amount (₹)', type: 'money' as const }], rows, totals: { section: 'Net profit', amount: data.netProfit } }],
+    };
+  };
   const L = ({ label, v, bold, indent }: { label: string; v: number; bold?: boolean; indent?: boolean }) => (
     <div className={cx('flex justify-between py-1', bold && 'border-t font-semibold', indent && 'pl-4 text-slate-600')}>
       <span>{label}</span>
@@ -74,6 +94,8 @@ function Pnl({ from, to }: { from: string; to: string }) {
     </div>
   );
   return (
+    <div className="space-y-3">
+    <div className="flex justify-end"><ExportExcel build={xlsx} /></div>
     <div className="grid gap-4 md:grid-cols-2">
       <Card title={`Profit & Loss, ${fmtDate(from)} to ${fmtDate(to)}`}>
         <div className="text-sm">
@@ -100,13 +122,31 @@ function Pnl({ from, to }: { from: string; to: string }) {
         </div>
       </Card>
     </div>
+    </div>
   );
 }
 
 function TrialBalance({ from, to }: { from: string; to: string }) {
   const { data } = useQuery({ queryKey: ['tb', from, to], queryFn: () => api.get<{ rows: { id: number; name: string; kind: string; l1: string; opening: number; debit: number; credit: number; closing: number }[]; totals: { debit: number; credit: number } }>(`/api/reports/trial-balance?from=${from}&to=${to}`) });
   if (!data) return null;
+  const xlsx = () => ({
+    title: 'Trial Balance',
+    subtitle: `${fmtDate(from)} to ${fmtDate(to)}`,
+    sheets: [{
+      name: 'Trial Balance',
+      columns: [
+        { key: 'name', label: 'Account' }, { key: 'l1', label: 'Group' },
+        { key: 'opening', label: 'Opening (Dr +, Cr −)', type: 'money' as const },
+        { key: 'debit', label: 'Debit', type: 'money' as const }, { key: 'credit', label: 'Credit', type: 'money' as const },
+        { key: 'closing', label: 'Closing (Dr +, Cr −)', type: 'money' as const },
+      ],
+      rows: data.rows,
+      totals: { name: data.totals.debit === data.totals.credit ? 'Total (balanced)' : 'Total (NOT balanced)', debit: data.totals.debit, credit: data.totals.credit },
+    }],
+  });
   return (
+    <div className="space-y-3">
+    <div className="flex justify-end"><ExportExcel build={xlsx} disabled={data.rows.length === 0} /></div>
     <Table>
       <thead><tr><th>Account</th><th>Group</th><th className="!text-right">Opening</th><th className="!text-right">Debit</th><th className="!text-right">Credit</th><th className="!text-right">Closing</th></tr></thead>
       <tbody>
@@ -125,6 +165,7 @@ function TrialBalance({ from, to }: { from: string; to: string }) {
         <tr className="border-t bg-slate-50 font-semibold"><td colSpan={3}>Total {data.totals.debit === data.totals.credit ? '(balanced)' : '(NOT balanced)'}</td><td className="num">{inr(data.totals.debit)}</td><td className="num">{inr(data.totals.credit)}</td><td></td></tr>
       </tfoot>
     </Table>
+    </div>
   );
 }
 
@@ -145,10 +186,22 @@ function PartyBalances() {
       </Table>
     </Card>
   );
+  const xlsx = () => {
+    const sheet = (name: string, rows: typeof data) => ({
+      name,
+      columns: [{ key: 'code', label: 'Code' }, { key: 'name', label: 'Party' }, { key: 'last_entry', label: 'Last entry', type: 'date' as const }, { key: 'amount', label: 'Balance (₹)', type: 'money' as const }],
+      rows: rows.map((r) => ({ ...r, amount: Math.abs(r.balance) })),
+      totals: { code: 'Total', amount: Math.abs(rows.reduce((a, r) => a + r.balance, 0)) },
+    });
+    return { title: 'Party balances', subtitle: `As on ${fmtDate(new Date().toISOString().slice(0, 10))}`, sheets: [sheet('Receivable', recv), sheet('Payable', pay)] };
+  };
   return (
+    <div className="space-y-3">
+    <div className="flex justify-end"><ExportExcel build={xlsx} disabled={data.length === 0} /></div>
     <div className="grid gap-4 md:grid-cols-2">
       <T rows={recv} title="Receivable (customers owe)" />
       <T rows={pay} title="Payable (we owe)" />
+    </div>
     </div>
   );
 }
@@ -162,17 +215,30 @@ function LedgerPicker() {
         <option value="">Pick a customer or vendor…</option>
         {parties.data?.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
       </Select>
-      {pid && <PartyLedger partyId={pid} />}
+      {pid && <PartyLedger partyId={pid} partyName={parties.data?.find((p) => p.id === pid)?.name} />}
     </div>
   );
 }
 
-export function PartyLedger({ partyId }: { partyId: number }) {
+export function PartyLedger({ partyId, partyName }: { partyId: number; partyName?: string }) {
   const { data } = useQuery({ queryKey: ['party-ledger', partyId], queryFn: () => api.get<{ opening: number; closing: number; rows: { entry_date: string; doc_type: string; doc_no: string; document_id: number; party_ref: string; narration: string; debit: number; credit: number; balance: number }[] }>(`/api/reports/party-ledger/${partyId}`) });
   if (!data) return null;
+  const xlsx = () => ({
+    title: `Party ledger${partyName ? ` - ${partyName}` : ''}`,
+    subtitle: data.rows.length ? `${fmtDate(data.rows[0].entry_date)} to ${fmtDate(data.rows[data.rows.length - 1].entry_date)}` : undefined,
+    sheets: [{
+      name: 'Ledger',
+      columns: [
+        { key: 'entry_date', label: 'Date', type: 'date' as const }, { key: 'doc_no', label: 'Document' }, { key: 'party_ref', label: 'Ref' }, { key: 'narration', label: 'Narration' },
+        { key: 'debit', label: 'Debit', type: 'money' as const }, { key: 'credit', label: 'Credit', type: 'money' as const }, { key: 'balance', label: 'Balance (Dr +, Cr −)', type: 'money' as const },
+      ],
+      rows: [{ doc_no: 'Opening balance', balance: data.opening }, ...data.rows.map((r) => ({ ...r, debit: r.debit || null, credit: r.credit || null }))],
+      totals: { entry_date: null, doc_no: 'Closing balance', debit: data.rows.reduce((a, r) => a + r.debit, 0), credit: data.rows.reduce((a, r) => a + r.credit, 0), balance: data.closing },
+    }],
+  });
   return (
     <div className="space-y-3">
-      <StatementPrint partyId={partyId} />
+      <div className="flex flex-wrap items-start justify-between gap-2"><StatementPrint partyId={partyId} /><ExportExcel build={xlsx} /></div>
     <Table className="max-h-[60vh]">
       <thead><tr><th>Date</th><th>Document</th><th>Ref</th><th className="!text-right">Debit</th><th className="!text-right">Credit</th><th className="!text-right">Balance</th></tr></thead>
       <tbody>

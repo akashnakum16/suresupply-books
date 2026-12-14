@@ -12,6 +12,7 @@ import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
 import { ensureSendSchema } from '../engine/send.js';
 import { currentActor } from '../engine/actor.js';
+import { ensureAuditLogSchema } from '../engine/auditlog.js';
 
 export type DB = Database.Database;
 
@@ -77,6 +78,7 @@ export function migrate(db: DB) {
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
   ensureAuditColumns(db);
+  ensureAuditLogSchema(db); // change log screen: index on audit_log.at
 }
 
 /** Who made each change (the change log screen shows it). */

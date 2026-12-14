@@ -117,6 +117,7 @@ export const MODULES: NavModule[] = [
     icon: BarChart3,
     pages: [
       { to: '/reports', label: 'Reports' },
+      { to: '/daybook', label: 'Day Book' },
       { to: '/costing', label: 'Product Profit' },
     ],
   },
@@ -141,6 +142,7 @@ export const MODULES: NavModule[] = [
       { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/audited-opening', label: 'Audited Opening (Tally)' },
+      { to: '/changelog', label: 'Change Log' },
       { to: '/help', label: 'Help & Tutorials' },
       { to: '/tours', label: 'Guided Tours' },
     ],
