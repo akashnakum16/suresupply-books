@@ -74,6 +74,8 @@ export function assertGstOpen(db: DB, doc: { doc_type: string; doc_date: string;
 
 // ---------------------------------------------------------------- GSTR-1 JSON
 
+const hasColumn = (db: DB, table: string, col: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
+
 const r2 = (paise: number) => Math.round(paise) / 100;
 const dmy = (iso: unknown) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ''));
@@ -132,13 +134,12 @@ export function gstr1Checks(db: DB, month: string): string[] {
   for (const d of b2b) {
     if (!/^\d{2}[A-Z0-9]{10}[0-9A-Z]Z[0-9A-Z]$/.test(d.gstin.trim().toUpperCase())) out.push(`${d.doc_no}: ${d.name}'s GSTIN "${d.gstin}" does not look right.`);
   }
+  // Exports without IGST need a Letter of Undertaking for the year (setting lut_no).
+  const withTax = hasColumn(db, 'documents', 'export_with_tax') ? 'AND COALESCE(export_with_tax,0) = 0' : '';
   const exports = db
-    .prepare(`SELECT doc_no, doc_date FROM documents WHERE status = 'posted' AND doc_type = 'SALES_INVOICE' AND gst_mode = 'export' AND doc_date BETWEEN ? AND ?`)
-    .all(from, to) as { doc_no: string; doc_date: string }[];
-  for (const e of exports) {
-    if (!settings.lut_arn) out.push(`${e.doc_no}: export without IGST needs a Letter of Undertaking. Add the LUT ARN in Settings > Exports.`);
-    else if (settings.lut_valid_upto && e.doc_date > settings.lut_valid_upto) out.push(`${e.doc_no}: dated after the LUT ran out (${settings.lut_valid_upto}). File a new LUT for this year.`);
-  }
+    .prepare(`SELECT doc_no FROM documents WHERE status = 'posted' AND doc_type = 'SALES_INVOICE' AND gst_mode = 'export' AND doc_date BETWEEN ? AND ? ${withTax}`)
+    .all(from, to) as { doc_no: string }[];
+  if (!String(settings.lut_no ?? '').trim()) for (const e of exports) out.push(`${e.doc_no}: export without IGST needs a Letter of Undertaking. Add the LUT number in Settings.`);
   const longNo = db
     .prepare(`SELECT doc_no FROM documents WHERE status = 'posted' AND doc_type IN ('SALES_INVOICE','CREDIT_NOTE') AND doc_date BETWEEN ? AND ? AND length(doc_no) > 16`)
     .all(from, to) as { doc_no: string }[];
@@ -192,13 +193,20 @@ export function gstr1Json(db: DB, month: string) {
     });
   }
 
-  // 6A: exports (this app issues them under LUT, without payment of tax).
+  // 6A: exports, under LUT (WOPAY) or with IGST paid (WPAY) where the invoice says so.
   if (g.exp.length) {
-    const inv = byDoc(g.exp as Row[], 'doc_no').map((rows) => {
+    const paid = new Set<string>(
+      hasColumn(db, 'documents', 'export_with_tax')
+        ? (db.prepare(`SELECT doc_no FROM documents WHERE doc_type = 'SALES_INVOICE' AND gst_mode = 'export' AND export_with_tax = 1`).all() as { doc_no: string }[]).map((d) => d.doc_no)
+        : [],
+    );
+    const groups = new Map<string, unknown[]>();
+    for (const rows of byDoc(g.exp as Row[], 'doc_no')) {
       const h = rows[0];
-      return { inum: h.doc_no, idt: dmy(h.doc_date), val: r2(n(h, 'value')), itms: rows.map((r) => ({ txval: r2(n(r, 'taxable')), rt: n(r, 'rate'), iamt: r2(n(r, 'igst')), csamt: 0 })) };
-    });
-    out.exp = [{ exp_typ: 'WOPAY', inv }];
+      const typ = paid.has(String(h.doc_no)) ? 'WPAY' : 'WOPAY';
+      groups.set(typ, [...(groups.get(typ) ?? []), { inum: h.doc_no, idt: dmy(h.doc_date), val: r2(n(h, 'value')), itms: rows.map((r) => ({ txval: r2(n(r, 'taxable')), rt: n(r, 'rate'), iamt: r2(n(r, 'igst')), csamt: 0 })) }]);
+    }
+    out.exp = [...groups.entries()].map(([exp_typ, inv]) => ({ exp_typ, inv }));
   }
 
   // 9B: credit notes to registered buyers.

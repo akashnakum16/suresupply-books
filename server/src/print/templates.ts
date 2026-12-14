@@ -186,11 +186,6 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   </table>
   ${rule55Block}
   ${
-    d.doc_type === 'SALES_INVOICE' && d.gst_mode === 'export'
-      ? `<div style="margin-top:6px;font-weight:600">Supply meant for export under Letter of Undertaking${s.lut_arn ? ` (ARN ${esc(s.lut_arn)}${s.lut_valid_upto ? `, valid up to ${esc(fmtDate(s.lut_valid_upto))}` : ''})` : ''} without payment of integrated tax.</div>`
-      : ''
-  }
-  ${
     priced
       ? `<div class="foot"><div>
         <div class="lbl">Amount in words</div><div><b>${esc(amountInWords(d.total))}</b></div>

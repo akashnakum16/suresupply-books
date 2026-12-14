@@ -5,7 +5,6 @@ import { gstr1, gstr3b } from '../src/engine/gst.js';
 import { draftGstPayment, gstr1Checks, gstr1Json, markFiled, reopenFiling } from '../src/engine/gstfiling.js';
 import { itcAtRisk, rule37ForMonth } from '../src/engine/itc180.js';
 import { trialBalance } from '../src/engine/reports.js';
-import { renderDocumentHtml } from '../src/print/templates.js';
 
 let db: DB;
 let vendor: number, customer: number, walkIn: number, farBuyer: number, machining: number, bench: number, bank: number;
@@ -149,14 +148,5 @@ describe('GST payment from 3B', () => {
     for (const t of ['OUTPUT_CGST', 'OUTPUT_SGST', 'INPUT_CGST', 'INPUT_SGST']) expect(bal(t)).toBe(0);
     const t = trialBalance(db).totals;
     expect(t.debit).toBe(t.credit);
-  });
-});
-
-describe('export invoice print', () => {
-  it('states the LUT on an export invoice', () => {
-    db.prepare("INSERT INTO settings(key,value) VALUES ('lut_arn','AD240326012345A') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
-    const id = sale('2026-07-05', walkIn, 1000, bench, { gst_mode: 'export' });
-    const html = renderDocumentHtml(db, id);
-    expect(html).toContain('export under Letter of Undertaking (ARN AD240326012345A)');
   });
 });

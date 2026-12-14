@@ -28,10 +28,6 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
     ],
   },
   {
-    title: 'Exports (LUT)',
-    fields: [['lut_arn', 'LUT ARN for exports without IGST (from Form GST RFD-11, renewed each financial year)'], ['lut_valid_upto', 'LUT valid up to', 'date']],
-  },
-  {
     title: 'Printing & archive',
     fields: [['print_copies', 'Tax invoice copies', 'copies'], ['print_signature', 'Print stamp and signature on posted documents', 'yn'], ['print_mode', 'Print mode', 'print'], ['letterhead_top_cm', 'Letterhead top margin (cm)'], ['letterhead_bottom_cm', 'Letterhead bottom margin (cm)'], ['archive_root', 'Archive folder for PDFs (e.g. Z:\\SureSupply\\Archive; blank = Documents\\SureSupplyBooks\\Archive)'], ['auto_archive_pdf', 'Save PDF automatically when posting', 'yn']],
   },
