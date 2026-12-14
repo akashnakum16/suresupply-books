@@ -283,6 +283,8 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   EMPLOYEES: ['Employee Advances & Claims', 'asset', 'Current Assets', 'Loans & Advances'],
   // Money an employee lends the company (kept per person, like Tally's "loan from employee").
   EMP_LOANS: ['Loans from Employees', 'liability', 'Loans', 'Unsecured Loans'],
+  // Stock scrapped, damaged or lost at a vendor: shown as a loss instead of hiding in cost of goods sold.
+  STOCK_WRITE_OFF: ['Stock Written Off (Scrap / Loss)', 'expense', 'Admin & General', 'Stock Loss'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {

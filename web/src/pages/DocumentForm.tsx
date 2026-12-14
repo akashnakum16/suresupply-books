@@ -390,7 +390,7 @@ export default function DocumentForm() {
   const targets = Object.entries(meta.data!.docTypes).filter(([, t]) => t.from.includes(type));
   // Friendlier button names where the next step is a decision (approved / came back).
   const targetLabel = (t: string, label: string) =>
-    type === 'OUTWARD_CHALLAN' ? (t === 'SALES_INVOICE' ? 'Approved: make Tax Invoice' : t === 'MATERIAL_IN' ? 'Goods came back' : label) : type === 'MISC_INWARD' && t === 'PURCHASE_BILL' ? 'Enter vendor bill' : label;
+    type === 'MATERIAL_OUT' && t === 'STOCK_ADJUSTMENT' ? 'Write off (not coming back)' : type === 'MATERIAL_OUT' && t === 'GRN' ? 'Finished goods received (GRN)' : type === 'OUTWARD_CHALLAN' ? (t === 'SALES_INVOICE' ? 'Approved: make Tax Invoice' : t === 'MATERIAL_IN' ? 'Goods came back' : label) : type === 'MISC_INWARD' && t === 'PURCHASE_BILL' ? 'Enter vendor bill' : label;
   const purpose = meta.data!.challanPurposes.find((p) => p.name === doc.reason);
   const inwardCat = meta.data!.inwardCategories.find((c) => c.name === doc.reason);
   const fulfil = new Map<number, Record<string, number>>();
@@ -601,6 +601,9 @@ export default function DocumentForm() {
                 <option value=""></option>
                 {meta.data!.adjReasons.map((r) => <option key={r}>{r}</option>)}
               </Select>
+              {/^\s*(scrap|lost at vendor|write.?off|damage)/i.test(doc.reason ?? '') && (
+                <p className="mt-1 text-[12px] text-amber-700">Write-off: goods going out are valued at average cost and booked as a loss (Stock Written Off). To scrap rejected goods, pick their lot from Rejected with the Lots button.</p>
+              )}
             </Field>
           )}
         </div>

@@ -1,6 +1,6 @@
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId, systemAccount } from '../db/index.js';
-import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType } from './doctypes.js';
+import { DOC_TYPES, MONEY_TYPES, type DocType, isDocType, isWriteOff } from './doctypes.js';
 import { challanPurposes, inwardCategories } from './lists.js';
 
 /** Party code shown on a document: customer code on sales documents, vendor code otherwise. */
@@ -669,11 +669,13 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
     ship_to: src.ship_to,
     bill_to: src.bill_to,
     terms: src.terms,
-    return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' || target === 'GRN' ? 0 : src.return_expected,
+    return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' || target === 'GRN' || target === 'STOCK_ADJUSTMENT' ? 0 : src.return_expected,
     reason:
       reason !== undefined
         ? reason
-        : target === 'MATERIAL_IN'
+        : target === 'STOCK_ADJUSTMENT'
+          ? 'Lost at vendor'
+          : target === 'MATERIAL_IN'
           ? `Return against ${src.doc_no}`
           : target === 'SALES_INVOICE' || target === 'GRN' || target === 'VENDOR_DEBIT_NOTE' || target === 'CREDIT_NOTE'
             ? null
@@ -797,7 +799,7 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
     // An outward challan line is closed by an invoice (approved) or a return.
     if (T === 'OUTWARD_CHALLAN') return childQty(db, l.id, ['SALES_INVOICE', 'MATERIAL_IN']);
     // Job work: material comes back as it is, or is used up making the finished goods received on a GRN.
-    if (T === 'MATERIAL_OUT') return childQty(db, l.id, ['MATERIAL_IN']) + consumedQty(db, l.id);
+    if (T === 'MATERIAL_OUT') return childQty(db, l.id, ['MATERIAL_IN', 'STOCK_ADJUSTMENT']) + consumedQty(db, l.id);
     if (T === 'GRN' && target === 'PURCHASE_BILL') return childQty(db, l.id, ['PURCHASE_BILL']) + qcReturnedQty(db, l.id);
     return childQty(db, l.id, [target]);
   };
@@ -812,6 +814,11 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
         | { rate: number; discount_pct: number; gst_rate: number }
         | undefined;
       out.push(mk(l, pending, il ? { rate: il.rate, discount_pct: il.discount_pct, gst_rate: il.gst_rate } : {}));
+      continue;
+    }
+    // Material that will not come back from the vendor: written off from the vendor's stock.
+    if (T === 'MATERIAL_OUT' && target === 'STOCK_ADJUSTMENT') {
+      out.push(mk(l, pending, { rate: 0, direction: -1, lot_no: null }));
       continue;
     }
     // Job work: the raw material sent out is listed so it can be marked "used to make" the finished item.
@@ -963,8 +970,8 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     // An amended document still holds its old stock entries: replace them, and check the change.
     const replaced = db.prepare('SELECT item_id, location_id, -qty AS qty FROM stock_entries WHERE document_id = ?').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
     db.prepare('DELETE FROM stock_entries WHERE document_id = ?').run(id);
-    const gl = info.gl ? buildGl(db, doc) : [];
     const stock = buildStock(db, doc);
+    const gl = info.gl ? buildGl(db, doc) : doc.doc_type === 'STOCK_ADJUSTMENT' && isWriteOff(doc.reason) ? writeOffGl(db, doc, stock) : [];
 
     const insG = db.prepare(
       'INSERT INTO gl_entries(document_id,entry_date,account_id,party_id,debit,credit,narration) VALUES (?,?,?,?,?,?,?)',
@@ -1203,15 +1210,49 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
         push(main, -l.qty);
         if (doc.return_expected) push(away, l.qty);
         break;
-      case 'STOCK_ADJUSTMENT':
-        push(main, l.direction >= 0 ? l.qty : -l.qty, l.direction >= 0 ? l.rate : 0);
+      case 'STOCK_ADJUSTMENT': {
+        if (l.direction < 0) {
+          // Going out (scrap, loss, count short): valued at average cost, so a write-off books its true value.
+          // Material lying at a vendor that will not come back is written off from the vendor's stock.
+          push(srcType === 'MATERIAL_OUT' ? vendor : main, -l.qty, rmCost(it.id));
+          break;
+        }
+        push(main, l.qty, l.rate);
         break;
+      }
       default:
         break;
     }
   }
   const res = splitByLots(db, doc, out, main, rej);
-  return doc.doc_type === 'VENDOR_DEBIT_NOTE' ? fromRejected(db, doc, res, main, rej) : res;
+  return onRejectedLine(db, doc.doc_type === 'VENDOR_DEBIT_NOTE' ? fromRejected(db, doc, res, main, rej) : res, rej);
+}
+
+/**
+ * Rejected goods leaving (scrapped on a stock adjustment, sent back on a challan or debit note) are
+ * booked on the inward line QC rejected them from, so Quality Check's rejected list clears.
+ */
+function onRejectedLine(db: DB, entries: StockLine[], rej: number): StockLine[] {
+  if (!entries.some((e) => e.location_id === rej && e.qty < 0)) return entries;
+  const held = heldAt(db, 'REJ');
+  const res: StockLine[] = [];
+  for (const e of entries) {
+    if (e.location_id !== rej || e.qty >= 0 || held.some((h) => h.line_id === e.line_id)) {
+      res.push(e);
+      continue;
+    }
+    let left = -e.qty;
+    for (const h of held) {
+      if (left <= 0.0005) break;
+      if (h.item_id !== e.item_id || (h.lot_no ?? null) !== (e.lot_no ?? null) || h.qty <= 0.0005) continue;
+      const t = Math.min(h.qty, left);
+      h.qty -= t;
+      left -= t;
+      res.push({ ...e, line_id: h.line_id, qty: -r3(t) });
+    }
+    if (left > 0.0005) res.push({ ...e, qty: -r3(left) });
+  }
+  return res;
 }
 
 /**
@@ -1241,6 +1282,18 @@ function fromRejected(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, 
   return res;
 }
 
+/** Stock written off (scrap, damage, lost at vendor): the loss shows in the books at average cost. */
+function writeOffGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, stock: StockLine[]): GlLine[] {
+  const value = Math.round(stock.filter((s) => s.qty < 0).reduce((a, s) => a + -s.qty * s.rate, 0));
+  if (!value) return [];
+  const nar = `${doc.reason ?? 'Stock written off'} - ${doc.doc_no}`;
+  // Credit purchases so cost of goods sold stays the true cost; the loss shows on its own line.
+  return [
+    { account_id: systemAccount(db, 'STOCK_WRITE_OFF'), debit: value, credit: 0, narration: nar },
+    { account_id: systemAccount(db, 'PURCHASES'), debit: 0, credit: value, narration: nar },
+  ];
+}
+
 /** Lines that take goods out of the store and so must say which lots they come from. */
 function takesFromStore(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>, l: LineRow): boolean {
   const it = item(db, l.item_id);
@@ -1254,7 +1307,7 @@ function takesFromStore(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>
     case 'SALES_INVOICE':
       return !(l.skip_stock || src === 'DELIVERY_CHALLAN' || src === 'OUTWARD_CHALLAN' || doc.affects_stock === 0);
     case 'STOCK_ADJUSTMENT':
-      return l.direction < 0;
+      return l.direction < 0 && lineAgainstType(db, l.against_line_id) !== 'MATERIAL_OUT';
     case 'VENDOR_DEBIT_NOTE':
       return doc.affects_stock === 1 && !l.skip_stock;
     default:

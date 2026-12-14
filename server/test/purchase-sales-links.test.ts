@@ -299,3 +299,41 @@ describe('the four ways a vendor bill meets the goods', () => {
     expect(() => postDocument(db, grn)).toThrow(/wasn't sent out for job work/);
   });
 });
+
+describe('writing off stock', () => {
+  it('material at the vendor that will never come back is written off as a loss at cost', () => {
+    const rm = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('RM3','MS Bar','Kg',18,'stock')").run().lastInsertRowid);
+    post({ doc_type: 'PURCHASE_BILL', doc_date: '2026-06-01', party_id: vendor, party_ref: 'RM-9', lines: [{ item_id: rm, qty: 50, rate: 6000 }] });
+    const mo = post({ doc_type: 'MATERIAL_OUT', doc_date: '2026-06-02', party_id: vendor, reason: 'Job-work Transfer', return_expected: 1, lines: [{ item_id: rm, qty: 50, rate: 0 }] });
+    const grn = convertDocument(db, mo, 'GRN', '2026-06-06');
+    const g = getDocument(db, grn)!;
+    saveDocument(db, { ...(g as never), doc_type: 'GRN', lines: [{ item_id: item, qty: 200, rate: 0 }, { ...g.lines[0], qty: 45, component_of: 1 }] }, grn);
+    postDocument(db, grn);
+    // 5 kg never comes back: write it off from the challan.
+    const wo = convertDocument(db, mo, 'STOCK_ADJUSTMENT', '2026-06-30');
+    const w = getDocument(db, wo)!;
+    expect(w.reason).toBe('Lost at vendor');
+    expect(w.lines.map((l) => [l.qty, l.direction, l.against_doc_type])).toEqual([[5, -1, 'MATERIAL_OUT']]);
+    postDocument(db, wo);
+    const rmRow = stockSummary(db).find((r) => r.item_id === rm)!;
+    expect(rmRow).toMatchObject({ in_hand: 0, at_vendor: 0 });
+    const gl = db.prepare('SELECT a.system_tag, g.debit, g.credit FROM gl_entries g JOIN accounts a ON a.id = g.account_id WHERE g.document_id = ? ORDER BY g.id').all(wo);
+    expect(gl).toEqual([{ system_tag: 'STOCK_WRITE_OFF', debit: 30000, credit: 0 }, { system_tag: 'PURCHASES', debit: 0, credit: 30000 }]);
+    // The job-work challan is closed: nothing pending to return.
+    expect(() => convertDocument(db, mo, 'MATERIAL_IN', '2026-07-01')).toThrow(/Nothing pending/);
+  });
+
+  it('scrapping stock from the store books the loss; a count correction does not', () => {
+    post({ doc_type: 'PURCHASE_BILL', doc_date: '2026-06-01', party_id: vendor, party_ref: 'VB-30', lines: [{ item_id: item, qty: 10, rate: 10000 }] });
+    const scrap = post({ doc_type: 'STOCK_ADJUSTMENT', doc_date: '2026-06-05', reason: 'Scrap / damage', lines: [{ item_id: item, qty: 2, rate: 0, direction: -1 }] });
+    expect(stock().store).toBe(8);
+    const sum = (id: number, tag: string) => (db.prepare('SELECT COALESCE(SUM(g.debit - g.credit),0) AS v FROM gl_entries g JOIN accounts a ON a.id = g.account_id WHERE g.document_id = ? AND a.system_tag = ?').get(id, tag) as { v: number }).v;
+    expect(sum(scrap, 'STOCK_WRITE_OFF')).toBe(20000);
+    const count = post({ doc_type: 'STOCK_ADJUSTMENT', doc_date: '2026-06-06', reason: 'Physical count difference', lines: [{ item_id: item, qty: 1, rate: 0, direction: -1 }] });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM gl_entries WHERE document_id = ?').get(count)).toEqual({ n: 0 });
+    // Cancelling the scrap reverses the loss.
+    cancelDocument(db, scrap);
+    expect(stock().store).toBe(9);
+    expect(sum(scrap, 'STOCK_WRITE_OFF')).toBe(0);
+  });
+});

@@ -13,7 +13,7 @@
  */
 import type { DB } from '../db/index.js';
 import { audit, getSettings, locationId } from '../db/index.js';
-import { UserError } from './documents.js';
+import { UserError, postDocument, saveDocument } from './documents.js';
 import { avgCosts } from './stock.js';
 
 export function ensureQc(db: DB) {
@@ -155,8 +155,18 @@ export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | n
   const q = Number(x.qty) || 0;
   if (q <= 0 || q > h.qty + 0.0005) throw new UserError(`Enter a quantity up to ${h.qty}`);
   if (!['return', 'scrap', 'rework'].includes(x.action)) throw new UserError('Pick return, scrap or rework');
+  let adjNo: string | null = null;
   db.transaction(() => {
-    move(db, h, x.date, 'REJ', x.action === 'rework' ? 'MAIN' : null, q);
+    if (x.action === 'scrap') {
+      // Scrapped on a stock adjustment, so the loss is booked at cost (Stock Written Off) and the trail shows it.
+      const adj = saveDocument(db, {
+        doc_type: 'STOCK_ADJUSTMENT', doc_date: x.date, reason: 'Scrap / damage',
+        notes: `Rejected goods from ${h.doc_no} scrapped${x.note ? `: ${x.note}` : ''}`,
+        lines: [{ item_id: h.item_id, qty: q, rate: 0, direction: -1, lots: [{ lot_no: h.lot_no, qty: q, location: 'REJ' }] }],
+      });
+      postDocument(db, adj, { silent: true });
+      adjNo = (db.prepare('SELECT doc_no FROM documents WHERE id = ?').get(adj) as { doc_no: string }).doc_no;
+    } else move(db, h, x.date, 'REJ', x.action === 'rework' ? 'MAIN' : null, q);
     db.prepare('INSERT INTO qc_checks(document_id,line_id,item_id,lot_no,check_date,action,qty,reason,note) VALUES (?,?,?,?,?,?,?,?,?)').run(
       h.document_id, h.line_id, h.item_id, h.lot_no, x.date, x.action, q, null, x.note ?? null,
     );
@@ -166,7 +176,7 @@ export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | n
     x.action === 'return'
       ? 'If the bill for these goods is already entered, raise a Debit Note to the vendor for the returned quantity. If not, enter the bill for the accepted quantity only.'
       : x.action === 'scrap'
-        ? 'Scrapped stock leaves the books at its cost; it shows as lower closing stock. If the vendor bears the loss, raise a Debit Note.'
+        ? `Scrapped on stock adjustment ${adjNo}: the cost is booked as Stock Written Off. If the vendor bears the loss, raise a Debit Note.`
         : 'Accepted into the main store after rework.';
   return { ok: true, next };
 }
