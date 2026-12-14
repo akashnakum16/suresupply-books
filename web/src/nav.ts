@@ -118,6 +118,7 @@ export const MODULES: NavModule[] = [
     pages: [
       { to: '/reports', label: 'Reports' },
       { to: '/daybook', label: 'Day Book' },
+      { to: '/fixed-assets', label: 'Fixed Assets & Depreciation' },
       { to: '/costing', label: 'Product Profit' },
     ],
   },

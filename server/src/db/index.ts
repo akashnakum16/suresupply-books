@@ -13,6 +13,7 @@ import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
 import { ensureSendSchema } from '../engine/send.js';
 import { currentActor } from '../engine/actor.js';
 import { ensureRemindersSchema } from '../engine/reminders.js';
+import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
 import { ensureUsersSchema } from '../engine/users.js';
 
@@ -82,6 +83,7 @@ export function migrate(db: DB) {
   ensureAuditColumns(db);
   ensureAuditLogSchema(db); // change log screen: index on audit_log.at
   ensureRemindersSchema(db); // reminders: idempotent
+  ensureDepreciationSchema(db); // fixed assets and depreciation runs: idempotent
   ensureUsersSchema(db);
 }
 

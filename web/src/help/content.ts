@@ -1358,6 +1358,27 @@ export const ARTICLES: Article[] = [
 
   // ───────────── Coming soon ─────────────
   {
+    id: 'fixed-assets',
+    title: 'Fixed assets and depreciation',
+    category: 'Reports and printing',
+    summary: 'See every fixed asset with its block, work out depreciation for a year and post it as one journal.',
+    routes: ['/fixed-assets'],
+    body: [
+      { p: '[Fixed assets](/fixed-assets) lists assets bought on purchase bills booked to a Fixed Assets ledger, plus **opening assets** you had before these books.' },
+      { steps: [
+        'Check each asset\'s block (Plant & machinery 15%, Computers 40%, Furniture 10%, Vehicles 15%, Building 10%). Click **Edit** to change it or the put-to-use date.',
+        'Add older assets with **Opening asset**: cost, date put to use, the depreciation charged so far and the date that figure is up to.',
+        'Pick the year and the basis: **WDV** (Income-tax rates) or **SLM** (Companies Act useful life; assets without a life use WDV).',
+        'Click **Post depreciation for FY**. One journal is posted on the last day of the year: Dr Depreciation, Cr Accumulated Depreciation.',
+      ] },
+      { list: [
+        'An asset used for less than 180 days in the year it was bought gets half the WDV rate that year.',
+        'Accumulated Depreciation sits under Fixed Assets, so the asset ledgers stay at cost and the balance sheet shows the net.',
+        'A year can be posted once. To redo it, cancel that journal from Money › Journals and post again.',
+      ] },
+    ],
+  },
+  {
     id: 'reminders',
     title: 'Reminders: what needs doing this week',
     category: 'Everyday work',
