@@ -668,7 +668,10 @@ export default function DocumentForm() {
                         const jw = type === 'GRN';
                         const fgLines = lines.map((x, j) => ({ x, j })).filter(({ x }) => x.key !== l.key && !x.component_key && x.against_doc_type !== 'MATERIAL_OUT' && items.data?.find((it) => it.id === x.item_id)?.type === 'stock');
                         const isFg = lines.some((x) => x.component_key === l.key);
-                        if (!isFg && !fgLines.length && !l.component_key) return null;
+                        if (!isFg && !fgLines.length && !l.component_key && !(jw && l.against_doc_type === 'MATERIAL_OUT')) return null;
+                        if (jw && !isFg && !fgLines.length) {
+                          return <div className="px-1 pt-0.5 text-[11px] text-amber-700">Sent for job work. Add the finished item you received as a new line, then set "Used to make" here and the kg actually used. Material that came back unchanged goes on Material Back.</div>;
+                        }
                         if (isFg) {
                           const parts = lines.filter((x) => x.component_key === l.key);
                           const partsValue = parts.reduce((a, x) => a + calcLine(x, inter, doc.gst_mode ?? 'gst').taxable, 0);
