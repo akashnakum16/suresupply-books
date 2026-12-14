@@ -42,6 +42,8 @@ import DayBookPage from './pages/DayBook';
 import ChangeLogPage from './pages/ChangeLog';
 import RemindersPage from './pages/Reminders';
 import PriceListsPage from './pages/PriceLists';
+import ProductionPage from './pages/Production';
+import FixedAssetsPage from './pages/FixedAssets';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
 const PAGES: [string, ReactNode][] = [
@@ -79,6 +81,8 @@ const PAGES: [string, ReactNode][] = [
   ['/changelog', <ChangeLogPage />],
   ['/reminders', <RemindersPage />],
   ['/price-lists', <PriceListsPage />],
+  ['/production', <ProductionPage />],
+  ['/fixed-assets', <FixedAssetsPage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 

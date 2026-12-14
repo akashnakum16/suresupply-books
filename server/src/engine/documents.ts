@@ -12,6 +12,8 @@ import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
 import { checkCreditOnPost } from './credit.js';
+import { toBaseUnits, saveLineUnit, carryUnit } from './units.js';
+import { costProduction } from './assembly.js';
 import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
 export class UserError extends Error {
@@ -238,12 +240,13 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       );
     // Cost components point at another line by its position in the input; map that to the saved line number.
     const newNo = new Map(lines.map((l, i) => [l._pos, i + 1]));
-    const computed = lines.map((l) => {
+    const computed = lines.map((l0) => {
+      const l = toBaseUnits(db, l0); // a line typed in Box / Kg is stored in the item's base unit (see units.ts)
       const it = item(db, l.item_id);
       const gst = l.gst_rate ?? it?.gst_rate ?? 0;
       const parts = Array.isArray(l.breakup) ? l.breakup.filter((b) => String(b.head ?? '').trim() && Number(b.amount)) : [];
       const built = parts.reduce((a, b) => a + Math.round(Number(b.amount) * 100) / 100, 0);
-      const rate = parts.length ? Math.round(built * 100) / 100 : Math.round((Number(l.rate) || 0) * 100) / 100;
+      const rate = parts.length ? Math.round(built * 100) / 100 : l.uom_factor ? Number(l.rate) || 0 : Math.round((Number(l.rate) || 0) * 100) / 100;
       const t = info.priced
         ? computeLine({ qty: Number(l.qty), rate, discount_pct: l.discount_pct ?? 0, gst_rate: gst }, inter, mode)
         : { taxable: Math.round(Number(l.qty) * rate), cgst: 0, sgst: 0, igst: 0, total: Math.round(Number(l.qty) * rate) };
@@ -379,6 +382,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         trace_code: l.trace_code?.trim() || null,
       });
       if (l.lots?.length) saveLineLots(db, Number(res.lastInsertRowid), l.lots);
+      saveLineUnit(db, Number(res.lastInsertRowid), l);
     });
     if (input.allocations) {
       db.prepare('DELETE FROM bill_allocations WHERE from_doc_id = ?').run(docId);
@@ -539,9 +543,7 @@ export function convertDocument(db: DB, sourceId: number, target: DocType, date?
       account_id: target === 'PURCHASE_BILL' ? defaultAcc(l) : l.account_id,
       description: l.description,
       hsn: l.hsn,
-      uom: l.uom,
-      qty: Math.round(pending * 1000) / 1000,
-      rate: l.rate,
+      ...carryUnit(l, Math.round(pending * 1000) / 1000), // uom, qty, rate: in the unit it was entered in (units.ts)
       discount_pct: l.discount_pct,
       gst_rate: l.gst_rate || undefined,
       lot_no: l.lot_no,
@@ -707,6 +709,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       }
     }
 
+    if (doc.doc_type === 'ASSEMBLY') costProduction(db, doc); // in-house production: cost and lots (see assembly.ts)
     const gl = info.gl ? buildGl(db, doc) : [];
     const stock = buildStock(db, doc);
 
@@ -758,7 +761,7 @@ function afterStockPosted(db: DB, doc: NonNullable<ReturnType<typeof getDocument
   const qcHold = locationId(db, 'QC');
   const lineOf = new Map(doc.lines.map((l) => [l.id, l]));
   const purchase = doc.doc_type === 'GRN' || doc.doc_type === 'PURCHASE_BILL';
-  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed' };
+  const kinds: Record<string, 'inward' | 'opening' | 'returned' | 'processed'> = { GRN: 'inward', PURCHASE_BILL: 'inward', STOCK_ADJUSTMENT: 'opening', MATERIAL_IN: 'processed', ASSEMBLY: 'processed' };
   for (const s of stock) {
     if (!s.lot_no || s.qty <= 0 || (s.location_id !== main && s.location_id !== qcHold)) continue;
     const exists = db.prepare('SELECT 1 FROM lots WHERE lot_no = ? AND item_id = ?').get(s.lot_no, s.item_id);
@@ -936,6 +939,9 @@ function buildStock(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): S
       case 'STOCK_ADJUSTMENT':
         push(main, l.direction >= 0 ? l.qty : -l.qty, l.direction >= 0 ? l.rate : 0);
         break;
+      case 'ASSEMBLY': // components out (-1), finished goods in (+1) at the cost worked out by costProduction
+        push(main, l.direction >= 0 ? l.qty : -l.qty, l.rate);
+        break;
       default:
         break;
     }
@@ -956,6 +962,7 @@ function takesFromStore(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>
     case 'SALES_INVOICE':
       return !(l.skip_stock || src === 'DELIVERY_CHALLAN' || src === 'OUTWARD_CHALLAN' || doc.affects_stock === 0);
     case 'STOCK_ADJUSTMENT':
+    case 'ASSEMBLY':
       return l.direction < 0;
     case 'VENDOR_DEBIT_NOTE':
       return doc.affects_stock === 1;

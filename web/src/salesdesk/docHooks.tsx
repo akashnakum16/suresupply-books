@@ -20,14 +20,14 @@ export function usePriceFill(type: string, partyId: number | null | undefined, d
   const on = PRICE_TYPES.includes(type);
   return {
     isAuto: (key: string, rate: number) => auto.current.get(key)?.rate === rate,
-    fill: (key: string, itemId: number | null, qty: number, apply: (rupees: number, canReplace: (current: number) => boolean) => void) => {
+    fill: (key: string, itemId: number | null, qty: number, apply: (rupees: number, canReplace: (current: number) => boolean) => void, factor = 1) => {
       if (!on || !itemId) return;
       const q = new URLSearchParams({ item_id: String(itemId), qty: String(qty || 1), ...(partyId ? { party_id: String(partyId) } : {}), ...(date ? { date } : {}) });
       api
         .get<PriceAnswer>(`/api/price?${q}`)
         .then((r) => {
           if (r.rate == null) return;
-          const rupees = r.rate / 100;
+          const rupees = (r.rate * factor) / 100; // list rates are per the item's own unit; factor scales to the line's unit (Box = 10 Nos)
           const prev = auto.current.get(key)?.rate;
           apply(rupees, (current) => !current || current === prev);
           auto.current.set(key, { rate: rupees, label: r.label ?? '' });

@@ -8,6 +8,9 @@ import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
+import { ensureUnitsSchema } from '../engine/units.js';
+import { ensureAssemblySchema } from '../engine/assembly.js';
+import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { currentActor } from '../engine/actor.js';
 import { ensureAuditLogSchema } from '../engine/auditlog.js';
 import { ensureSalesDeskSchema } from '../engine/salesdesk.js';
@@ -75,6 +78,7 @@ export function migrate(db: DB) {
   ensureAuditColumns(db);
   ensureAuditLogSchema(db); // change log screen: index on audit_log.at
   ensureSalesDeskSchema(db); // credit limits, price lists, reminders: idempotent
+  ensureUnitsSchema(db); ensureAssemblySchema(db); ensureDepreciationSchema(db); // work-c: alternate units, production, depreciation
 }
 
 /** Who made each change (the change log screen shows it). */
