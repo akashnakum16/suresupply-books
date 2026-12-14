@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('books', {
   archiveDoc: (id) => ipcRenderer.invoke('books:archive-doc', id),
   openFile: (file) => ipcRenderer.invoke('books:open-file', file),
   showFile: (file) => ipcRenderer.invoke('books:show-file', file),
+  /** Opens a wa.me or mailto: link in WhatsApp / the mail program (Send window). */
+  openExternal: (url) => ipcRenderer.invoke('books:open-external', url),
   pickArchiveRoot: () => ipcRenderer.invoke('books:pick-archive-root'),
   /** Opens the GST portal's public taxpayer search; resolves with the portal's record once the user searches. */
   gstPortalLookup: (gstin) => ipcRenderer.invoke('books:gst-portal-lookup', gstin),

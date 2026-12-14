@@ -40,6 +40,7 @@ import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
 import { assemblyLines, getBom, saveBom } from './engine/assembly.js';
 import { creditStatus, invoiceCreditWarning, saleRate, listPartyRates, savePartyRates, type PartyRate } from './engine/salesmasters.js';
+import { SECRET_SETTINGS, listSends, sendDocument, sendPreview, type SendRequest } from './engine/send.js';
 
 export interface AppOptions {
   db: DB;
@@ -155,21 +156,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }));
 
   // ---- settings ----
-  // The trace-code secret never leaves the server: without it nobody can link a printed code to a vendor.
+  // Secrets never leave the server: the trace-code secret (without it nobody can link a printed code to a vendor)
+  // and the mail password. The screen only learns whether a mail password is saved.
   const publicSettings = () => {
-    const { trace_secret: _secret, ...rest } = getSettings(db) as Record<string, string>;
-    return rest;
+    const all = getSettings(db) as Record<string, string>;
+    const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_SETTINGS.includes(k)));
+    return { ...rest, smtp_pass_set: all.smtp_pass ? 'Y' : 'N' };
   };
   app.get('/api/settings', async () => publicSettings());
   app.put('/api/settings', async (req) => {
     const body = { ...(req.body as Record<string, string>) };
     delete body.trace_secret;
+    delete body.smtp_pass_set;
+    // A blank mail password means "keep the saved one"; smtp_pass_clear = 'Y' forgets it.
+    if (body.smtp_pass_clear === 'Y') body.smtp_pass = '';
+    else if (!body.smtp_pass) delete body.smtp_pass;
+    delete body.smtp_pass_clear;
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
-    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : v])));
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : k === 'smtp_pass' ? (v ? '(password saved)' : '(password removed)') : v])));
     return publicSettings();
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());
@@ -303,6 +311,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const q = req.query as { mode?: string; copies?: string };
     const html = renderDocumentHtml(db, Number((req.params as { id: string }).id), q.mode, q.copies);
     return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  // ---- send by email / WhatsApp ----
+  app.get('/api/documents/:id/send-preview', async (req) => sendPreview(db, Number((req.params as { id: string }).id)));
+  app.get('/api/documents/:id/sends', async (req) => listSends(db, Number((req.params as { id: string }).id)));
+  app.post('/api/documents/:id/send', async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const b = (req.body ?? {}) as SendRequest;
+    const r = await sendDocument(db, id, b);
+    audit(db, 'send', 'documents', id, { channel: r.mode, to: r.to });
+    return r;
   });
 
   // ---- stock ----

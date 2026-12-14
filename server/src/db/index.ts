@@ -10,6 +10,7 @@ import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
+import { ensureSendSchema } from '../engine/send.js';
 
 export type DB = Database.Database;
 
@@ -67,6 +68,7 @@ export function migrate(db: DB) {
   ensureV5Schema(db);
   ensureAssemblySchema(db); // bills of materials, assembly documents, purchase units: idempotent
   ensureSalesMastersSchema(db); // credit limits, customer price lists, export invoices: idempotent
+  ensureSendSchema(db); // sent invoices log: idempotent, no user_version step
   if (version < 6) {
     migrateLots(db);
     db.pragma('user_version = 6');
@@ -107,6 +109,7 @@ function migrateV5(db: DB) {
   ensureV5Schema(db);
   ensureAssemblySchema(db);
   ensureSalesMastersSchema(db);
+  ensureSendSchema(db); // sent invoices log: idempotent, no user_version step
   // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
   // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
   db.prepare(
@@ -323,6 +326,11 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   backup_copy_dir: '',
   // Batch traceability: a challan or invoice can't be posted until its lots are picked (N = oldest first, automatically).
   lot_pick_required: 'Y',
+  // Send by email / WhatsApp (engine/send.ts). Placeholders: {doc_no} {date} {amount} {party} {company} {doc_type}.
+  // Mail account (smtp_*) is optional and blank by default; smtp_pass never leaves the server.
+  send_email_subject: '{doc_type} {doc_no} dated {date} from {company}',
+  send_email_body: 'Dear {party},\n\nPlease find attached our {doc_type} {doc_no} dated {date} for {amount}.\n\nRegards,\n{company}',
+  send_whatsapp_text: 'Dear {party}, please find our {doc_type} {doc_no} dated {date} for {amount}. The PDF follows. - {company}',
 };
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.
