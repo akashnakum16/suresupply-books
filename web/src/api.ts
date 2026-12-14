@@ -156,6 +156,7 @@ export interface DocLine {
   skip_stock?: number;
   against_line_id?: number | null;
   against_doc_no?: string | null;
+  against_doc_type?: string | null;
   /** Purchase bills: line number of the finished item this line adds cost to. */
   component_of?: number | null;
   /** Sales: unit-rate build-up from cost heads. From the server: JSON text, paise. */
@@ -214,7 +215,7 @@ export interface Doc {
   total?: number;
   notes: string | null;
   lines: DocLine[];
-  linked?: { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; total: number }[];
+  linked?: { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; total: number; rel?: 'source' | 'next' }[];
   fulfilment?: { line_id: number; doc_type: string; qty: number }[];
   settledBy?: { from_doc_id: number; amount: number; doc_type: string; doc_no: string; doc_date: string; status: string }[];
 }

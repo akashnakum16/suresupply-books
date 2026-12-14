@@ -143,7 +143,8 @@ export default function DocumentForm() {
     if (!lotOutType || !it || it.type !== 'stock' || it.track_lots === 0) return false;
     if (type === 'STOCK_ADJUSTMENT') return (l.direction ?? 1) < 0;
     if (type === 'SALES_INVOICE') return !l.skip_stock && doc?.affects_stock !== 0;
-    if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1;
+    // A debit note line with a lot (from the bill) goes back from that lot, rejected stock first: no picking.
+    if (type === 'VENDOR_DEBIT_NOTE') return doc?.affects_stock === 1 && !l.skip_stock && !l.lot_no;
     return true;
   };
 
@@ -245,7 +246,7 @@ export default function DocumentForm() {
         ...l,
         rate: Math.round(l.rate * 10000) / 100,
         breakup: parts?.length ? parts.map((p) => ({ head: p.head, amount: Math.round(p.amount * 10000) / 100 })) : null,
-        component_of: type === 'PURCHASE_BILL' && component_key ? (pos.get(component_key) ?? null) : null,
+        component_of: (type === 'PURCHASE_BILL' || type === 'GRN') && component_key ? (pos.get(component_key) ?? null) : null,
       })),
     };
   }, [doc, lines, type]);
@@ -344,12 +345,21 @@ export default function DocumentForm() {
 
   const convert = (to: string) =>
     run(async () => {
-      const r = await api.post<{ id: number }>(`/api/documents/${id}/convert`, { to, date: today() });
+      const r = await api.post<{ id: number }>(`/api/documents/${id}/convert`, { to, date: today(), with: mergeTo === to ? mergeWith : [] });
       await qc.invalidateQueries({ queryKey: ['documents'] });
       toast(`${meta.data?.docTypes[to]?.label ?? 'Document'} created as a draft.`);
       guard.allowNextNavigation();
       nav(`/docs/${to}/${r.id}`);
     });
+
+  // One vendor bill for several GRNs (part deliveries), one invoice for several challans.
+  const mergeTo = type === 'GRN' || type === 'MISC_INWARD' ? 'PURCHASE_BILL' : type === 'DELIVERY_CHALLAN' || type === 'OUTWARD_CHALLAN' ? 'SALES_INVOICE' : null;
+  const [mergeWith, setMergeWith] = useState<number[]>([]);
+  const mergeable = useQuery({
+    queryKey: ['mergeable', id, mergeTo],
+    queryFn: () => api.get<{ id: number; doc_no: string; doc_date: string; party_ref: string | null; pending_qty: number }[]>(`/api/documents/${id}/mergeable?to=${mergeTo}`),
+    enabled: !!mergeTo && !!id && doc?.status === 'posted',
+  });
 
   const del = () =>
     run(async () => {
@@ -438,10 +448,23 @@ export default function DocumentForm() {
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
           <ArrowRightLeft size={16} className="text-brand-600" />
           <span className="text-slate-700">Create next document:</span>
-          {type === 'GRN' && targets.some(([t]) => t === 'PURCHASE_BILL') && <QuickBillButton grnId={Number(id)} grnNo={doc.doc_no ?? ''} />}
+          {type === 'GRN' && targets.some(([t]) => t === 'PURCHASE_BILL') && (
+            <QuickBillButton grnId={Number(id)} grnNo={doc.doc_no ?? ''} withIds={mergeWith} withNos={(mergeable.data ?? []).filter((m) => mergeWith.includes(m.id)).map((m) => m.doc_no)} />
+          )}
           {targets.map(([t, ti]) => (
             <Button key={t} size="sm" disabled={busy} onClick={() => convert(t)}>{type === 'GRN' && t === 'PURCHASE_BILL' ? 'Vendor bill, line by line' : targetLabel(t, ti.label)}</Button>
           ))}
+          {(mergeable.data?.length ?? 0) > 0 && (
+            <div className="basis-full pt-1 text-[13px] text-slate-600">
+              {mergeTo === 'PURCHASE_BILL' ? 'Same vendor bill also covers:' : 'Same invoice also covers:'}
+              {mergeable.data!.map((m) => (
+                <label key={m.id} className="ml-3 inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={mergeWith.includes(m.id)} onChange={(e) => setMergeWith((w) => (e.target.checked ? [...w, m.id] : w.filter((x) => x !== m.id)))} />
+                  {m.doc_no} <span className="text-slate-400">({fmtDate(m.doc_date)}{m.party_ref ? `, ${m.party_ref}` : ''}, {fmtQty(m.pending_qty)} open)</span>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -636,19 +659,22 @@ export default function DocumentForm() {
                         </Select>
                       )}
                       <input className="mt-1 w-full border-0 bg-transparent px-1 text-xs text-slate-500 outline-none" value={l.description ?? ''} disabled={!editable} placeholder="Description" onChange={(e) => setLine(l.key, { description: e.target.value })} />
-                      {type === 'PURCHASE_BILL' && (() => {
-                        // Vendor billed raw material / labour separately for a finished item you received.
-                        const fgLines = lines.map((x, j) => ({ x, j })).filter(({ x }) => x.key !== l.key && !x.component_key && items.data?.find((it) => it.id === x.item_id)?.type === 'stock');
+                      {(type === 'PURCHASE_BILL' || (type === 'GRN' && (l.against_doc_type === 'MATERIAL_OUT' || lines.some((x) => x.component_key === l.key)))) && (() => {
+                        // Bill: vendor billed raw material / labour separately for a finished item you received.
+                        // GRN (job work): our raw material sent out on a challan was used up making the finished item.
+                        const jw = type === 'GRN';
+                        const fgLines = lines.map((x, j) => ({ x, j })).filter(({ x }) => x.key !== l.key && !x.component_key && x.against_doc_type !== 'MATERIAL_OUT' && items.data?.find((it) => it.id === x.item_id)?.type === 'stock');
                         const isFg = lines.some((x) => x.component_key === l.key);
                         if (!isFg && !fgLines.length && !l.component_key) return null;
                         if (isFg) {
                           const parts = lines.filter((x) => x.component_key === l.key);
                           const partsValue = parts.reduce((a, x) => a + calcLine(x, inter, doc.gst_mode ?? 'gst').taxable, 0);
+                          if (jw) return <div className="px-1 pt-0.5 text-[11px] text-brand-700">Finished item: comes into stock at the cost of the {parts.length} raw material line{parts.length > 1 ? 's' : ''} used, plus this line's value. The vendor's process bill adds to it.</div>;
                           return <div className="px-1 pt-0.5 text-[11px] text-brand-700">Finished item: comes into stock at ₹{inr(c.taxable + partsValue)} ({parts.length} cost line{parts.length > 1 ? 's' : ''} added)</div>;
                         }
                         return (
-                          <label className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-slate-500" title="Use when the vendor bills raw material, labour etc. as separate lines but delivers one finished item. This line keeps its GST, but adds to that item's stock cost instead of being stock itself.">
-                            Adds cost to
+                          <label className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-slate-500" title={jw ? 'Raw material you sent for job work and the vendor used up making the finished item on this GRN. It leaves the vendor\'s stock and its cost goes into the finished item.' : "Use when the vendor bills raw material, labour etc. as separate lines but delivers one finished item. This line keeps its GST, but adds to that item's stock cost instead of being stock itself."}>
+                            {jw ? 'Used to make' : 'Adds cost to'}
                             <select className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-ink disabled:bg-slate-50" value={l.component_key ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { component_key: e.target.value || null })}>
                               <option value="">— (its own line)</option>
                               {fgLines.map(({ x, j }) => <option key={x.key} value={x.key}>Line {j + 1}: {x.description || 'item'}</option>)}
@@ -662,7 +688,7 @@ export default function DocumentForm() {
                       {(l.against_doc_no || l.skip_stock === 1) && (
                         <div className="px-1 text-[11px] text-slate-400">
                           {l.against_doc_no && <>Against {l.against_doc_no}. </>}
-                          {l.skip_stock === 1 && 'Stock already moved by GRN / challan.'}
+                          {l.skip_stock === 1 && (type === 'VENDOR_DEBIT_NOTE' ? 'Already sent back from Quality Check: money only.' : 'Stock already moved by GRN / challan.')}
                         </div>
                       )}
                     </td>
@@ -805,11 +831,12 @@ export default function DocumentForm() {
       </div>
 
       {doc.linked && doc.linked.length > 0 && (
-        <Card title="Linked documents">
+        <Card title="Document trail">
           <Table>
             <tbody>
               {doc.linked.map((d) => (
                 <tr key={d.id}>
+                  <td className="w-28 text-[12px] text-slate-500">{d.rel === 'source' ? 'Came from' : 'Led to'}</td>
                   <td>{meta.data!.docTypes[d.doc_type]?.label}</td>
                   <td><Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.id}`}>{d.doc_no}</Link></td>
                   <td>{fmtDate(d.doc_date)}</td>

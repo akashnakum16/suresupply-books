@@ -10,6 +10,7 @@ import {
   amendDocument,
   cancelDocument,
   convertDocument,
+  mergeCandidates,
   deleteDraft,
   getDocument,
   listDocuments,
@@ -232,9 +233,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
   app.post('/api/documents/:id/convert', async (req) => {
-    const b = req.body as { to: string; date?: string };
+    const b = req.body as { to: string; date?: string; with?: number[] };
     if (!isDocType(b.to)) throw new UserError('Unknown target type');
-    return { id: convertDocument(db, Number((req.params as { id: string }).id), b.to, b.date) };
+    const id = Number((req.params as { id: string }).id);
+    // `with`: more GRNs / challans of the same party to put on the same bill / invoice.
+    return { id: convertDocument(db, [id, ...(b.with ?? []).map(Number)], b.to, b.date) };
+  });
+  app.get('/api/documents/:id/mergeable', async (req) => {
+    const to = (req.query as { to?: string }).to ?? '';
+    if (!isDocType(to)) throw new UserError('Unknown target type');
+    return mergeCandidates(db, Number((req.params as { id: string }).id), to);
   });
   app.get('/api/documents/:id/print', async (req, reply) => {
     const q = req.query as { mode?: string; copies?: string };

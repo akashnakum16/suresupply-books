@@ -218,8 +218,14 @@ export function pendingCoverage(db: DB, moveType: 'DELIVERY_CHALLAN' | 'GRN', bi
   const rows = db
     .prepare(
       `WITH moved AS (
-         SELECT d.party_id, l.item_id, SUM(l.qty) AS q, MAX(d.doc_date) AS last_date FROM documents d JOIN document_lines l ON l.document_id = d.id
-          WHERE d.doc_type = @m AND d.status = 'posted' AND l.item_id IS NOT NULL GROUP BY d.party_id, l.item_id),
+         -- Less what went back before billing: rejected goods returned from QC, goods the customer returned on the challan.
+         -- Raw material used up on a job-work GRN is ours, so the vendor never bills it.
+         SELECT d.party_id, l.item_id,
+                SUM(l.qty - COALESCE((SELECT SUM(q.qty) FROM qc_checks q WHERE q.line_id = l.id AND q.action = 'return'), 0)
+                          - COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                                       WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = 'CUSTOMER_RETURN'), 0)) AS q,
+                MAX(d.doc_date) AS last_date FROM documents d JOIN document_lines l ON l.document_id = d.id
+          WHERE d.doc_type = @m AND d.status = 'posted' AND l.item_id IS NOT NULL AND l.component_of IS NULL GROUP BY d.party_id, l.item_id),
        billed AS (
          SELECT d.party_id, l.item_id, SUM(l.qty) AS q FROM documents d JOIN document_lines l ON l.document_id = d.id
           WHERE d.doc_type = @b AND d.status = 'posted' AND l.skip_stock = 1 GROUP BY d.party_id, l.item_id)

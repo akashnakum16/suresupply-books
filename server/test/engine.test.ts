@@ -142,6 +142,12 @@ describe('sales flow', () => {
     postDocument(db, inv);
     amendDocument(db, inv);
     expect(getDocument(db, inv)!.status).toBe('draft');
+    // The goods stay out until the corrected invoice is posted again (or it is cancelled).
+    expect(stockSummary(db).find((s) => s.item_id === steel)!.in_hand).toBe(98);
+    postDocument(db, inv);
+    expect(stockSummary(db).find((s) => s.item_id === steel)!.in_hand).toBe(98);
+    amendDocument(db, inv);
+    cancelDocument(db, inv);
     expect(stockSummary(db).find((s) => s.item_id === steel)!.in_hand).toBe(100);
   });
 

@@ -7,7 +7,9 @@ import type { DB } from '../db/index.js';
 import { UserError, convertDocument, getDocument, postDocument, saveDocument, type LineIn } from './documents.js';
 
 export interface QuickBillIn {
-  grn_id: number;
+  /** One GRN, or several (part deliveries billed on one vendor bill) in grn_ids. */
+  grn_id?: number;
+  grn_ids?: number[];
   bill_no: string;
   bill_date: string;
   /** Paise: the bill's value before GST. */
@@ -20,9 +22,15 @@ export interface QuickBillIn {
 }
 
 export function quickBillFromInward(db: DB, q: QuickBillIn) {
-  const grn = getDocument(db, Number(q.grn_id));
-  if (!grn || grn.doc_type !== 'GRN') throw new UserError('Pick the Material Inward (GRN) these goods came on');
-  if (grn.status !== 'posted') throw new UserError(`${grn.doc_no} is not posted yet`);
+  const ids = [...new Set([...(q.grn_ids ?? []), ...(q.grn_id ? [q.grn_id] : [])].map(Number).filter(Boolean))];
+  const grns = ids.map((i) => getDocument(db, i));
+  if (!grns.length) throw new UserError('Pick the Material Inward (GRN) these goods came on');
+  for (const g of grns) {
+    if (!g || g.doc_type !== 'GRN') throw new UserError('Pick the Material Inward (GRN) these goods came on');
+    if (g.status !== 'posted') throw new UserError(`${g.doc_no} is not posted yet`);
+  }
+  const grn = grns[0]!;
+  const grnNos = grns.map((g) => `${g!.doc_no} dated ${g!.doc_date}`).join(', ');
   if (!String(q.bill_no ?? '').trim()) throw new UserError("Enter the vendor's bill number");
   if (!q.bill_date) throw new UserError('Enter the bill date');
   const taxable = Math.round(Number(q.taxable));
@@ -32,12 +40,12 @@ export function quickBillFromInward(db: DB, q: QuickBillIn) {
   const mode = q.gst_mode ?? (total === taxable ? 'non_gst' : 'gst');
 
   return db.transaction(() => {
-    const id = convertDocument(db, grn.id, 'PURCHASE_BILL', q.bill_date);
+    const id = convertDocument(db, ids, 'PURCHASE_BILL', q.bill_date);
     const d = getDocument(db, id)!;
     const anyRate = d.lines.some((l) => l.rate > 0);
     const weights = d.lines.map((l) => l.qty * (anyRate ? Math.max(l.rate, 0) : 1));
     const sum = weights.reduce((a, w) => a + w, 0);
-    if (!(sum > 0)) throw new UserError(`Nothing pending to bill on ${grn.doc_no}`);
+    if (!(sum > 0)) throw new UserError(`Nothing pending to bill on ${grns.map((g) => g!.doc_no).join(', ')}`);
     // Largest remainder, so the lines add up to the taxable value exactly.
     const raw = weights.map((w) => (taxable * w) / sum);
     const alloc = raw.map(Math.floor);
@@ -52,7 +60,8 @@ export function quickBillFromInward(db: DB, q: QuickBillIn) {
       qty: l.qty,
       rate: alloc[i] / l.qty,
       discount_pct: 0,
-      gst_rate: l.gst_rate,
+      // A GRN made without GST (e.g. from a job-work challan) leaves the rate to the item's own GST rate.
+      gst_rate: l.gst_rate || undefined,
       lot_no: l.lot_no,
       skip_stock: 1,
       against_line_id: l.against_line_id,
@@ -67,7 +76,7 @@ export function quickBillFromInward(db: DB, q: QuickBillIn) {
       place_of_supply: d.place_of_supply,
       gst_mode: mode,
       itc_eligible: q.itc ?? true,
-      notes: `Goods received on ${grn.doc_no} dated ${grn.doc_date}`,
+      notes: `Goods received on ${grnNos}`,
       lines,
     };
     saveDocument(db, base, id);

@@ -45,7 +45,7 @@ export const DOC_TYPES: Record<DocType, DocTypeInfo> = {
   CREDIT_NOTE: { label: 'Credit Note (Sales Return)', side: 'sales', party: 'customer', priced: true, gl: true, stock: 0, from: ['SALES_INVOICE', 'CUSTOMER_RETURN'], partyRefLabel: 'Customer DN No' },
   CUSTOMER_RETURN: { label: 'Goods Return from Customer', side: 'sales', party: 'customer', priced: false, gl: false, stock: 1, from: ['DELIVERY_CHALLAN', 'SALES_INVOICE'], partyRefLabel: 'Customer Return Doc No' },
   PURCHASE_ORDER: { label: 'Purchase Order', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Ref (Cust PO / RFQ)' },
-  GRN: { label: 'Material Inward (GRN) - Stock Items', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 1, from: ['PURCHASE_ORDER'], partyRefLabel: 'Vendor Challan No' },
+  GRN: { label: 'Material Inward (GRN) - Stock Items', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 1, from: ['PURCHASE_ORDER', 'MATERIAL_OUT'], partyRefLabel: 'Vendor Challan No' },
   PURCHASE_BILL: { label: 'Purchase Bill', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 1, from: ['PURCHASE_ORDER', 'GRN', 'MISC_INWARD'], partyRefLabel: 'Vendor Bill No' },
   VENDOR_DEBIT_NOTE: { label: 'Debit Note to Vendor', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 0, from: ['PURCHASE_BILL'], partyRefLabel: 'Against Vendor Bill' },
   MATERIAL_OUT: { label: 'Material Out to Vendor', side: 'stock', party: 'vendor', priced: false, gl: false, stock: -1, from: [], partyRefLabel: 'Against Vendor PO' },

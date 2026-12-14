@@ -7,7 +7,9 @@ import { api, today } from '../api';
 import { Alert, Button, Field, Input, Modal, Select } from './ui';
 import { toast } from './Feedback';
 
-export function QuickBillButton({ grnId, grnNo }: { grnId: number; grnNo: string }) {
+export function QuickBillButton({ grnId, grnNo: oneNo, withIds = [], withNos = [] }: { grnId: number; grnNo: string; withIds?: number[]; withNos?: string[] }) {
+  // Part deliveries: other GRNs ticked on the GRN page go on the same vendor bill.
+  const grnNo = [oneNo, ...withNos].join(', ');
   const [open, setOpen] = useState(false);
   const [billNo, setBillNo] = useState('');
   const [date, setDate] = useState(today());
@@ -25,10 +27,10 @@ export function QuickBillButton({ grnId, grnNo }: { grnId: number; grnNo: string
     setBusy(true);
     try {
       const r = await api.post<{ id: number; doc_no: string; round_off: number }>('/api/purchases/quick-bill', {
-        grn_id: grnId, bill_no: billNo, bill_date: date, taxable: p(taxable), total: mode === 'gst' ? p(total) : p(taxable), gst_mode: mode, itc,
+        grn_ids: [grnId, ...withIds], bill_no: billNo, bill_date: date, taxable: p(taxable), total: mode === 'gst' ? p(total) : p(taxable), gst_mode: mode, itc,
       });
       await qc.invalidateQueries();
-      toast(`Bill ${billNo} posted as ${r.doc_no}${r.round_off ? ` (round-off ₹${(r.round_off / 100).toFixed(2)})` : ''}. ${grnNo} is now billed.`);
+      toast(`Bill ${billNo} posted as ${r.doc_no}${r.round_off ? ` (round-off ₹${(r.round_off / 100).toFixed(2)})` : ''}. ${grnNo} now billed.`);
       setOpen(false);
       nav(`/docs/PURCHASE_BILL/${r.id}`);
     } catch (e) {
@@ -41,7 +43,7 @@ export function QuickBillButton({ grnId, grnNo }: { grnId: number; grnNo: string
     <>
       <Button size="sm" variant="primary" onClick={() => setOpen(true)}>Vendor bill: just bill no and amount</Button>
       <Modal open={open} onClose={() => setOpen(false)} title={`Vendor bill for goods received on ${grnNo}`}>
-        <p className="mb-3 text-sm text-slate-600">The goods are already in stock from {grnNo}, so you can invoice them now. Here you only book the vendor's bill: type its number and amounts. The amount is spread over the {grnNo} items for costing, and any difference of up to ₹5 goes to round-off.</p>
+        <p className="mb-3 text-sm text-slate-600">The goods are already in stock from {grnNo}, so you can invoice them now. Here you only book the vendor's bill: type its number and amounts. The amount is spread over the items received{withNos.length ? ' on all these GRNs' : ''} (by GRN rate, or by quantity when the GRN has no rate) for costing, and any difference of up to ₹5 goes to round-off.</p>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Vendor bill no"><Input value={billNo} onChange={(e) => setBillNo(e.target.value)} autoFocus /></Field>

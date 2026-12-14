@@ -60,14 +60,16 @@ interface Held {
   qty: number;
 }
 
-function heldAt(db: DB, code: 'QC' | 'REJ'): Held[] {
+export function heldAt(db: DB, code: 'QC' | 'REJ'): Held[] {
   const loc = locationId(db, code);
+  // Grouped by the inward line: a debit note that sends rejected goods back books its entries on that line.
   return (
     db
       .prepare(
         `SELECT d.id AS document_id, d.doc_type, d.doc_no, d.doc_date, d.party_ref, p.name AS party_name,
                 s.line_id, s.item_id, i.code AS item_code, i.name AS item_name, i.uom, s.lot_no, SUM(s.qty) AS qty
-           FROM stock_entries s JOIN documents d ON d.id = s.document_id JOIN items i ON i.id = s.item_id
+           FROM stock_entries s JOIN document_lines dl ON dl.id = s.line_id JOIN documents d ON d.id = dl.document_id
+           JOIN items i ON i.id = s.item_id
            LEFT JOIN parties p ON p.id = d.party_id
           WHERE s.location_id = ? GROUP BY s.line_id, s.lot_no HAVING SUM(s.qty) > 0.0005 ORDER BY d.doc_date, d.id`,
       )
