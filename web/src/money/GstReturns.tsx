@@ -1,10 +1,12 @@
 // GSTR-1 and GSTR-3B for a month, from posted documents.
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, FileJson, Lock, Unlock, Wallet } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
-import { Alert, Button, Card, Empty, Field, Input, PageHeader, Table, cx } from '../components/ui';
+import { Alert, Button, Card, Empty, Field, Input, PageHeader, Pill, Select, Table, cx } from '../components/ui';
+import { useBankAccounts } from './shared';
+import { ask } from '../components/Feedback';
 
 type Heads = { igst: number; cgst: number; sgst: number };
 type Row = Record<string, unknown>;
@@ -26,7 +28,7 @@ interface G3B {
   month: string;
   t31: { a: Heads & { taxable: number }; b: Heads & { taxable: number }; c: { taxable: number }; d: Heads & { taxable: number }; e: { taxable: number } };
   t32: { pos: string; taxable: number; igst: number }[];
-  t4: { a3_rcm: Heads; a5_others: Heads; b1_reversed: Heads; vendorDebitNotes: Heads; net: Heads };
+  t4: { a3_rcm: Heads; a5_others: Heads; b1_reversed: Heads; b2_rule37: Heads; d1_reclaimed: Heads; rule37Bills: { id: number; doc_no: string; party_ref: string | null; party_name: string; bill_date: string; reverse: Heads; reclaim: Heads }[]; vendorDebitNotes: Heads; net: Heads };
   t5: { inter: number; intra: number };
   openingCredit: Heads;
   liability: Heads;
@@ -67,20 +69,22 @@ export default function GstReturns() {
     <div className="space-y-4">
       <PageHeader pdf
         title="GST returns"
-        subtitle="Worked out from posted documents. Check against the GST portal before filing; download each GSTR-1 table as CSV for the offline tool."
+        subtitle="Worked out from posted documents. Check against the GST portal, upload the GSTR-1 JSON, then mark each return filed so its month can't change."
         actions={<Field tour="gst-month" label="Month"><Input type="month" value={month} onChange={(e) => set('month', e.target.value)} /></Field>}
       />
       <div data-tour="gst-tabs" className="flex gap-1 border-b border-slate-200">
         {[
           ['gstr1', 'GSTR-1 (sales)'],
           ['gstr3b', 'GSTR-3B (summary and tax to pay)'],
+          ['itc180', 'ITC at risk (180 days)'],
         ].map(([k, l]) => (
           <button key={k} onClick={() => set('tab', k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
             {l}
           </button>
         ))}
       </div>
-      {tab === 'gstr1' ? <Gstr1 month={month} /> : <Gstr3b month={month} />}
+      {tab !== 'itc180' && <Filing month={month} form={tab === 'gstr1' ? 'GSTR1' : 'GSTR3B'} />}
+      {tab === 'gstr1' ? <Gstr1 month={month} /> : tab === 'gstr3b' ? <Gstr3b month={month} /> : <Itc180 />}
     </div>
   );
 }
@@ -88,6 +92,7 @@ export default function GstReturns() {
 function Gstr1({ month }: { month: string }) {
   const { data, error } = useQuery({ queryKey: ['gstr1', month], queryFn: () => api.get<G1>(`/api/gst/gstr1?month=${month}`) });
   const [sec, setSec] = useState<keyof G1>('b2b');
+  const checks = useQuery({ queryKey: ['gstr1-checks', month], queryFn: () => api.get<string[]>(`/api/gst/gstr1-checks?month=${month}`) });
   if (error) return <Alert>{(error as Error).message}</Alert>;
   if (!data) return null;
   const rows = (data[sec] as Row[]) ?? [];
@@ -95,6 +100,25 @@ function Gstr1({ month }: { month: string }) {
   const s = (k: string) => data.summary[k] as { taxable: number; igst: number; cgst: number; sgst: number } | undefined;
   return (
     <div className="space-y-3">
+      <Card
+        title="Upload to the GST portal"
+        actions={
+          <a href={`/api/gst/gstr1.json?month=${month}`}>
+            <Button variant="primary" size="sm"><FileJson size={14} /> Download GSTR-1 JSON</Button>
+          </a>
+        }
+      >
+        <div className="space-y-2 px-[18px] pb-4 text-sm text-slate-600">
+          <p>On the portal open <b>Returns Dashboard › GSTR-1 › Prepare offline › Upload</b> and choose this file. The portal checks it and shows any errors within a few minutes.</p>
+          {checks.data && checks.data.length > 0 && (
+            <Alert tone="warn">
+              <div className="font-medium">Fix these before uploading:</div>
+              <ul className="ml-4 list-disc">{checks.data.map((c) => <li key={c}>{c}</li>)}</ul>
+            </Alert>
+          )}
+          {checks.data && checks.data.length === 0 && <p className="text-xs text-green-700">Checks passed: HSN codes, buyer GSTINs and document numbers look right.</p>}
+        </div>
+      </Card>
       <Table tour="gst-tables">
         <thead><tr><th>Table</th><th className="!text-right">Rows</th><th className="!text-right">Taxable</th><th className="!text-right">IGST</th><th className="!text-right">CGST</th><th className="!text-right">SGST</th><th /></tr></thead>
         <tbody>
@@ -216,9 +240,21 @@ function Gstr3b({ month }: { month: string }) {
             <H label="(A)(3) Inward supplies liable to reverse charge" v={data.t4.a3_rcm} />
             <H label="(A)(5) All other ITC (net of vendor debit notes)" v={data.t4.a5_others} />
             <H label="(B)(1) ITC reversed / not eligible" v={data.t4.b1_reversed} />
+            <H label="(B)(2) Others: bills unpaid 180 days (Rule 37)" v={data.t4.b2_rule37} />
             <H label="(C) Net ITC available" v={data.t4.net} strong />
           </tbody>
         </Table>
+        {total(data.t4.d1_reclaimed) > 0 && <p className="mt-2 text-xs text-slate-500">4(A)(5) includes ₹{inr(total(data.t4.d1_reclaimed))} reclaimed after paying bills whose ITC was reversed earlier. Also enter it in 4(D)(1).</p>}
+        {data.t4.rule37Bills.length > 0 && (
+          <details className="mt-2 text-xs text-slate-600">
+            <summary className="cursor-pointer">Bills behind the Rule 37 figures ({data.t4.rule37Bills.length})</summary>
+            <ul className="ml-4 mt-1 list-disc">
+              {data.t4.rule37Bills.map((b) => (
+                <li key={b.id}><Link className="text-brand-700 hover:underline" to={`/docs/PURCHASE_BILL/${b.id}`}>{b.party_name} {b.party_ref ?? b.doc_no}</Link> of {fmtDate(b.bill_date)}: {total(b.reverse) ? `reverse ₹${inr(total(b.reverse))}` : `reclaim ₹${inr(total(b.reclaim))}`}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         {total(data.t4.vendorDebitNotes) > 0 && <p className="mt-2 text-xs text-slate-500">Vendor debit notes of ₹{inr(total(data.t4.vendorDebitNotes))} reduce 4A(5).</p>}
       </Card>
       <Card title="5. Exempt, nil and non-GST inward supplies">
@@ -242,7 +278,154 @@ function Gstr3b({ month }: { month: string }) {
           </tbody>
         </Table>
       </Card>
+      <PayCard month={month} cash={total(data.cashPayable)} used={total(data.setOff.used.igst) + total(data.setOff.used.cgst) + total(data.setOff.used.sgst)} />
       {total(data.liability) === 0 && t.d.taxable === 0 && total(data.t4.net) === 0 && <Empty>No posted GST documents in {month}.</Empty>}
+    </div>
+  );
+}
+
+type Filed = { month: string; form: 'GSTR1' | 'GSTR3B'; filed_on: string; arn: string | null };
+
+/** Filed status of one return for the month, with Mark filed / Reopen. */
+function Filing({ month, form }: { month: string; form: 'GSTR1' | 'GSTR3B' }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['gst-filings'], queryFn: () => api.get<Filed[]>('/api/gst/filings') });
+  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState(new Date().toISOString().slice(0, 10));
+  const [arn, setArn] = useState('');
+  const [err, setErr] = useState('');
+  const f = data?.find((x) => x.month === month && x.form === form);
+  const name = form === 'GSTR1' ? 'GSTR-1' : 'GSTR-3B';
+  const refresh = () => qc.invalidateQueries({ queryKey: ['gst-filings'] });
+  const save = async () => {
+    try {
+      await api.put('/api/gst/filings', { month, form, filed_on: on, arn });
+      setOpen(false);
+      setErr('');
+      refresh();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const reopen = async () => {
+    const k = await ask({
+      title: `Reopen ${name} for ${month}?`,
+      body: 'Documents of that month can be changed again. Any change after filing must also be corrected on the portal (an amendment or a note in the next return).',
+      buttons: [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Reopen', variant: 'danger' }],
+    });
+    if (k !== 'yes') return;
+    await api.del(`/api/gst/filings?month=${month}&form=${form}`);
+    refresh();
+  };
+  if (f)
+    return (
+      <Alert tone="ok">
+        <span className="inline-flex items-center gap-1.5"><Lock size={14} /> {name} for {month} was filed on {fmtDate(f.filed_on)}{f.arn ? ` (ARN ${f.arn})` : ''}. {form === 'GSTR1' ? 'Sales invoices and credit notes' : 'Sales, purchase bills, debit notes and expenses with GST'} of this month are locked.</span>
+        <button className="ml-3 inline-flex items-center gap-1 text-xs underline" onClick={reopen}><Unlock size={12} /> Reopen</button>
+      </Alert>
+    );
+  return (
+    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
+      <span className="mr-auto text-slate-600">{name} for {month} is not marked filed yet.</span>
+      {open ? (
+        <>
+          <Field label="Filed on"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></Field>
+          <Field label="ARN (optional)"><Input value={arn} onChange={(e) => setArn(e.target.value.toUpperCase())} placeholder="AA2407261234567" /></Field>
+          <Button variant="primary" onClick={save}>Save</Button>
+          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        </>
+      ) : (
+        <Button size="sm" onClick={() => setOpen(true)}><Lock size={13} /> Mark {name} filed</Button>
+      )}
+      {err && <div className="w-full text-xs text-red-700">{err}</div>}
+    </div>
+  );
+}
+
+/** Books the 3B: a set-off journal and a payment voucher, both as drafts to check and post. */
+function PayCard({ month, cash, used }: { month: string; cash: number; used: number }) {
+  const banks = useBankAccounts();
+  const [bank, setBank] = useState<number | ''>('');
+  const [date, setDate] = useState('');
+  const [res, setRes] = useState<{ journal_id: number | null; payment_id: number | null } | null>(null);
+  const [err, setErr] = useState('');
+  if (!cash && !used) return null;
+  const go = async () => {
+    try {
+      setErr('');
+      setRes(await api.post('/api/gst/payment', { month, bank_account_id: bank || null, date: date || undefined }));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <Card title="Book the GST payment in the accounts">
+      <div className="space-y-3 px-[18px] pb-4 text-sm">
+        <p className="text-slate-600">
+          Makes two drafts for you to check and post: a <b>journal</b> that uses ITC against the tax (₹{inr(used)}, in the 6.1 order above) and a <b>payment</b> of ₹{inr(cash)} from the bank to the GST ledgers, for the PMT-06 challan.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Paid from">
+            <Select value={bank} onChange={(e) => setBank(e.target.value ? Number(e.target.value) : '')} className="!w-56">
+              <option value="">Main bank account</option>
+              {(banks.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Challan date (blank = month end)"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Button variant="primary" onClick={go}><Wallet size={14} /> Make drafts</Button>
+        </div>
+        {err && <Alert>{err}</Alert>}
+        {res && (
+          <Alert tone="ok">
+            Drafts made:{' '}
+            {res.journal_id && <Link className="underline" to={`/docs/JOURNAL/${res.journal_id}`}>set-off journal</Link>}
+            {res.journal_id && res.payment_id && ' and '}
+            {res.payment_id && <Link className="underline" to={`/docs/PAYMENT/${res.payment_id}`}>GST payment</Link>}. Open each, check it and post.
+          </Alert>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+interface RiskRow { id: number; doc_type: string; doc_no: string; party_ref: string | null; party_name: string; bill_date: string; age_days: number; pay_by: string; total: number; unpaid: number; itc_total: number; status: 'reverse' | 'due_soon'; reverse_in: string }
+interface Risk { as_of: string; rows: RiskRow[]; summary: { reverse: { count: number; itc: number }; due_soon: { count: number; itc: number } } }
+
+/** Vendor bills unpaid for 150+ days: pay them before day 180 or reverse their ITC. */
+function Itc180() {
+  const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
+  const { data, error } = useQuery({ queryKey: ['itc180', asOf], queryFn: () => api.get<Risk>(`/api/gst/itc-180?as_of=${asOf}`) });
+  if (error) return <Alert>{(error as Error).message}</Alert>;
+  if (!data) return null;
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <Card><div className="px-4 py-3"><div className="text-xs text-slate-500">ITC to reverse now (over 180 days)</div><div className="text-2xl font-semibold text-red-700">₹{inr(data.summary.reverse.itc)}</div><div className="text-xs text-slate-500">{data.summary.reverse.count} bill(s). GSTR-3B 4(B)(2) does this for you, month by month.</div></div></Card>
+        <Card><div className="px-4 py-3"><div className="text-xs text-slate-500">ITC at risk in the next 30 days</div><div className="text-2xl font-semibold">₹{inr(data.summary.due_soon.itc)}</div><div className="text-xs text-slate-500">{data.summary.due_soon.count} bill(s). Pay them by the date shown.</div></div></Card>
+        <Card><div className="px-4 py-3"><Field label="As on"><Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></Field></div></Card>
+      </div>
+      {data.rows.length === 0 ? (
+        <Empty>No vendor bill with GST is 150 days or more unpaid on {fmtDate(asOf)}.</Empty>
+      ) : (
+        <Table>
+          <thead><tr><th>Vendor</th><th>Bill</th><th>Bill date</th><th className="!text-right">Days</th><th>Pay by</th><th className="!text-right">Unpaid</th><th className="!text-right">ITC at risk</th><th>Status</th></tr></thead>
+          <tbody>
+            {data.rows.map((r) => (
+              <tr key={r.id}>
+                <td>{r.party_name}</td>
+                <td><Link className="text-brand-700 hover:underline" to={`/docs/${r.doc_type}/${r.id}`}>{r.party_ref || r.doc_no}</Link></td>
+                <td>{fmtDate(r.bill_date)}</td>
+                <td className="num">{r.age_days}</td>
+                <td>{fmtDate(r.pay_by)}</td>
+                <td className="num">{inr(r.unpaid)}</td>
+                <td className="num">{inr(r.itc_total)}</td>
+                <td>{r.status === 'reverse' ? <Pill tone="hard">Reverse in 3B {r.reverse_in}</Pill> : <Pill tone="soft">Due soon</Pill>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <p className="text-xs text-slate-500">The law (Rule 37) says: if a vendor is not paid within 180 days of the bill date, the ITC on the unpaid part is reversed, with interest, in the return for that month. Once you pay, you claim it back in a later 3B. Unpaid is worked out bill by bill, then advances and on-account payments against the oldest bills.</p>
     </div>
   );
 }
