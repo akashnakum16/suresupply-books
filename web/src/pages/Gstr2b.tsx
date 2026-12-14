@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload, Link2, EyeOff, Undo2, Trash2 } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
 import { useParties } from '../hooks';
-import { Alert, Button, Card, Empty, Kpi, Modal, PageHeader, Pill, Select, Table, cx } from '../components/ui';
+import { Alert, Button, Card, Empty, Input, Kpi, Modal, PageHeader, Pill, Select, Table, cx } from '../components/ui';
 
 type Status = 'matched' | 'mismatch' | 'probable' | 'missing_in_books' | 'missing_in_2b' | 'ignored';
 interface Entry { id: number; section: string; doc_kind: string; ctin: string; trade_name: string | null; doc_no: string; doc_date: string | null; rcm: number; itc_available: number; itc_reason: string | null; taxable: number; igst: number; cgst: number; sgst: number; total: number; link_mode: string | null }
@@ -51,6 +51,8 @@ export default function Gstr2bPage() {
   const [filter, setFilter] = useState<Status | 'todo' | 'all'>('todo');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // Only needed when an Excel file does not say which month it is for.
+  const [month, setMonth] = useState('');
   const [linking, setLinking] = useState<Entry | null>(null);
 
   const upload = async (f: File | undefined) => {
@@ -59,6 +61,8 @@ export default function Gstr2bPage() {
     setErr('');
     try {
       const fd = new FormData();
+      // The server reads fields sent before the file, so the month goes first.
+      if (month) fd.append('period', month);
       fd.append('file', f);
       const r = await api.upload<{ id: number }>('/api/gstr2b/import', fd);
       await qc.invalidateQueries({ queryKey: ['gstr2b-imports'] });
@@ -100,9 +104,10 @@ export default function Gstr2bPage() {
                 {imports.data.map((i) => <option key={i.id} value={i.id}>{monthName(i.period)}</option>)}
               </Select>
             )}
+            <Input type="month" className="!w-40" value={month} onChange={(e) => setMonth(e.target.value)} title="Month of the 2B (optional: only needed if an Excel file does not show it)" aria-label="2B month (optional)" />
             <label className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700', busy && 'opacity-50')}>
-              <Upload size={15} /> {busy ? 'Reading…' : 'Upload 2B JSON'}
-              <input type="file" accept=".json,application/json" className="hidden" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+              <Upload size={15} /> {busy ? 'Reading…' : 'Upload 2B (JSON or Excel)'}
+              <input type="file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           </>
         }
@@ -114,8 +119,8 @@ export default function Gstr2bPage() {
           <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
             <li>Sign in at gst.gov.in and open <b>Services &gt; Returns &gt; Returns Dashboard</b>.</li>
             <li>Pick the financial year and month, then open <b>GSTR-2B</b> (auto-drafted ITC statement).</li>
-            <li>Click <b>Download GSTR-2B details (JSON)</b>. If it comes as a .zip, unzip it.</li>
-            <li>Click <b>Upload 2B JSON</b> above and choose the file. Uploading the same month again replaces it and keeps your links.</li>
+            <li>Click <b>Download GSTR-2B details (JSON)</b> or <b>Download GSTR-2B details (Excel)</b>. Either works. If it comes as a .zip, unzip it.</li>
+            <li>Click <b>Upload 2B (JSON or Excel)</b> above and choose the file. The month is read from the file; if an Excel file does not show it, pick the month first. Uploading the same month again replaces it and keeps your links.</li>
           </ol>
         </Card>
       )}

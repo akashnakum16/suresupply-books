@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Merge } from 'lucide-react';
+import { Plus, Merge, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { desktop } from '../desktop';
 import { Combo } from '../components/Combo';
-import { api, inr, partyCodes, type Party } from '../api';
-import { useMeta } from '../hooks';
+import { api, inr, partyCodes, type CreditStatus, type Party, type PartyRate } from '../api';
+import { useItems, useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
@@ -46,6 +46,10 @@ function GstinResult({ r, selfId, desktopPortal }: { r: GstinInfo; selfId?: numb
   );
 }
 
+/** A row of the customer's price list as edited on screen: rate in rupees. */
+type RateRow = { key: number; item_id: number | null; rate: string; from_date: string };
+let rateKey = 0;
+
 interface GstinInfo {
   gstin: string; valid: boolean; state_code: string; state: string; pan: string; entity: string; online: boolean;
   name?: string; legal_name?: string; status?: string; registered_on?: string; note?: string;
@@ -65,6 +69,11 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [gstRes, setGstRes] = useState<GstinInfo | null>(null);
   const [portalWait, setPortalWait] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const items = useItems();
+  // Customer price list (M16) and credit position (M14).
+  const [rates, setRates] = useState<RateRow[]>([]);
+  const [ratesDirty, setRatesDirty] = useState(false);
+  const [credit, setCredit] = useState<CreditStatus | null>(null);
   const open = async (p: Partial<Party>) => {
     setErr('');
     setGstNote('');
@@ -72,6 +81,10 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
     setAddrDirty(false);
     setAddresses(p.id ? await api.get<Address[]>(`/api/parties/${p.id}/addresses`) : []);
     setContacts(p.id ? await api.get<Contact[]>(`/api/parties/${p.id}/contacts`) : []);
+    const pr = p.id && p.is_customer ? await api.get<PartyRate[]>(`/api/parties/${p.id}/rates`).catch(() => []) : [];
+    setRates(pr.map((x) => ({ key: ++rateKey, item_id: x.item_id, rate: String(x.rate / 100), from_date: x.from_date ?? '' })));
+    setRatesDirty(false);
+    setCredit(p.id && p.is_customer ? await api.get<CreditStatus>(`/api/parties/${p.id}/credit`).catch(() => null) : null);
     setEdit(p);
   };
   // Fill the form from the GSTIN: state and PAN always; name and addresses when a look-up key is set.
@@ -131,7 +144,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [vclass, setVclass] = useState('');
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
-  const dirty = useEditDirty(edit) || addrDirty;
+  const dirty = useEditDirty(edit) || addrDirty || ratesDirty;
   useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save() });
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
@@ -161,8 +174,21 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       delete body.ship_to;
       if (!body.is_customer) body.customer_code = null;
       if (!body.is_vendor) body.vendor_code = null;
-      if (edit!.id) await api.put(`/api/parties/${edit!.id}`, body);
-      else await api.post('/api/parties', body);
+      body.credit_limit = body.is_customer && Number(edit!.credit_limit) > 0 ? Math.round(Number(edit!.credit_limit)) : null;
+      let pid = edit!.id;
+      if (pid) await api.put(`/api/parties/${pid}`, body);
+      else pid = (await api.post<{ id: number }>('/api/parties', body)).id;
+      if (body.is_customer && pid && (ratesDirty || rates.length)) {
+        const list = rates.filter((x) => x.item_id).map((x) => ({ item_id: x.item_id!, rate: Math.round(Number(x.rate || 0) * 100), from_date: x.from_date || null }));
+        try {
+          await api.put(`/api/parties/${pid}/rates`, { rates: list });
+        } catch (e) {
+          // The party itself is saved; keep the form open on the price list.
+          if (!edit!.id) setEdit((x) => ({ ...x, id: pid }));
+          throw e;
+        }
+      }
+      setRatesDirty(false);
       const name = String(edit!.name ?? '');
       setEdit(null);
       saveStore.markSaved(name);
@@ -323,10 +349,50 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           <Field label="Opening balance ₹ (+ they owe us, − we owe them)">
             <Input type="number" value={(edit?.opening_balance ?? 0) / 100} onChange={(e) => setEdit((x) => ({ ...x, opening_balance: Math.round(Number(e.target.value) * 100) }))} />
           </Field>
+          {!!edit?.is_customer && (
+            <Field label="Credit limit ₹" hint="Blank = no limit. Posting an invoice that goes over it asks you first.">
+              <Input type="number" step="any" value={edit?.credit_limit ? edit.credit_limit / 100 : ''} onChange={(e) => setEdit((x) => ({ ...x, credit_limit: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) }))} />
+            </Field>
+          )}
+          {!!edit?.is_customer && credit && (
+            <div className={`col-span-2 self-end rounded-lg border px-3 py-2 text-xs ${credit.limit && credit.outstanding > credit.limit ? 'border-red-200 bg-red-50 text-red-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+              Outstanding now: <b>₹ {inr(credit.outstanding)}</b>
+              {credit.limit ? <> of a ₹ {inr(credit.limit)} limit · {credit.outstanding > credit.limit ? <b>₹ {inr(credit.outstanding - credit.limit)} over</b> : <>₹ {inr(credit.limit - credit.outstanding)} still available</>}</> : <> · no credit limit set</>}
+            </div>
+          )}
           <Field label="Status">
             <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
           </Field>
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
+          {!!edit?.is_customer && (
+            <div className="col-span-3">
+              <div className="mb-1 flex items-center justify-between">
+                <div className="text-sm font-medium">Price list for {edit?.name || 'this customer'}</div>
+                <Button size="sm" onClick={() => { setRates((l) => [...l, { key: ++rateKey, item_id: null, rate: '', from_date: '' }]); setRatesDirty(true); }}><Plus size={14} /> Add item rate</Button>
+              </div>
+              <p className="mb-1 text-xs text-slate-500">These rates are filled in when you pick the item on a quotation, proforma, customer PO, challan or invoice for this customer. Items not listed take their default sale rate. Use "From" for a new rate that starts on a date.</p>
+              {rates.length > 0 && (
+                <Table>
+                  <thead><tr><th>Item</th><th className="!text-right">Rate ₹</th><th>From (blank = always)</th><th></th></tr></thead>
+                  <tbody>
+                    {rates.map((x) => {
+                      const upd = (patch: Partial<RateRow>) => { setRates((l) => l.map((y) => (y.key === x.key ? { ...y, ...patch } : y))); setRatesDirty(true); };
+                      return (
+                        <tr key={x.key}>
+                          <td className="min-w-64">
+                            <Combo options={(items.data ?? []).filter((i) => i.type !== 'non_stock').map((i) => ({ value: i.id, label: i.name, sub: i.code }))} value={x.item_id} onChange={(v) => upd({ item_id: v })} placeholder="Search item" />
+                          </td>
+                          <td><Input type="number" step="any" className="text-right" value={x.rate} onChange={(e) => upd({ rate: e.target.value })} /></td>
+                          <td><Input type="date" value={x.from_date} onChange={(e) => upd({ from_date: e.target.value })} /></td>
+                          <td><button title="Remove" className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => { setRates((l) => l.filter((y) => y.key !== x.key)); setRatesDirty(true); }}><Trash2 size={14} /></button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+            </div>
+          )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
@@ -335,7 +401,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       </Modal>
 
       <Modal open={!!ledger} onClose={() => setLedger(null)} title={`Ledger: ${ledger?.name ?? ''}`} wide>
-        {ledger && <PartyLedger partyId={ledger.id} />}
+        {ledger && <PartyLedger partyId={ledger.id} partyName={ledger.name} />}
       </Modal>
     </div>
   );

@@ -94,6 +94,17 @@ function registerArchive({ ipcMain, BrowserWindow, shell, dialog, getBaseUrl, ge
     shell.showItemInFolder(String(file));
     return { ok: true };
   });
+  // Send window (S19): WhatsApp chat or a filled-in email in the PC's mail program. Only these two kinds of link.
+  ipcMain.handle('books:open-external', async (_e, url) => {
+    const u = String(url || '');
+    if (!/^(https:\/\/wa\.me\/|mailto:)/i.test(u)) return { ok: false, error: 'Not allowed' };
+    try {
+      await shell.openExternal(u);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
   ipcMain.handle('books:pick-archive-root', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];

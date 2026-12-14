@@ -41,7 +41,13 @@ describe('inward quality check', () => {
     expect(qcBoard(db).history.map((h) => (h as { action: string }).action).sort()).toEqual(['accept', 'reject', 'return', 'rework', 'scrap']);
     // Amending would drop the QC moves, so it is refused; cancel still works.
     expect(() => amendDocument(db, grn)).toThrow(/quality-check results/);
-    // Cancelling the GRN takes everything back out, wherever it went.
+    // The scrapped piece is a stock adjustment booked as a loss at cost (₹50).
+    const adj = db.prepare("SELECT id FROM documents WHERE doc_type = 'STOCK_ADJUSTMENT'").get() as { id: number };
+    const gl = db.prepare('SELECT a.system_tag, g.debit, g.credit FROM gl_entries g JOIN accounts a ON a.id = g.account_id WHERE g.document_id = ? ORDER BY g.id').all(adj.id);
+    expect(gl).toEqual([{ system_tag: 'STOCK_WRITE_OFF', debit: 5000, credit: 0 }, { system_tag: 'PURCHASES', debit: 0, credit: 5000 }]);
+    // Cancelling the GRN takes everything back out, wherever it went (after the scrap entry that used its goods).
+    expect(() => cancelDocument(db, grn)).toThrow(/already been used/);
+    cancelDocument(db, adj.id);
     cancelDocument(db, inv);
     cancelDocument(db, grn);
     expect(row()).toMatchObject({ in_hand: 0, in_qc: 0, rejected: 0 });

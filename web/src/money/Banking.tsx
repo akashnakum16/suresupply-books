@@ -11,7 +11,7 @@ import { useAccounts } from '../hooks';
 import { BankCheck, useBankCheck } from './BankCheck';
 import { ask, toast } from '../components/Feedback';
 import { RowActions, askText } from '../components/RowActions';
-import { toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
+import { TdsSectionSelect, toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
 
 interface Suggestion {
   action: 'RECEIPT' | 'PAYMENT' | 'EXPENSE' | 'CONTRA' | 'IGNORE';
@@ -298,6 +298,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
   const [itc, setItc] = useState(s?.itc ?? true);
   const [desc, setDesc] = useState('');
   const [tds, setTds] = useState('');
+  const [tdsSection, setTdsSection] = useState('');
   const [remember, setRemember] = useState(false);
   const [pattern, setPattern] = useState(guessPattern(t.narration));
   const [err, setErr] = useState('');
@@ -329,6 +330,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
         itc: action === 'EXPENSE' ? itc : false,
         description: desc || null,
         tds_amount: director || employee ? 0 : toPaise(tds),
+        tds_section: director || employee || !toPaise(tds) ? null : tdsSection || null,
         allocations: s?.allocations && s.party_id === partyId ? s.allocations.map((a) => ({ to_doc_id: a.to_doc_id, amount: a.amount })) : null,
         rule_pattern: remember && pattern.trim() ? pattern.trim() : null,
       });
@@ -403,6 +405,9 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
           )}
           {(action === 'RECEIPT' || action === 'PAYMENT') && partyId && (
             <Field label="TDS (₹)" hint="Bank amount is after TDS; the bill is settled for amount + TDS"><Input inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} /></Field>
+          )}
+          {(action === 'RECEIPT' || action === 'PAYMENT') && partyId && toPaise(tds) > 0 && (
+            <Field label="TDS section" hint="For the TDS register and 26Q"><TdsSectionSelect value={tdsSection} onChange={setTdsSection} /></Field>
           )}
           <Field label="Description (optional)" className="col-span-2"><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
         </div>

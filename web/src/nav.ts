@@ -1,5 +1,5 @@
 import {
-  Home, FileText, ShoppingCart, Truck, Boxes, Landmark, Wallet, Percent, BarChart3, FolderOpen, Users, Settings as Cog, type LucideIcon,
+  Home, Sparkles, FileText, ShoppingCart, Truck, Boxes, Landmark, Wallet, Percent, BarChart3, FolderOpen, Users, Settings as Cog, type LucideIcon,
 } from 'lucide-react';
 
 /**
@@ -29,7 +29,13 @@ export interface NavModule {
 }
 
 export const MODULES: NavModule[] = [
-  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }] },
+  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
+  {
+    key: 'assistant', blurb: 'Claude drafts bank entries, reads vendor bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
+    label: 'Claude Assistant',
+    icon: Sparkles,
+    pages: [{ to: '/assistant', label: 'Monthly accounting' }],
+  },
   {
     key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },
     label: 'Sales',
@@ -82,6 +88,7 @@ export const MODULES: NavModule[] = [
       { to: '/trace', label: 'Batch Trace' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
+      { to: '/docs/ASSEMBLY', label: 'Assembly / Production' },
     ],
   },
   {
@@ -108,7 +115,16 @@ export const MODULES: NavModule[] = [
       { to: '/director', label: "Director's Money" },
     ],
   },
-  { key: 'gst', blurb: 'GSTR-1 and GSTR-3B figures ready to file.', label: 'GST', icon: Percent, pages: [{ to: '/gst-returns', label: 'GST Returns' }] },
+  {
+    key: 'gst',
+    blurb: 'GSTR-1 and GSTR-3B figures ready to file, and the TDS register for 26Q and Form 16A.',
+    label: 'GST & TDS',
+    icon: Percent,
+    pages: [
+      { to: '/gst-returns', label: 'GST Returns' },
+      { to: '/tds', label: 'TDS Register' },
+    ],
+  },
   {
     key: 'reports',
     blurb: 'P&L, balance sheet, ledgers, ageing, registers and product profit.',
@@ -116,6 +132,8 @@ export const MODULES: NavModule[] = [
     icon: BarChart3,
     pages: [
       { to: '/reports', label: 'Reports' },
+      { to: '/daybook', label: 'Day Book' },
+      { to: '/fixed-assets', label: 'Fixed Assets & Depreciation' },
       { to: '/costing', label: 'Product Profit' },
     ],
   },
@@ -137,9 +155,12 @@ export const MODULES: NavModule[] = [
     icon: Cog,
     pages: [
       { to: '/settings', label: 'Company & Settings' },
+      { to: '/companies', label: 'Companies' },
+      { to: '/users', label: 'Users' },
       { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/audited-opening', label: 'Audited Opening (Tally)' },
+      { to: '/changelog', label: 'Change Log' },
       { to: '/help', label: 'Help & Tutorials' },
       { to: '/tours', label: 'Guided Tours' },
     ],

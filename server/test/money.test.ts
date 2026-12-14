@@ -158,6 +158,18 @@ describe('bank statements', () => {
     expect(next[0].suggestion.account_id).toBe(bankCharges);
   });
 
+  it('bank reconciliation leaves out the opening balance and statement lines from before it', () => {
+    const j = saveDocument(db, { doc_type: 'JOURNAL', doc_date: '2026-03-31', lines: [{ account_id: bank, qty: 1, rate: 1000000, direction: 1 }, { account_id: systemAccount(db, 'OPENING'), qty: 1, rate: 1000000, direction: -1 }] });
+    postDocument(db, j);
+    // A full statement from earlier years: lines up to the opening are inside it.
+    const r = importStatement(db, bank, mapRows([['Date', 'Narration', 'Withdrawal', 'Deposit', 'Balance'], ['10-02-2026', 'OLD RECEIPT', '', '9,000.00', '9,000.00'], ['31-03-2026', 'OLD CHARGE', '', '1,000.00', '10,000.00'], ['02-04-2026', 'NEW CHARGE', '100.00', '', '9,900.00']]));
+    expect(r.beforeStart).toBe(2);
+    const rec = reconciliation(db, bank, '2026-04-30');
+    expect(rec.depositsNotCredited).toHaveLength(0);
+    expect(rec.notInBooks.map((t) => t.narration)).toEqual(['NEW CHARGE']);
+    expect(rec.difference).toBe(0);
+  });
+
   it('matches a statement line to a voucher already entered', () => {
     const p = saveDocument(db, { doc_type: 'PAYMENT', doc_date: '2026-06-02', bank_account_id: bank, lines: [{ account_id: rent, qty: 1, rate: 50000 }] });
     postDocument(db, p);

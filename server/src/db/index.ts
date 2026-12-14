@@ -3,11 +3,22 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ensureCostingSchema } from './costing-schema.js';
+import { ensureAssemblySchema } from './assembly-schema.js';
 import { migratePartyCodes } from '../engine/masters.js';
 import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
+import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
+import { ensureSendSchema } from '../engine/send.js';
+import { currentActor } from '../engine/actor.js';
+import { ensureRemindersSchema } from '../engine/reminders.js';
+import { ensureDepreciationSchema } from '../engine/depreciation.js';
+import { ensureAuditLogSchema } from '../engine/auditlog.js';
+import { ensureUsersSchema } from '../engine/users.js';
+import { ensureAiSchema } from '../ai/schema.js';
+import { ensureTdsSchema } from '../engine/tds.js';
+import { ensureGstFilingTables } from '../engine/gstfiling.js';
 
 export type DB = Database.Database;
 
@@ -63,12 +74,32 @@ export function migrate(db: DB) {
   // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
   // user_version 5 on an earlier build of this release still get everything added after.
   ensureV5Schema(db);
+  ensureAssemblySchema(db); // bills of materials, assembly documents, purchase units: idempotent
+  ensureSalesMastersSchema(db); // credit limits, customer price lists, export invoices: idempotent
+  ensureSendSchema(db); // sent invoices log: idempotent, no user_version step
   if (version < 6) {
     migrateLots(db);
     db.pragma('user_version = 6');
   }
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
+  ensureAuditColumns(db);
+  ensureAuditLogSchema(db); // change log screen: index on audit_log.at
+  ensureRemindersSchema(db); // reminders: idempotent
+  ensureDepreciationSchema(db); // fixed assets and depreciation runs: idempotent
+  ensureUsersSchema(db);
+  ensureAiSchema(db); // Claude assistant: idempotent, outside the user_version steps
+  // Idempotent: TDS section and Form 16A certificate columns on documents.
+  ensureTdsSchema(db);
+  // Idempotent: months whose GSTR-1 / 3B is filed (locks their documents).
+  ensureGstFilingTables(db);
+}
+
+/** Who made each change (the change log screen shows it). */
+function ensureAuditColumns(db: DB) {
+  const ac = (db.prepare('PRAGMA table_info(audit_log)').all() as { name: string }[]).map((c) => c.name);
+  if (!ac.includes('user_name')) db.exec('ALTER TABLE audit_log ADD COLUMN user_name TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS ix_audit_entity ON audit_log(entity, entity_id)');
 }
 
 function ensureV5Schema(db: DB) {
@@ -82,6 +113,8 @@ function ensureV5Schema(db: DB) {
   if (!pc.includes('vendor_class')) db.exec("ALTER TABLE parties ADD COLUMN vendor_class TEXT NOT NULL DEFAULT 'supplier'");
   const dc = (db.prepare('PRAGMA table_info(documents)').all() as { name: string }[]).map((c) => c.name);
   if (!dc.includes('payee')) db.exec('ALTER TABLE documents ADD COLUMN payee TEXT');
+  // Lines may go above what is open on their source (invoice over challan, GRN over PO) when ticked.
+  if (!dc.includes('allow_extra')) db.exec('ALTER TABLE documents ADD COLUMN allow_extra INTEGER NOT NULL DEFAULT 0');
   const dl = (db.prepare('PRAGMA table_info(document_lines)').all() as { name: string }[]).map((c) => c.name);
   if (!dl.includes('breakup')) db.exec('ALTER TABLE document_lines ADD COLUMN breakup TEXT');
   ensureFilesTable(db);
@@ -99,6 +132,9 @@ function migrateV5(db: DB) {
   migrateAddresses(db);
   // Year series need number_series.seq_fy before the pattern update below.
   ensureV5Schema(db);
+  ensureAssemblySchema(db);
+  ensureSalesMastersSchema(db);
+  ensureSendSchema(db); // sent invoices log: idempotent, no user_version step
   // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
   // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
   db.prepare(
@@ -283,6 +319,8 @@ export const SYSTEM_ACCOUNTS: Record<string, [string, string, string, string]> =
   EMPLOYEES: ['Employee Advances & Claims', 'asset', 'Current Assets', 'Loans & Advances'],
   // Money an employee lends the company (kept per person, like Tally's "loan from employee").
   EMP_LOANS: ['Loans from Employees', 'liability', 'Loans', 'Unsecured Loans'],
+  // Stock scrapped, damaged or lost at a vendor: shown as a loss instead of hiding in cost of goods sold.
+  STOCK_WRITE_OFF: ['Stock Written Off (Scrap / Loss)', 'expense', 'Admin & General', 'Stock Loss'],
 };
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
@@ -313,6 +351,11 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   backup_copy_dir: '',
   // Batch traceability: a challan or invoice can't be posted until its lots are picked (N = oldest first, automatically).
   lot_pick_required: 'Y',
+  // Send by email / WhatsApp (engine/send.ts). Placeholders: {doc_no} {date} {amount} {party} {company} {doc_type}.
+  // Mail account (smtp_*) is optional and blank by default; smtp_pass never leaves the server.
+  send_email_subject: '{doc_type} {doc_no} dated {date} from {company}',
+  send_email_body: 'Dear {party},\n\nPlease find attached our {doc_type} {doc_no} dated {date} for {amount}.\n\nRegards,\n{company}',
+  send_whatsapp_text: 'Dear {party}, please find our {doc_type} {doc_no} dated {date} for {amount}. The PDF follows. - {company}',
 };
 
 // Default numbering follows the Excel scheme: prefix + DDMMYY + party code + 2-digit sequence per party.
@@ -385,10 +428,11 @@ export function locationId(db: DB, code: string): number {
 }
 
 export function audit(db: DB, action: string, entity: string, entityId: number | null, detail?: unknown) {
-  db.prepare('INSERT INTO audit_log(action,entity,entity_id,detail) VALUES (?,?,?,?)').run(
+  db.prepare('INSERT INTO audit_log(action,entity,entity_id,detail,user_name) VALUES (?,?,?,?,?)').run(
     action,
     entity,
     entityId,
     detail === undefined ? null : JSON.stringify(detail),
+    currentActor().user ?? null,
   );
 }

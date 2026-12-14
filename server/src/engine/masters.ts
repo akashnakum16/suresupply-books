@@ -89,6 +89,7 @@ const USES: Record<string, [label: string, sql: string][]> = {
   items: [
     ['document lines', 'SELECT COUNT(*) AS n FROM document_lines WHERE item_id = ?'],
     ['stock entries', 'SELECT COUNT(*) AS n FROM stock_entries WHERE item_id = ?'],
+    ['bills of materials', 'SELECT COUNT(*) AS n FROM item_bom WHERE component_item_id = ?'],
   ],
   accounts: [
     ['ledger entries', 'SELECT COUNT(*) AS n FROM gl_entries WHERE account_id = ?'],

@@ -6,21 +6,31 @@ import { locationId } from '../db/index.js';
  * Weighted average purchase cost per unit (paise) for each item, up to a date.
  * The vendor's bill is the cost (net of discount, plus GST that can't be claimed).
  * Goods received but not yet billed are valued at their GRN (PO) rate, and inward
- * stock adjustments at the rate entered. Freight and debit notes are not loaded into item cost.
+ * stock adjustments at the rate entered, and items made in-house at the cost of the parts used. Freight and debit notes are not loaded into item cost.
  */
 export function avgCosts(db: DB, upto?: string): Map<number, number> {
   const d = upto ? 'AND d.doc_date <= @upto' : '';
   const rows = db
     .prepare(
-      `WITH bills AS (
+      `WITH jw AS (
+         -- Job work: our raw material used up making a finished item on a GRN, per unit of that item.
+         SELECT fg.id AS line_id, SUM(-s.qty * s.rate) / fg.qty AS per_unit
+           FROM document_lines c JOIN documents d ON d.id = c.document_id
+           JOIN document_lines fg ON fg.document_id = c.document_id AND fg.line_no = c.component_of
+           JOIN stock_entries s ON s.line_id = c.id AND s.document_id = d.id AND s.is_reversal = 0
+          WHERE d.doc_type = 'GRN' AND d.status = 'posted' AND c.component_of IS NOT NULL AND fg.qty > 0
+          GROUP BY fg.id),
+       bills AS (
          -- A cost line (labour, raw material) billed for a finished item adds value to that item, not quantity.
          SELECT COALESCE(fg.item_id, l.item_id) AS item_id,
                 SUM(CASE WHEN fg.id IS NULL THEN l.qty ELSE 0 END) AS q,
-                SUM(l.taxable + CASE WHEN d.gst_mode = 'gst' AND d.itc_eligible != 1 THEN l.cgst + l.sgst + l.igst ELSE 0 END) AS v,
+                SUM(l.taxable + CASE WHEN d.gst_mode = 'gst' AND d.itc_eligible != 1 THEN l.cgst + l.sgst + l.igst ELSE 0 END
+                    + CASE WHEN fg.id IS NULL THEN COALESCE(jw.per_unit, 0) * l.qty ELSE 0 END) AS v,
                 SUM(CASE WHEN fg.id IS NULL AND (l.skip_stock = 1 OR src.doc_type = 'GRN') THEN l.qty ELSE 0 END) AS covered
            FROM document_lines l JOIN documents d ON d.id = l.document_id
            LEFT JOIN document_lines fg ON fg.document_id = l.document_id AND fg.line_no = l.component_of
            LEFT JOIN document_lines sl ON sl.id = l.against_line_id LEFT JOIN documents src ON src.id = sl.document_id
+           LEFT JOIN jw ON jw.line_id = l.against_line_id
           WHERE d.doc_type = 'PURCHASE_BILL' AND d.status = 'posted' AND COALESCE(fg.item_id, l.item_id) IS NOT NULL AND l.qty > 0 ${d}
           GROUP BY COALESCE(fg.item_id, l.item_id)),
        grn AS (
@@ -31,7 +41,8 @@ export function avgCosts(db: DB, upto?: string): Map<number, number> {
        adj AS (
          SELECT s.item_id, SUM(s.qty) AS q, SUM(s.qty * s.rate) AS v
            FROM stock_entries s JOIN documents d ON d.id = s.document_id
-          WHERE d.doc_type = 'STOCK_ADJUSTMENT' AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
+          -- Stock put in at a stated rate: inward adjustments, and items made in-house (Assembly) at the value of the parts used.
+          WHERE d.doc_type IN ('STOCK_ADJUSTMENT','ASSEMBLY') AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
           GROUP BY s.item_id)
        SELECT i.id AS item_id,
               b.q AS bq, b.v AS bv, b.covered AS bc, g.q AS gq, g.v AS gv, a.q AS aq, a.v AS av
@@ -132,23 +143,29 @@ export function stockSummary(db: DB, upto?: string): StockSummaryRow[] {
   });
 }
 
-/** Pending qty per item on open orders (PO or customer PO) not yet fulfilled by the given doc types. */
+/**
+ * Pending qty per item on open orders (PO or customer PO). Goods count once: as received / dispatched on
+ * the GRN / challan, or as billed directly on a bill / invoice that moved the stock itself.
+ */
 export function openOrderQty(db: DB, orderType: string, fulfilTypes: string[]): Map<number, number> {
-  const ph = fulfilTypes.map(() => '?').join(',');
+  const [moveType, billType] = fulfilTypes;
   const rows = db
     .prepare(
-      `SELECT l.item_id, l.qty - COALESCE((SELECT MAX(t.q) FROM (
-                SELECT SUM(c.qty) AS q FROM document_lines c JOIN documents cd ON cd.id = c.document_id
-                 WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type IN (${ph})
-                 GROUP BY cd.doc_type) t), 0) AS pending
+      `SELECT l.item_id, l.qty - ${DONE_SQL} AS pending
          FROM document_lines l JOIN documents d ON d.id = l.document_id
-        WHERE d.doc_type = ? AND d.status = 'posted' AND l.item_id IS NOT NULL`,
+        WHERE d.doc_type = @t AND d.status = 'posted' AND l.item_id IS NOT NULL`,
     )
-    .all(...fulfilTypes, orderType) as { item_id: number; pending: number }[];
+    .all({ t: orderType, a: moveType, b: billType }) as { item_id: number; pending: number }[];
   const m = new Map<number, number>();
-  for (const r of rows) if (r.pending > 0) m.set(r.item_id, (m.get(r.item_id) ?? 0) + r.pending);
+  for (const r of rows) if (r.pending > 0.0005) m.set(r.item_id, (m.get(r.item_id) ?? 0) + r.pending);
   return m;
 }
+
+/** Qty of order line l done: moved on @a (GRN / challan) plus billed on @b without a separate movement. */
+const DONE_SQL = `(COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                    WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = @a AND c.component_of IS NULL), 0)
+                + COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
+                    WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = @b AND COALESCE(c.skip_stock,0) = 0), 0))`;
 
 export function stockLedger(db: DB, itemId: number, from?: string, to?: string) {
   const rows = db
@@ -245,10 +262,13 @@ export function openOrders(db: DB, orderType: 'SALES_ORDER' | 'PURCHASE_ORDER') 
     .prepare(
       `SELECT d.id AS document_id, d.doc_no, d.doc_date, d.party_ref, p.name AS party_name, l.id AS line_id,
               i.code AS item_code, l.description, l.qty AS ordered, l.rate,
+              -- Received / dispatched: on a GRN or challan, or on a bill / invoice that moved the goods itself.
+              ${DONE_SQL} AS done_a,
+              -- Billed / invoiced: against the order, or against its GRNs / challans.
               COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
-                         WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = @a), 0) AS done_a,
-              COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
-                         WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = @b), 0) AS done_b
+                         WHERE cd.status = 'posted' AND cd.doc_type = @b AND (c.against_line_id = l.id OR c.against_line_id IN (
+                               SELECT m.id FROM document_lines m JOIN documents md ON md.id = m.document_id
+                                WHERE m.against_line_id = l.id AND md.doc_type = @a AND md.status = 'posted'))), 0) AS done_b
          FROM documents d JOIN document_lines l ON l.document_id = d.id
          LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN items i ON i.id = l.item_id
         WHERE d.doc_type = @t AND d.status = 'posted'
@@ -257,8 +277,7 @@ export function openOrders(db: DB, orderType: 'SALES_ORDER' | 'PURCHASE_ORDER') 
     .all({ a, b, t: orderType })
     .map((r) => {
       const row = r as { ordered: number; done_a: number; done_b: number };
-      const done = Math.max(row.done_a, row.done_b);
-      return { ...row, pending: Math.round((row.ordered - done) * 1000) / 1000 };
+      return { ...row, pending: Math.round((row.ordered - row.done_a) * 1000) / 1000 };
     });
 }
 

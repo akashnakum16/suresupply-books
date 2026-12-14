@@ -13,6 +13,7 @@ export type DocType =
   | 'MATERIAL_OUT'
   | 'MATERIAL_IN'
   | 'STOCK_ADJUSTMENT'
+  | 'ASSEMBLY'
   | 'MISC_INWARD'
   | 'OUTWARD_CHALLAN'
   | 'RECEIPT'
@@ -45,12 +46,14 @@ export const DOC_TYPES: Record<DocType, DocTypeInfo> = {
   CREDIT_NOTE: { label: 'Credit Note (Sales Return)', side: 'sales', party: 'customer', priced: true, gl: true, stock: 0, from: ['SALES_INVOICE', 'CUSTOMER_RETURN'], partyRefLabel: 'Customer DN No' },
   CUSTOMER_RETURN: { label: 'Goods Return from Customer', side: 'sales', party: 'customer', priced: false, gl: false, stock: 1, from: ['DELIVERY_CHALLAN', 'SALES_INVOICE'], partyRefLabel: 'Customer Return Doc No' },
   PURCHASE_ORDER: { label: 'Purchase Order', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Ref (Cust PO / RFQ)' },
-  GRN: { label: 'Material Inward (GRN) - Stock Items', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 1, from: ['PURCHASE_ORDER'], partyRefLabel: 'Vendor Challan No' },
+  GRN: { label: 'Material Inward (GRN) - Stock Items', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 1, from: ['PURCHASE_ORDER', 'MATERIAL_OUT'], partyRefLabel: 'Vendor Challan No' },
   PURCHASE_BILL: { label: 'Purchase Bill', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 1, from: ['PURCHASE_ORDER', 'GRN', 'MISC_INWARD'], partyRefLabel: 'Vendor Bill No' },
   VENDOR_DEBIT_NOTE: { label: 'Debit Note to Vendor', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 0, from: ['PURCHASE_BILL'], partyRefLabel: 'Against Vendor Bill' },
   MATERIAL_OUT: { label: 'Material Out to Vendor', side: 'stock', party: 'vendor', priced: false, gl: false, stock: -1, from: [], partyRefLabel: 'Against Vendor PO' },
   MATERIAL_IN: { label: 'Material Back (against challan)', side: 'stock', party: 'any', priced: false, gl: false, stock: 1, from: ['MATERIAL_OUT', 'OUTWARD_CHALLAN'], partyRefLabel: 'Their Challan / Doc No' },
-  STOCK_ADJUSTMENT: { label: 'Stock Adjustment', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: [], partyRefLabel: 'Source Ref' },
+  STOCK_ADJUSTMENT: { label: 'Stock Adjustment', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: ['MATERIAL_OUT'], partyRefLabel: 'Source Ref' },
+  // In-house assembly: parts used up (line 1's components) make the finished item on line 1. Stock value only moves, so no ledger.
+  ASSEMBLY: { label: 'Assembly / Production', side: 'stock', party: 'none', priced: false, gl: false, stock: 0, from: [], partyRefLabel: 'Job / Batch Ref' },
   // Non-stock purchases (QC equipment, tools, consumables, office items, assets). No stock, no ledger until billed.
   MISC_INWARD: { label: 'Inward Note (Non-stock)', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Vendor Challan / Bill No' },
   // Rule 55 delivery challan for movement that is not a sale yet: samples, on approval, demo, local use.
@@ -118,3 +121,11 @@ export const CHALLAN_PURPOSES: { name: string; returnExpected: boolean; days: nu
 
 export const DN_REASONS = ['Short Supply', 'Quality Rejection', 'Rate Difference', 'Damaged in Transit', 'Sales Return', 'Discount / Rebate', 'Other'];
 export const ADJ_REASONS = ['Physical count difference', 'Scrap / damage', 'Lost at vendor', 'Opening stock', 'Found / excess', 'Other'];
+
+/**
+ * Stock taken out for these reasons is written off: it leaves stock at average cost and the books show
+ * it as a loss (Dr Stock Written Off, Cr Purchases - Goods), so cost of goods sold stays the true cost.
+ */
+export function isWriteOff(reason: string | null | undefined): boolean {
+  return /^\s*(scrap|lost at vendor|write.?off|damage)/i.test(reason ?? '');
+}

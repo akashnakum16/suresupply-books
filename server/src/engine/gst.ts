@@ -6,6 +6,7 @@ import type { DB } from '../db/index.js';
 import { getSettings } from '../db/index.js';
 import { STATES } from './tax.js';
 import { UserError } from './documents.js';
+import { rule37ForMonth } from './itc180.js';
 
 /** B2C invoices above this, inter-state, are B2C Large (₹1 lakh since Aug 2024). */
 export const B2CL_LIMIT = 100000_00;
@@ -21,6 +22,8 @@ interface Doc {
   place_of_supply: string | null;
   is_interstate: number;
   gst_mode: string;
+  /** Export invoices: 1 = with payment of IGST (WPAY), 0 = under LUT / bond (WOPAY). */
+  export_with_tax: number;
   itc_eligible: number;
   taxable: number;
   cgst: number;
@@ -40,18 +43,18 @@ interface RateRow {
   sgst: number;
 }
 
-function range(month: string) {
+export function range(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) throw new UserError('Month must be YYYY-MM');
   const [y, m] = month.split('-').map(Number);
   const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   return { from: `${month}-01`, to: end };
 }
 
-function docs(db: DB, types: string[], from: string, to: string, status = `d.status = 'posted'`): Doc[] {
+export function docs(db: DB, types: string[], from: string, to: string, status = `d.status = 'posted'`): Doc[] {
   return db
     .prepare(
       `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.party_id, p.name AS party_name, NULLIF(TRIM(p.gstin),'') AS gstin,
-              d.place_of_supply, d.is_interstate, d.gst_mode, d.itc_eligible, d.taxable, d.cgst, d.sgst, d.igst, d.total, d.status,
+              d.place_of_supply, d.is_interstate, d.gst_mode, d.export_with_tax, d.itc_eligible, d.taxable, d.cgst, d.sgst, d.igst, d.total, d.status,
               a.doc_no AS against_no, a.doc_date AS against_date
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id LEFT JOIN documents a ON a.id = d.against_id
         WHERE ${status} AND d.doc_type IN (${types.map((t) => `'${t}'`).join(',')}) AND d.doc_date BETWEEN ? AND ?
@@ -146,10 +149,16 @@ export function gstr1(db: DB, month: string) {
       continue;
     }
     const rows = rateRows(db, d);
-    if (rows.every((r) => r.rate === 0)) nil.nil_rated += d.taxable;
+    // A wholly nil-rated invoice goes to table 8 only; listing it in B2B / B2CS as well would report it twice.
+    if (d.gst_mode !== 'export' && rows.every((r) => r.rate === 0)) {
+      nil.nil_rated += d.taxable;
+      addHsn(d, 1, d.gstin ? 'B2B' : 'B2C');
+      continue;
+    }
     const head = { gstin: d.gstin, party: d.party_name, doc_no: d.doc_no, doc_date: d.doc_date, value: d.total, pos: pos(d.place_of_supply), reverse_charge: 'N' };
     if (d.gst_mode === 'export') {
-      for (const r of rows) exp.push({ ...head, export_type: 'WOPAY', ...r });
+      // Table 6A: with payment of IGST (WPAY) or under LUT / bond (WOPAY).
+      for (const r of rows) exp.push({ ...head, export_type: d.export_with_tax ? 'WPAY' : 'WOPAY', ...r });
       addHsn(d, 1, d.gstin ? 'B2B' : 'B2C');
     } else if (d.gstin) {
       for (const r of rows) b2b.push({ ...head, invoice_type: 'Regular B2B', ...r });
@@ -176,7 +185,11 @@ export function gstr1(db: DB, month: string) {
   for (const d of notes) {
     const rows = rateRows(db, d);
     const head = { gstin: d.gstin, party: d.party_name, note_no: d.doc_no, note_date: d.doc_date, note_type: 'C', original_no: d.against_no, original_date: d.against_date, value: d.total, pos: pos(d.place_of_supply) };
-    if (d.gstin) {
+    if (d.gst_mode === 'export' && !d.gstin) {
+      // Credit note on an export invoice: Table 9B unregistered, type EXPWP / EXPWOP.
+      for (const r of rows) cdnur.push({ ...head, ur_type: d.export_with_tax ? 'EXPWP' : 'EXPWOP', ...r });
+      addHsn(d, -1, 'B2C');
+    } else if (d.gstin) {
       for (const r of rows) cdnr.push({ ...head, ...r });
       addHsn(d, -1, 'B2B');
     } else if (d.is_interstate && d.total > B2CL_LIMIT) {
@@ -305,11 +318,15 @@ function month3b(db: DB, month: string) {
   // Vendor debit notes reduce the ITC of the month (reported net in 4A(5)).
   const itc4a5 = { ...itcOther };
   add(itc4a5, dnReversal, -1);
+  // Rule 37: ITC on bills unpaid 180 days is reversed in 4(B)(2); claimed back in 4(A)(5) (and shown in 4(D)(1)) once paid.
+  const r37 = rule37ForMonth(db, month);
+  add(itc4a5, r37.reclaim);
   const netItc = zero();
   add(netItc, itcRcm);
   add(netItc, itc4a5);
   add(netItc, ineligible, -1);
-  return { t31a, t31b, t31c, t31d, t31e, interUnreg: [...interUnreg.values()], itcRcm, itc4a5, ineligible, dnReversal, netItc, exemptInward };
+  add(netItc, r37.reverse, -1);
+  return { t31a, t31b, t31c, t31d, t31e, interUnreg: [...interUnreg.values()], itcRcm, itc4a5, ineligible, dnReversal, rule37: r37, netItc, exemptInward };
 }
 
 /**
@@ -360,7 +377,7 @@ export function gstr3b(db: DB, month: string) {
   const credit = zero();
   add(credit, opening);
   add(credit, x.netItc);
-  // Exports here are without payment (LUT), so 3.1(b) tax is normally zero.
+  // 3.1(b) carries all exports: IGST only on exports with payment, zero under LUT / bond.
   const liability = { igst: x.t31a.igst + x.t31b.igst, cgst: x.t31a.cgst + x.t31b.cgst, sgst: x.t31a.sgst + x.t31b.sgst };
   const so = setOff(liability, credit);
   const rcmCash = { igst: x.t31d.igst, cgst: x.t31d.cgst, sgst: x.t31d.sgst };
@@ -370,7 +387,7 @@ export function gstr3b(db: DB, month: string) {
     company: settings.company_name,
     t31: { a: x.t31a, b: x.t31b, c: x.t31c, d: x.t31d, e: x.t31e },
     t32: x.interUnreg,
-    t4: { a3_rcm: x.itcRcm, a5_others: x.itc4a5, b1_reversed: x.ineligible, vendorDebitNotes: x.dnReversal, net: x.netItc },
+    t4: { a3_rcm: x.itcRcm, a5_others: x.itc4a5, b1_reversed: x.ineligible, b2_rule37: x.rule37.reverse, d1_reclaimed: x.rule37.reclaim, rule37Bills: x.rule37.rows, vendorDebitNotes: x.dnReversal, net: x.netItc },
     t5: x.exemptInward,
     openingCredit: opening,
     liability,

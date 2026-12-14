@@ -7,6 +7,7 @@ import { api, fmtDate, inr } from '../api';
 import { useMeta } from '../hooks';
 import { Button, Empty, Field, Input, PageHeader, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { ExportExcel } from '../components/ExportExcel';
 import { useAccountOptions, useBankAccounts } from './shared';
 
 interface LedgerRow {
@@ -51,7 +52,36 @@ export default function Books() {
       <PageHeader pdf
         title="Cash & bank books"
         subtitle="Every entry with a running balance. Pick any ledger to see its book (expense heads, GST, loans…)."
-        actions={acc ? <Button onClick={() => window.open(`/api/ledger/${acc}/print?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`, '_blank')}><Printer size={15} /> Print / PDF</Button> : null}
+        actions={acc ? (
+          <div className="flex gap-2">
+            <ExportExcel
+              disabled={!data}
+              build={() => {
+                if (!data) return null;
+                const isBank = banks.data?.some((b) => b.id === acc);
+                return {
+                  title: data.account.name,
+                  subtitle: `${from ? fmtDate(from) : 'Start'} to ${fmtDate(to || new Date().toISOString().slice(0, 10))}`,
+                  sheets: [{
+                    name: data.account.name,
+                    columns: [
+                      { key: 'entry_date', label: 'Date', type: 'date' }, { key: 'doc_no', label: 'Voucher' }, { key: 'type', label: 'Type' }, { key: 'party_name', label: 'Party' },
+                      { key: 'narration', label: 'Narration' }, { key: 'party_ref', label: 'Ref' },
+                      { key: 'debit', label: isBank ? 'Receipts' : 'Debit', type: 'money' }, { key: 'credit', label: isBank ? 'Payments' : 'Credit', type: 'money' },
+                      { key: 'balance', label: 'Balance (Dr +, Cr −)', type: 'money' },
+                    ],
+                    rows: [
+                      { doc_no: 'Opening balance', balance: data.opening },
+                      ...data.rows.map((r) => ({ ...r, type: meta.data?.docTypes[r.doc_type ?? '']?.label ?? '', debit: r.debit || null, credit: r.credit || null })),
+                    ],
+                    totals: { entry_date: 'Total / closing', debit: data.totalDebit, credit: data.totalCredit, balance: data.closing },
+                  }],
+                };
+              }}
+            />
+            <Button onClick={() => window.open(`/api/ledger/${acc}/print?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`, '_blank')}><Printer size={15} /> Print / PDF</Button>
+          </div>
+        ) : null}
       />
       <div data-tour="books-accounts" className="flex flex-wrap gap-2">
         {(banks.data ?? []).map((b) => (
