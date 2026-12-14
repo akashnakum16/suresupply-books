@@ -6,7 +6,7 @@ import { locationId } from '../db/index.js';
  * Weighted average purchase cost per unit (paise) for each item, up to a date.
  * The vendor's bill is the cost (net of discount, plus GST that can't be claimed).
  * Goods received but not yet billed are valued at their GRN (PO) rate, and inward
- * stock adjustments at the rate entered. Freight and debit notes are not loaded into item cost.
+ * stock adjustments at the rate entered, and goods made in-house (Production) at their component cost. Freight and debit notes are not loaded into item cost.
  */
 export function avgCosts(db: DB, upto?: string): Map<number, number> {
   const d = upto ? 'AND d.doc_date <= @upto' : '';
@@ -31,7 +31,7 @@ export function avgCosts(db: DB, upto?: string): Map<number, number> {
        adj AS (
          SELECT s.item_id, SUM(s.qty) AS q, SUM(s.qty * s.rate) AS v
            FROM stock_entries s JOIN documents d ON d.id = s.document_id
-          WHERE d.doc_type = 'STOCK_ADJUSTMENT' AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
+          WHERE d.doc_type IN ('STOCK_ADJUSTMENT','ASSEMBLY') AND d.status = 'posted' AND s.is_reversal = 0 AND s.qty > 0 AND s.rate > 0 ${d}
           GROUP BY s.item_id)
        SELECT i.id AS item_id,
               b.q AS bq, b.v AS bv, b.covered AS bc, g.q AS gq, g.v AS gv, a.q AS aq, a.v AS av

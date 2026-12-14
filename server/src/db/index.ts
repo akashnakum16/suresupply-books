@@ -8,6 +8,9 @@ import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
+import { ensureUnitsSchema } from '../engine/units.js';
+import { ensureAssemblySchema } from '../engine/assembly.js';
+import { ensureDepreciationSchema } from '../engine/depreciation.js';
 import { currentActor } from '../engine/actor.js';
 
 export type DB = Database.Database;
@@ -71,6 +74,7 @@ export function migrate(db: DB) {
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
   ensureAuditColumns(db);
+  ensureUnitsSchema(db); ensureAssemblySchema(db); ensureDepreciationSchema(db); // work-c: alternate units, production, depreciation
 }
 
 /** Who made each change (the change log screen shows it). */
