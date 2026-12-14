@@ -393,6 +393,58 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'credit-limit',
+    title: 'Customer credit limit',
+    category: 'Sales',
+    summary: 'Get a warning before an invoice takes a customer over the amount you allow them to owe.',
+    routes: ['/customers', '/docs/SALES_INVOICE'],
+    body: [
+      { steps: [
+        'Open [Customers](/customers) and click the customer.',
+        'Type the **Credit limit ₹**. Leave it blank for no limit. The box beside it shows what they owe now and how much of the limit is left.',
+        'Save.',
+      ] },
+      { p: 'When you post a tax invoice, the app adds the invoice total to what the customer already owes (opening balance plus posted invoices, less receipts and credit notes). If that is over the limit, it asks first. Click **Post anyway** to post, or **Keep as draft** to hold the invoice.' },
+      { tip: 'This is a warning, not a block. Saving a draft that goes over the limit also shows the warning at the top of the form.' },
+    ],
+  },
+  {
+    id: 'customer-price-list',
+    title: 'Customer price list',
+    category: 'Sales',
+    summary: 'Each customer\'s own rate for an item, filled in when you pick the item.',
+    routes: ['/customers', '/items'],
+    body: [
+      { steps: [
+        'Open [Customers](/customers) and click the customer.',
+        'Under **Price list**, click **Add item rate**. Pick the item and type the rate. Fill **From** only for a new rate that starts on a date.',
+        'Save.',
+      ] },
+      { p: 'On a quotation, proforma, customer PO, delivery challan or tax invoice for that customer, picking the item fills this rate. Items not on the list take their **Default sale rate** from [Items & Services](/items). You can still change the rate on the line.' },
+      { tip: 'A document created from another one (for example an invoice from a challan) keeps the rates of that document. The price list is not applied again.' },
+    ],
+  },
+  {
+    id: 'export-invoice',
+    title: 'Export invoices: LUT, IGST paid, foreign currency',
+    category: 'Sales',
+    summary: 'Export under LUT without tax, or with IGST paid, and price it in USD or another currency.',
+    routes: ['/docs/SALES_INVOICE'],
+    body: [
+      { steps: [
+        'Once a year: type your **LUT / bond ARN number** and its date in [Settings](/settings) › Exports (LUT).',
+        'On the invoice, set **GST type** to **Export**.',
+        'Pick **Under LUT / bond** (no tax) or **With IGST paid** (IGST is charged; you claim it back as a refund).',
+        'For a foreign-currency invoice, type the **Currency** (USD, EUR…) and the rupees for one unit. Then type line rates in that currency.',
+      ] },
+      { list: [
+        'Under LUT the print says: "Supply meant for export under LUT No … dated … without payment of IGST".',
+        'With IGST paid the invoice goes to GSTR-1 table 6A as WPAY with its tax, and to GSTR-3B 3.1(b). Under LUT it goes to 6A as WOPAY with no tax.',
+        'In a foreign currency, the print shows the rate and amount in that currency next to the rupee figures, and the exchange rate. The books, GST and the customer\'s ledger are in rupees.',
+      ] },
+    ],
+  },
+  {
     id: 'tax-invoice',
     title: 'Make a tax invoice',
     category: 'Sales',

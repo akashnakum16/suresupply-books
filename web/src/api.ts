@@ -1,4 +1,9 @@
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** HTTP status and the server's `details` (e.g. { code: 'CREDIT_LIMIT', credit } on a 409). */
+  constructor(message: string, public status = 0, public details?: unknown) {
+    super(message);
+  }
+}
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
@@ -12,13 +17,13 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
     throw new ApiError('Could not reach the books engine, so nothing was saved. Close and reopen SureSupply Books, then try again.');
   }
   const text = await res.text();
-  let data: { error?: string } | null = null;
+  let data: { error?: string; details?: unknown } | null = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
     if (!res.ok) throw new ApiError(`Server error ${res.status}. Nothing was saved.`);
   }
-  if (!res.ok) throw new ApiError(data?.error ?? res.statusText);
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText, res.status, data?.details);
   return data as T;
 }
 
@@ -96,8 +101,32 @@ export interface Party {
   email: string | null;
   payment_terms: string | null;
   opening_balance: number;
+  /** Paise; null or 0 = no limit. Customers only. */
+  credit_limit?: number | null;
   notes: string | null;
   active: number;
+}
+
+/** A customer's receivable against their credit limit (GET /api/parties/:id/credit). */
+export interface CreditStatus {
+  party_id: number;
+  party_name: string;
+  limit: number;
+  outstanding: number;
+  amount: number;
+  after: number;
+  over: boolean;
+  message: string | null;
+}
+
+/** A customer's own rate for an item (GET/PUT /api/parties/:id/rates). Rate in paise. */
+export interface PartyRate {
+  id?: number;
+  item_id: number;
+  item_code?: string;
+  item_name?: string;
+  rate: number;
+  from_date: string | null;
 }
 
 export interface Item {
@@ -116,6 +145,8 @@ export interface Item {
   active: number;
   /** Batch tracing: challans and invoices pick the lots they take goods from. */
   track_lots?: number;
+  /** Default sale rate, paise. The customer's price list comes first. */
+  sale_rate?: number | null;
 }
 
 export interface Account {
@@ -144,6 +175,8 @@ export interface DocLine {
   uom: string | null;
   qty: number;
   rate: number; // paise
+  /** Foreign-currency export: rate in the invoice currency. */
+  fc_rate?: number | null;
   discount_pct: number;
   gst_rate: number;
   taxable?: number;
@@ -193,6 +226,11 @@ export interface Doc {
   place_of_supply: string | null;
   is_interstate?: number;
   gst_mode: string;
+  /** Export: 1 = IGST charged and paid, 0 = under LUT / bond. */
+  export_with_tax?: number;
+  /** Export: invoice currency (USD…) and rupees for one unit. */
+  currency?: string | null;
+  fx_rate?: number | null;
   itc_eligible: number;
   reason: string | null;
   return_expected: number;

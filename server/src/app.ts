@@ -38,6 +38,7 @@ import { registerMasterRoutes } from './routes/masters.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
+import { creditStatus, invoiceCreditWarning, saleRate, listPartyRates, savePartyRates, type PartyRate } from './engine/salesmasters.js';
 
 export interface AppOptions {
   db: DB;
@@ -47,8 +48,8 @@ export interface AppOptions {
   system?: SystemContext;
 }
 
-const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
-const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
+const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit'];
+const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots', 'sale_rate'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
 function pick(body: Record<string, unknown>, fields: string[]) {
@@ -128,7 +129,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof UserError) return reply.status(400).send({ error: err.message, details: err.details });
+    if (err instanceof UserError) return reply.status(err.status || 400).send({ error: err.message, details: err.details });
     const e = err as { statusCode?: number; message: string };
     if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ error: e.message });
     app.log.error(err);
@@ -195,6 +196,29 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (Array.isArray(body.addresses)) saveAddresses(db, id, body.addresses as never);
     if (Array.isArray(body.contacts)) saveContacts(db, id, body.contacts as never);
   });
+  // Credit limit and customer price list (Customers screen; the document form asks for the rate when an item is picked).
+  app.get('/api/parties/:id/credit', async (req) => {
+    const q = req.query as { amount?: string; exclude?: string };
+    const s = creditStatus(db, Number((req.params as { id: string }).id), Number(q.amount) || 0, q.exclude ? Number(q.exclude) : null);
+    if (!s) throw new UserError('Party not found');
+    return s;
+  });
+  app.get('/api/parties/:id/rates', async (req) => listPartyRates(db, Number((req.params as { id: string }).id)));
+  app.put('/api/parties/:id/rates', async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const rows = savePartyRates(db, id, ((req.body as { rates?: PartyRate[] })?.rates ?? []) as PartyRate[]);
+    audit(db, 'update', 'party_item_rates', id, { count: rows.length });
+    return rows;
+  });
+  // Rate for an item picked on a sales document: customer price list first, then the item's sale rate.
+  app.get('/api/parties/:id/rate', async (req) => {
+    const q = req.query as { item_id?: string; date?: string };
+    return saleRate(db, Number((req.params as { id: string }).id) || null, Number(q.item_id) || null, q.date);
+  });
+  app.get('/api/sale-rate', async (req) => {
+    const q = req.query as { party_id?: string; item_id?: string; date?: string };
+    return saleRate(db, Number(q.party_id) || null, Number(q.item_id) || null, q.date);
+  });
   crud(app, db, 'items', ITEM_FIELDS);
   crud(app, db, 'accounts', ACCOUNT_FIELDS);
   app.get('/api/locations', async () => db.prepare('SELECT * FROM locations').all());
@@ -217,13 +241,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!d) throw new UserError('Not found');
     return d;
   });
-  app.post('/api/documents', async (req) => ({ id: saveDocument(db, req.body as never) }));
-  app.put('/api/documents/:id', async (req) => ({ id: saveDocument(db, req.body as never, Number((req.params as { id: string }).id)) }));
+  // `credit`: set when a sales invoice takes the customer over their credit limit (shown before posting).
+  app.post('/api/documents', async (req) => {
+    const id = saveDocument(db, req.body as never);
+    return { id, credit: invoiceCreditWarning(db, id) };
+  });
+  app.put('/api/documents/:id', async (req) => {
+    const id = saveDocument(db, req.body as never, Number((req.params as { id: string }).id));
+    return { id, credit: invoiceCreditWarning(db, id) };
+  });
   app.delete('/api/documents/:id', async (req) => {
     deleteDraft(db, Number((req.params as { id: string }).id));
     return { ok: true };
   });
-  app.post('/api/documents/:id/post', async (req) => postDocument(db, Number((req.params as { id: string }).id)));
+  // Over a customer's credit limit the answer is 409 CREDIT_LIMIT; post again with confirm_credit once the user agrees.
+  app.post('/api/documents/:id/post', async (req) =>
+    postDocument(db, Number((req.params as { id: string }).id), { confirmCredit: !!(req.body as { confirm_credit?: boolean } | undefined)?.confirm_credit }),
+  );
   app.post('/api/documents/:id/cancel', async (req) => {
     cancelDocument(db, Number((req.params as { id: string }).id), (req.body as { reason?: string } | undefined)?.reason);
     return { ok: true };
@@ -237,7 +271,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!isDocType(b.to)) throw new UserError('Unknown target type');
     const id = Number((req.params as { id: string }).id);
     // `with`: more GRNs / challans of the same party to put on the same bill / invoice.
-    return { id: convertDocument(db, [id, ...(b.with ?? []).map(Number)], b.to, b.date) };
+    const newId = convertDocument(db, [id, ...(b.with ?? []).map(Number)], b.to, b.date);
+    return { id: newId, credit: invoiceCreditWarning(db, newId) };
   });
   app.get('/api/documents/:id/mergeable', async (req) => {
     const to = (req.query as { to?: string }).to ?? '';

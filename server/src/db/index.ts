@@ -8,6 +8,7 @@ import { ensureQc } from '../engine/qc.js';
 import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
+import { ensureSalesMastersSchema } from '../engine/salesmasters.js';
 
 export type DB = Database.Database;
 
@@ -63,6 +64,7 @@ export function migrate(db: DB) {
   // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
   // user_version 5 on an earlier build of this release still get everything added after.
   ensureV5Schema(db);
+  ensureSalesMastersSchema(db); // credit limits, customer price lists, export invoices: idempotent
   if (version < 6) {
     migrateLots(db);
     db.pragma('user_version = 6');
@@ -99,6 +101,7 @@ function migrateV5(db: DB) {
   migrateAddresses(db);
   // Year series need number_series.seq_fy before the pattern update below.
   ensureV5Schema(db);
+  ensureSalesMastersSchema(db);
   // Agreed with Akash 2026-12-09: sales and purchase documents move to one serial per financial year
   // (TI/26-27/0001), restarting each April. Numbers already issued stay as they are.
   db.prepare(
