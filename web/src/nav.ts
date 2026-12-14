@@ -29,7 +29,7 @@ export interface NavModule {
 }
 
 export const MODULES: NavModule[] = [
-  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }] },
+  { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
   {
     key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },
     label: 'Sales',
@@ -128,6 +128,7 @@ export const MODULES: NavModule[] = [
       { to: '/customers', label: 'Customers' },
       { to: '/vendors', label: 'Vendors' },
       { to: '/items', label: 'Items & Services' },
+      { to: '/price-lists', label: 'Price Lists' },
       { to: '/accounts', label: 'Chart of Accounts' },
     ],
   },

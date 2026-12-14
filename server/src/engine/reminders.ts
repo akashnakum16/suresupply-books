@@ -99,9 +99,12 @@ export function quotationExpiry(docDate: string, validity: string | null | undef
 function statutoryDates(db: DB, today: string): Reminder[] {
   const out: Reminder[] = [];
   const quarterly = getSettings(db).gst_filing_frequency === 'quarterly';
+  // Months before the books start have nothing to file here.
+  const first = (db.prepare("SELECT MIN(doc_date) AS d FROM documents WHERE status = 'posted'").get() as { d: string | null }).d;
   // The return for last month (and the month before, in case it was missed) is due this month.
   for (const back of [1, 2]) {
     const periodStart = addMonths(today.slice(0, 7) + '-01', -back);
+    if (back > 1 && (!first || addDays(addMonths(periodStart, 1), -1) < first)) continue;
     const pm = Number(periodStart.slice(5, 7));
     const label = `${MONTHS[pm - 1]} ${periodStart.slice(0, 4)}`;
     const dueMonth = addMonths(periodStart, 1).slice(0, 8);

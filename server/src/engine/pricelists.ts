@@ -335,3 +335,22 @@ export function scopeName(db: DB, scope: Scope): string {
     : (db.prepare('SELECT name FROM parties WHERE id = ?').get(scope.party_id) as { name: string } | undefined);
   return (r?.name ?? 'rates').replace(/[^\w\- ]+/g, '').trim() || 'rates';
 }
+
+/** Gives a customer a price list (null = Standard). */
+export function assignPriceList(db: DB, partyId: number, listId: number | null) {
+  if (listId && !db.prepare('SELECT 1 FROM price_lists WHERE id = ?').get(listId)) throw new UserError('Price list not found');
+  const r = db.prepare('UPDATE parties SET price_list_id = ? WHERE id = ?').run(listId || null, partyId);
+  if (!r.changes) throw new UserError('Customer not found');
+  audit(db, 'update', 'parties', partyId, { price_list_id: listId || null });
+}
+
+/** Customers on a list, and customers with rates of their own. */
+export function priceListCustomers(db: DB) {
+  return db
+    .prepare(
+      `SELECT p.id, p.name, p.code, p.price_list_id, (SELECT COUNT(*) FROM price_rates r WHERE r.party_id = p.id) AS own_rates
+         FROM parties p WHERE p.is_customer = 1 AND (p.price_list_id IS NOT NULL OR EXISTS (SELECT 1 FROM price_rates r WHERE r.party_id = p.id))
+        ORDER BY p.name`,
+    )
+    .all() as { id: number; name: string; code: string; price_list_id: number | null; own_rates: number }[];
+}

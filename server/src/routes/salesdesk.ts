@@ -4,7 +4,7 @@ import type { DB } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { creditCheck, creditMode, creditSummary } from '../engine/credit.js';
 import {
-  deletePriceList, exportRatesCsv, exportRatesXlsx, importRates, priceLists, priceRates, resolvePrice, savePriceList, savePriceRates, scopeFrom, scopeName,
+  assignPriceList, deletePriceList, exportRatesCsv, priceListCustomers, exportRatesXlsx, importRates, priceLists, priceRates, resolvePrice, savePriceList, savePriceRates, scopeFrom, scopeName,
 } from '../engine/pricelists.js';
 import { customReminders, deleteReminder, markDone, paymentReminder, reminderFeed, saveReminder, snooze } from '../engine/reminders.js';
 
@@ -51,6 +51,11 @@ export function registerSalesDesk(app: FastifyInstance, db: DB) {
   app.put('/api/price-lists/:id', async (req) => ({ id: savePriceList(db, req.body as never, idOf(req)) }));
   app.delete('/api/price-lists/:id', async (req) => {
     deletePriceList(db, idOf(req));
+    return { ok: true };
+  });
+  app.get('/api/price-lists/customers', async () => priceListCustomers(db));
+  app.put('/api/parties/:id/price-list', async (req) => {
+    assignPriceList(db, idOf(req), (req.body as { list_id?: number | null }).list_id ?? null);
     return { ok: true };
   });
   app.get('/api/price-rates', async (req) => priceRates(db, scopeFrom(req.query as Q)));

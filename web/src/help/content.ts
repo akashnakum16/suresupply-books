@@ -1116,6 +1116,79 @@ export const ARTICLES: Article[] = [
     ],
   },
 
+  // ───────────── Sales desk: reminders, credit limits, price lists ─────────────
+  {
+    id: 'reminders',
+    title: 'Reminders: what needs doing this week',
+    category: 'Everyday work',
+    summary: 'Overdue customers, bills to pay, goods to come back, quotations, GST and TDS dates, and your own notes.',
+    routes: ['/reminders'],
+    body: [
+      { p: 'The [Reminders](/reminders) screen collects everything that needs attention, most urgent first. The top few also show on the Home page.' },
+      { h: 'What it reminds you about' },
+      { list: [
+        '**Customers overdue:** invoices past their due date. The due date is the invoice date plus the customer\'s **credit days**, or their payment terms when credit days are not set.',
+        '**Bills to pay:** vendor bills due within the next 7 days, or already past due.',
+        '**Returnables:** challans whose goods were due back and have not returned.',
+        '**Quotations:** quotations that run out within 7 days (or ran out in the last two weeks) and have not turned into an order or invoice. The validity on the quotation is read as a date or as "15 days"; with none, 30 days.',
+        '**GST:** GSTR-1 by the 11th and GSTR-3B by the 20th of the next month (13th and 22nd after the quarter for quarterly filers: set gst_filing_frequency to quarterly).',
+        '**TDS:** TDS deducted in a month is to be paid by the 7th of the next month (30 April for March).',
+        '**Your own reminders:** a note, a date and whether it repeats every month or year.',
+      ] },
+      { h: 'Acting on a reminder' },
+      { steps: [
+        'Click the reminder to open the document or screen it is about.',
+        'Click **Done** when it is handled. A repeating reminder moves on to its next date.',
+        'Or **snooze** it till tomorrow or for a week.',
+      ] },
+      { h: 'Payment reminder to a customer' },
+      { p: 'On an overdue customer, click **Payment reminder**. The app drafts a polite message listing the overdue invoices and the total. Edit it if you like, then **Copy** it, **Open in email** (uses the customer\'s email) or **WhatsApp** (uses their mobile). Nothing is sent by the app itself.' },
+      { tip: 'A reminder the books raise comes back by itself when something changes, for example when another invoice of the same customer falls overdue.' },
+    ],
+  },
+  {
+    id: 'credit-limits',
+    title: 'Credit limits and credit days',
+    category: 'Masters',
+    summary: 'Stop a customer running up more than you are comfortable with.',
+    routes: ['/customers'],
+    body: [
+      { p: 'Open a customer in [Customers](/customers) and fill **Credit limit** (₹, leave 0 for no limit) and **Credit days** (leave 0 to use the payment terms).' },
+      { list: [
+        'When a tax invoice, delivery challan or customer PO would take what the customer owes over the limit, the app warns you with the figures: what they owe now, this document, the total and the limit.',
+        'To refuse posting instead of warning, set **Credit limit rule** to **Block** in [Settings](/settings). Then take a payment first or raise the limit.',
+        'Credit days decide when an invoice is due, for ageing and for [Reminders](/reminders).',
+        'The customer list shows the limit and how much of it is used.',
+      ] },
+    ],
+  },
+  {
+    id: 'price-lists',
+    title: 'Price lists and customer rates',
+    category: 'Masters',
+    summary: 'Standard and dealer rates, rates for one customer, and rates filled in automatically on sales documents.',
+    routes: ['/price-lists'],
+    body: [
+      { p: 'On [Price Lists](/price-lists) keep a rate for each item in named lists such as **Standard** and **Dealer**, and special rates for single customers.' },
+      { steps: [
+        'Pick a list (or a customer) on the left.',
+        'Add rows: item, rate, and optionally a minimum quantity and the dates the rate is valid.',
+        'Click **Save rates**.',
+        'Give a customer a list on the same screen, or on the customer form.',
+      ] },
+      { h: 'Which rate is used' },
+      { p: 'When you pick an item on a quotation, proforma, customer PO, delivery challan or tax invoice, the rate is filled in from the first of these that has one:' },
+      { list: [
+        'the customer\'s own rate for the item,',
+        'the price list given to the customer,',
+        'the Standard list,',
+        'the rate on the last invoice to that customer.',
+      ] },
+      { p: 'Within a list, the rate valid on the document date with the highest minimum quantity not above the quantity wins. A rate you have already typed is never overwritten; a small note shows where a filled-in rate came from.' },
+      { h: 'Excel and CSV' },
+      { p: 'Use **Export** to download a list as Excel or CSV, change it, and **Import** it back. The columns are Item code, Rate, Min qty, Valid from, Valid to. Rows for unknown items are skipped and listed.' },
+    ],
+  },
   // ───────────── Coming soon ─────────────
   {
     id: 'coming-soon',

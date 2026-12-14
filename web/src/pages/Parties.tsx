@@ -13,6 +13,7 @@ import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { AddressBook, type Address } from '../components/AddressBook';
 import { ContactsBook, type Contact } from '../components/ContactsBook';
+import { CreditFields, CreditUse, useCreditSummary } from '../salesdesk/CreditFields';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
@@ -136,6 +137,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
   const bal = new Map((balances.data ?? []).map((b) => [b.id, b.balance]));
+  const credit = useCreditSummary(role !== 'vendor');
 
   const rows = data.filter(
     (p) =>
@@ -168,6 +170,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       saveStore.markSaved(name);
       toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['parties'] });
+      qc.invalidateQueries({ queryKey: ['credit-summary'] });
       qc.invalidateQueries({ queryKey: ['party-addresses'] });
       setAddrDirty(false);
       return true;
@@ -234,7 +237,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
                 <td>{p.state}</td>
                 <td className="max-w-56 truncate text-xs text-slate-500" title={p.address ?? ''}>{p.address}</td>
                 <td className="text-slate-500">{[p.contact_person, p.mobile].filter(Boolean).join(' · ')}</td>
-                <td className="num">{b === 0 ? '—' : <span className={b > 0 ? 'text-emerald-700' : 'text-red-600'}>{inr(Math.abs(b))} {b > 0 ? 'Dr' : 'Cr'}</span>}</td>
+                <td className="num">{b === 0 ? '—' : <span className={b > 0 ? 'text-emerald-700' : 'text-red-600'}>{inr(Math.abs(b))} {b > 0 ? 'Dr' : 'Cr'}</span>}<CreditUse row={credit.get(p.id)} /></td>
                 <td>
                   <RowActions
                     onView={() => setLedger(p)}
@@ -320,6 +323,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
             <ContactsBook list={contacts} onChange={(l) => { setContacts(l); setAddrDirty(true); }} />
           </div>
           <Field label="Payment terms"><Input {...f('payment_terms')} placeholder="e.g. 30 days" /></Field>
+          <CreditFields edit={edit} setEdit={setEdit} />
           <Field label="Opening balance ₹ (+ they owe us, − we owe them)">
             <Input type="number" value={(edit?.opening_balance ?? 0) / 100} onChange={(e) => setEdit((x) => ({ ...x, opening_balance: Math.round(Number(e.target.value) * 100) }))} />
           </Field>

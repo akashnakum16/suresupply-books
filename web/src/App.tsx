@@ -38,6 +38,8 @@ import { tourForPage } from './help/tours';
 import { MODULES, ROUTED_PATHS, locate, pageMatches } from './nav';
 import { SaveStatus } from './components/SaveStatus';
 import TracePage from './pages/Trace';
+import RemindersPage from './pages/Reminders';
+import PriceListsPage from './pages/PriceLists';
 
 /** Every screen the app can open (besides /docs/:type). Add new screens here and in nav.ts. */
 const PAGES: [string, ReactNode][] = [
@@ -71,6 +73,8 @@ const PAGES: [string, ReactNode][] = [
   ['/files', <FilesPage />],
   ['/costing', <CostingPage />],
   ['/trace', <TracePage />],
+  ['/reminders', <RemindersPage />],
+  ['/price-lists', <PriceListsPage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 
