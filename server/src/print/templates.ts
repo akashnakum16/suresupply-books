@@ -2,6 +2,7 @@ import type { DB } from '../db/index.js';
 import { getSettings } from '../db/index.js';
 import { getDocument, UserError } from '../engine/documents.js';
 import { DOC_TYPES } from '../engine/doctypes.js';
+import { enteredUnits } from '../engine/units.js';
 import { amountInWords, STATES } from '../engine/tax.js';
 import { renderVoucherHtml } from './statements.js';
 
@@ -105,6 +106,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
       : '';
 
   const lines = d.lines
+    .map(enteredUnits) // printed in the unit the line was entered in (Box, Kg)
     .map(
       (l, i) => `<tr>
       <td class="c">${i + 1}</td>

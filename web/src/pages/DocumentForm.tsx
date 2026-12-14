@@ -7,6 +7,7 @@ import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, 
 import { api, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { UnitInput, defaultUnit, enteredUnit, useItemUnits } from '../components/ItemUnits';
 import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
@@ -90,6 +91,7 @@ export default function DocumentForm() {
   const settings = useSettings();
   const parties = useParties();
   const items = useItems();
+  const itemUnits = useItemUnits(); // alternate units (Box, Kg) for the UOM box
   const accounts = useAccounts();
   const info = meta.data?.docTypes[type];
   const companyState = settings.data?.state_code ?? '24';
@@ -114,7 +116,7 @@ export default function DocumentForm() {
     if (id && existing.data) {
       loadedDoc.current = existing.data;
       setDoc(existing.data);
-      const loaded: UiLine[] = existing.data.lines.map((l) => ({ ...l, key: newKey(), rate: l.rate / 100, parts: partsFrom(l.breakup), breakup: null }));
+      const loaded: UiLine[] = existing.data.lines.map(enteredUnit).map((l) => ({ ...l, key: newKey(), rate: l.rate / 100, parts: partsFrom(l.breakup), breakup: null }));
       for (const l of loaded) l.component_key = l.component_of ? (loaded[l.component_of - 1]?.key ?? null) : null;
       setLines(loaded);
       setServerBase(`${existing.data.id}:${existing.data.status}:${JSON.stringify(existing.data.lines.map((l) => l.id))}:${existing.data.total}:${existing.data.doc_date}`);
@@ -229,7 +231,7 @@ export default function DocumentForm() {
   };
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
-    setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom: it?.uom ?? '', gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
+    setLine(key, { item_id: iid, description: it?.name ?? '', hsn: it?.hsn ?? '', uom: defaultUnit(itemUnits.data, iid, info?.side) ?? it?.uom ?? '', gst_rate: it?.gst_rate ?? 0, item_code: it?.code });
   };
 
   const payload = useCallback(() => {
@@ -607,7 +609,7 @@ export default function DocumentForm() {
                 <th className="w-8">#</th>
                 <th className="min-w-72">Item {ledgerLines && '/ ledger head'}{(type === 'OUTWARD_CHALLAN' || type === 'MISC_INWARD') && ' (or just type a description)'}</th>
                 <th className="w-24">HSN</th>
-                {type === 'STOCK_ADJUSTMENT' && <th className="w-24">In / Out</th>}
+                {(type === 'STOCK_ADJUSTMENT' || type === 'ASSEMBLY') && <th className="w-24">In / Out</th>}
                 <th className="w-28 !text-right">Qty</th>
                 <th className="w-16">UOM</th>
                 {(priced || type === 'STOCK_ADJUSTMENT') && <th className="w-28 !text-right">Rate ₹</th>}
@@ -667,7 +669,7 @@ export default function DocumentForm() {
                       )}
                     </td>
                     <td><Input value={l.hsn ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { hsn: e.target.value })} /></td>
-                    {type === 'STOCK_ADJUSTMENT' && (
+                    {(type === 'STOCK_ADJUSTMENT' || type === 'ASSEMBLY') && (
                       <td>
                         <Select value={l.direction ?? 1} disabled={!editable} onChange={(e) => setLine(l.key, { direction: Number(e.target.value) })}>
                           <option value={1}>In (+)</option>
@@ -676,7 +678,7 @@ export default function DocumentForm() {
                       </td>
                     )}
                     <td><Input type="number" step="any" className="text-right" value={l.qty} disabled={!editable} onChange={(e) => setLine(l.key, { qty: Number(e.target.value) })} /></td>
-                    <td><Input value={l.uom ?? ''} disabled={!editable} onChange={(e) => setLine(l.key, { uom: e.target.value })} /></td>
+                    <td><UnitInput itemId={l.item_id} baseUom={items.data?.find((x) => x.id === l.item_id)?.uom} units={itemUnits.data} value={l.uom ?? ''} disabled={!editable} onChange={(v) => setLine(l.key, { uom: v })} /></td>
                     {(priced || type === 'STOCK_ADJUSTMENT') && (
                       <td>
                         <Input type="number" step="any" className="text-right" value={l.rate} disabled={!editable || !!l.parts?.length} title={l.parts?.length ? 'Built up from cost heads: change it with Build-up' : undefined} onChange={(e) => setLine(l.key, { rate: Number(e.target.value) })} />

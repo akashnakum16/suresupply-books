@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { api, type Item } from '../api';
 import { useAccounts } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
+import { ItemUnitsEditor } from '../components/ItemUnits';
 import { confirmDiscard, toast } from '../components/Feedback';
 import { ItemLedger } from './Stock';
 import { RowActions, deleteMaster } from '../components/RowActions';
@@ -184,6 +185,7 @@ export default function Items() {
             <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
           </Field>
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
+          {edit?.id && edit.type !== 'service' && <div className="col-span-3"><ItemUnitsEditor key={edit.id} itemId={edit.id} uom={edit.uom} /></div>}
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>

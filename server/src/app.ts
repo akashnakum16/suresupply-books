@@ -34,6 +34,7 @@ import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerAssetsProduction } from './routes/assets-production.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
@@ -343,6 +344,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
+  registerAssetsProduction(app, db);
 
   // ---- web ui ----
   if (opts.webDir && existsSync(opts.webDir)) {

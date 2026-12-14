@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { openDb, type DB } from '../src/db/index.js';
 import { saveDocument, postDocument, convertDocument, getDocument, type DocIn } from '../src/engine/documents.js';
 import { stockSummary } from '../src/engine/stock.js';
+import { renderDocumentHtml } from '../src/print/templates.js';
 import { saveItemUnits, itemUnits, toBaseUnits, enteredUnits, carryUnit } from '../src/engine/units.js';
 
 let db: DB;
@@ -62,6 +63,7 @@ describe('alternate units', () => {
     // Selling 2 Box takes 20 Nos out.
     const inv = post({ doc_type: 'SALES_INVOICE', doc_date: '2026-06-03', party_id: customer, lines: [{ item_id: item, uom: 'Box', qty: 2, rate: 140000 }] });
     expect(getDocument(db, inv)!.lines[0].taxable).toBe(280000);
+    expect(renderDocumentHtml(db, inv)).toContain('<td class="c">Box</td>'); // printed as entered
     expect(row().in_hand).toBe(23);
   });
 

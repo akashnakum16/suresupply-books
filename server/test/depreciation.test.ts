@@ -66,3 +66,25 @@ describe('depreciation', () => {
     expect(again.amount).toBe(4000000);
   });
 });
+
+describe('fixed asset, unit and production routes', () => {
+  it('answer over HTTP', async () => {
+    const { buildApp } = await import('../src/app.js');
+    const app = await buildApp({ db });
+    const j = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown) => {
+      const r = await app.inject({ method, url, payload: payload as never });
+      return { status: r.statusCode, body: JSON.parse(r.body || 'null') };
+    };
+    expect((await j('GET', '/api/fixed-assets/blocks')).body).toHaveLength(5);
+    const add = await j('POST', '/api/fixed-assets', { name: 'Lathe', block: 'PLANT', cost: 1000000, put_to_use: '2025-06-01', opening_as_of: '2026-04-01', opening_acc_dep: 150000 });
+    expect(add.status).toBe(200);
+    const s = await j('GET', '/api/fixed-assets/schedule?fy=2026-04-01&basis=wdv');
+    expect(s.body.total).toBe(127500); // 15% of 8,50,000 paise
+    expect((await j('POST', '/api/fixed-assets/post', { fy: '2026-04-01' })).status).toBe(200);
+    expect((await j('POST', '/api/fixed-assets/post', { fy: '2026-04-01' })).status).toBe(400);
+    const it = Number(db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('X1','Nut','Nos',18,'stock')").run().lastInsertRowid);
+    expect((await j('PUT', `/api/items/${it}/units`, { units: [{ uom: 'Box', factor: 100 }] })).body).toHaveLength(1);
+    expect((await j('GET', '/api/boms')).body).toEqual([]);
+    await app.close();
+  });
+});

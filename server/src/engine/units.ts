@@ -80,7 +80,7 @@ function altUnit(db: DB, itemId: number, uom: string): ItemUnit | undefined {
   return db.prepare('SELECT * FROM item_units WHERE item_id = ? AND lower(uom) = lower(?)').get(itemId, uom.trim()) as ItemUnit | undefined;
 }
 
-type UnitLine = { item_id?: number | null; uom?: string | null; qty: number; rate: number; breakup?: { head: string; amount: number }[] | null };
+type UnitLine = { item_id?: number | null; uom?: string | null; qty: number; rate: number; breakup?: { head: string; amount: number }[] | null; lots?: { qty: number }[] | null };
 
 /**
  * A line as typed (qty and rate in the unit chosen) turned into base units, ready for saving.
@@ -100,6 +100,8 @@ export function toBaseUnits<T extends UnitLine>(db: DB, l: T): T & { alt_uom: st
     qty: Math.round(Number(l.qty) * f * 1000000) / 1000000,
     rate: (Number(l.rate) || 0) / f,
     breakup: l.breakup?.map((b) => ({ ...b, amount: Number(b.amount) / f })) ?? l.breakup,
+    // Lots picked on the screen are in the line's unit too.
+    lots: l.lots?.map((p) => ({ ...p, qty: Math.round(Number(p.qty) * f * 1000000) / 1000000 })) ?? l.lots,
     alt_uom: u.uom,
     uom_factor: f,
   };

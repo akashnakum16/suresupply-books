@@ -634,6 +634,65 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'production',
+    title: 'Make goods in-house (bill of materials and production)',
+    category: 'Goods and stock',
+    summary: 'Set what goes into a finished item, then record a production run that uses up components and adds finished goods at their cost.',
+    routes: ['/production'],
+    body: [
+      { p: '[Production](/production) is for goods you assemble yourself. Components leave the store at their current average cost; the finished goods come in at the total of that cost plus any labour or overhead you enter.' },
+      { steps: [
+        'Click **Bill of materials**, pick the finished item and list its components with the quantity for one unit. Add a scrap % where some is lost (4 per unit with 25% scrap takes 5).',
+        'Under **New production entry**, pick the item, the quantity and the date. The table shows what is needed, what is in the store and any shortage.',
+        'Add labour / overhead if you want it in the cost of the goods made.',
+        'Click **Post production**. Components go out of the store and the finished goods come in, with a new PRD lot if the item tracks lots.',
+      ] },
+      { list: [
+        'You cannot post while a component is short. Buy it, bring it back from the vendor, or make fewer.',
+        'Lots of components are taken oldest first.',
+        'To undo, click **Cancel** on the entry. Cancelling is refused once the goods made have been sold or used; reverse that first.',
+        'Production moves stock value only; it makes no ledger entry. Pay labour as an expense as usual.',
+      ] },
+    ],
+  },
+  {
+    id: 'fixed-assets',
+    title: 'Fixed assets and depreciation',
+    category: 'Reports and printing',
+    summary: 'See every fixed asset with its block, work out depreciation for a year and post it as one journal.',
+    routes: ['/fixed-assets'],
+    body: [
+      { p: '[Fixed assets](/fixed-assets) lists assets bought on purchase bills booked to a Fixed Assets ledger, plus **opening assets** you had before these books.' },
+      { steps: [
+        'Check each asset\'s block (Plant & machinery 15%, Computers 40%, Furniture 10%, Vehicles 15%, Building 10%). Click **Edit** to change it or the put-to-use date.',
+        'Add older assets with **Opening asset**: cost, date put to use, the depreciation charged so far and the date that figure is up to.',
+        'Pick the year and the basis: **WDV** (Income-tax rates) or **SLM** (Companies Act useful life; assets without a life use WDV).',
+        'Click **Post depreciation for FY**. One journal is posted on the last day of the year: Dr Depreciation, Cr Accumulated Depreciation.',
+      ] },
+      { list: [
+        'An asset used for less than 180 days in the year it was bought gets half the WDV rate that year.',
+        'Accumulated Depreciation sits under Fixed Assets, so the asset ledgers stay at cost and the balance sheet shows the net.',
+        'A year can be posted once. To redo it, cancel that journal from Money › Journals and post again.',
+      ] },
+    ],
+  },
+  {
+    id: 'item-units',
+    title: 'Buy and sell in other units (Box, Kg, Dozen)',
+    category: 'Masters',
+    summary: 'Give an item alternate units, then enter lines in them; stock is always kept in the item\'s own unit.',
+    routes: ['/items'],
+    body: [
+      { p: 'In [Items & Services](/items), open an item and, under **Other units**, add alternate units, e.g. 1 Box = 10 Nos, then click **Save units**. Tick a unit as the default for purchases or sales.' },
+      { list: [
+        'On a document line, pick the unit next to the quantity. Qty and rate are entered in that unit.',
+        'Stock, lots and valuation stay in the item\'s own unit: 5 Box of 10 adds 50 Nos at the box rate divided by 10.',
+        'A PO in Box carries to the GRN and bill in Box.',
+        'Lot quantities picked on a line entered in Box are in Box too; the lot list shows stock in the item\'s own unit.',
+      ] },
+    ],
+  },
+  {
     id: 'stock',
     title: 'Check stock, lots and pending lists',
     category: 'Goods and stock',

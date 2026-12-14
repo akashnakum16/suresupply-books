@@ -82,6 +82,7 @@ export const MODULES: NavModule[] = [
       { to: '/trace', label: 'Batch Trace' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
+      { to: '/production', label: 'Production' },
     ],
   },
   {
@@ -117,6 +118,7 @@ export const MODULES: NavModule[] = [
     pages: [
       { to: '/reports', label: 'Reports' },
       { to: '/costing', label: 'Product Profit' },
+      { to: '/fixed-assets', label: 'Fixed Assets & Depreciation' },
     ],
   },
   { key: 'documents', blurb: 'Every PDF the app has saved, by type and month.', label: 'Documents', icon: FolderOpen, pages: [{ to: '/files', label: 'Saved PDFs' }] },
