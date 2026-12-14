@@ -72,7 +72,7 @@ export function creditCheck(db: DB, partyId: number, amount: number): CreditChec
 
 /** Called from postDocument (before anything is written). Warns, or refuses in block mode. */
 export function checkCreditOnPost(db: DB, doc: { doc_type: string; party_id: number | null; total: number | null }, warnings: string[]) {
-  if (!CREDIT_DOC_TYPES.includes(doc.doc_type) || !doc.party_id) return;
+  if (!CREDIT_DOC_TYPES.includes(doc.doc_type) || !doc.party_id || !((doc.total ?? 0) > 0)) return; // unpriced challans are not checked
   const c = creditCheck(db, doc.party_id, doc.total ?? 0);
   if (!c?.over) return;
   if (c.mode === 'block') throw new UserError(`Not posted. ${c.message} Take a payment first, raise the limit on the customer, or switch the credit limit rule to "warn" in Settings.`, c);

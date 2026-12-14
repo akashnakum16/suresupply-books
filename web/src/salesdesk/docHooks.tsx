@@ -49,7 +49,7 @@ interface CreditCheck { over: boolean; mode: 'warn' | 'block'; message: string |
  * Resolves 'post' to go ahead, 'cancel' to stop, or 'draft' (block mode) to keep it as a draft.
  */
 export async function confirmCredit(type: string, partyId: number | null | undefined, total: number): Promise<'post' | 'cancel' | 'draft'> {
-  if (!CREDIT_TYPES.includes(type) || !partyId) return 'post';
+  if (!CREDIT_TYPES.includes(type) || !partyId || total <= 0) return 'post';
   let c: CreditCheck | null = null;
   try {
     c = await api.get<CreditCheck | null>(`/api/credit/check?party_id=${partyId}&amount=${Math.round(total)}`);
