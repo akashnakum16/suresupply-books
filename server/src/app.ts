@@ -34,6 +34,7 @@ import { registerPhase4 } from './routes/phase4.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerReporting } from './routes/reporting.js';
+import { registerReminders } from './routes/reminders.js';
 import { diffRows } from './engine/auditlog.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
@@ -437,6 +438,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerMoneyRoutes(app, db);
   registerCosting(app, db);
   registerReporting(app, db);
+  registerReminders(app, db);
   registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
 
   // ---- web ui ----

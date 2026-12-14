@@ -1358,6 +1358,35 @@ export const ARTICLES: Article[] = [
 
   // ───────────── Coming soon ─────────────
   {
+    id: 'reminders',
+    title: 'Reminders: what needs doing this week',
+    category: 'Everyday work',
+    summary: 'Overdue customers, bills to pay, goods to come back, quotations, GST and TDS dates, and your own notes.',
+    routes: ['/reminders'],
+    body: [
+      { p: 'The [Reminders](/reminders) screen collects everything that needs attention, most urgent first. The top few also show on the Home page.' },
+      { h: 'What it reminds you about' },
+      { list: [
+        '**Customers overdue:** invoices past their due date. The due date is the invoice date plus the customer\'s payment terms.',
+        '**Bills to pay:** vendor bills due within the next 7 days, or already past due.',
+        '**Returnables:** challans whose goods were due back and have not returned.',
+        '**Quotations:** quotations that run out within 7 days (or ran out in the last two weeks) and have not turned into an order or invoice. The validity on the quotation is read as a date or as "15 days"; with none, 30 days.',
+        '**GST:** GSTR-1 by the 11th and GSTR-3B by the 20th of the next month (13th and 22nd after the quarter for quarterly filers: choose Quarterly under Settings › Control rules).',
+        '**TDS:** TDS deducted in a month is to be paid by the 7th of the next month (30 April for March).',
+        '**Your own reminders:** a note, a date and whether it repeats every month or year.',
+      ] },
+      { h: 'Acting on a reminder' },
+      { steps: [
+        'Click the reminder to open the document or screen it is about.',
+        'Click **Done** when it is handled. A repeating reminder moves on to its next date.',
+        'Or **snooze** it till tomorrow or for a week.',
+      ] },
+      { h: 'Payment reminder to a customer' },
+      { p: 'On an overdue customer, click **Payment reminder**. The app drafts a polite message listing the overdue invoices and the total. Edit it if you like, then **Copy** it, **Open in email** (uses the customer\'s email) or **WhatsApp** (uses their mobile). Nothing is sent by the app itself.' },
+      { tip: 'A reminder the books raise comes back by itself when something changes, for example when another invoice of the same customer falls overdue.' },
+    ],
+  },
+  {
     id: 'coming-soon',
     title: 'What is coming next',
     category: 'Coming soon',

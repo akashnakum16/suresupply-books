@@ -40,6 +40,7 @@ import { SaveStatus } from './components/SaveStatus';
 import TracePage from './pages/Trace';
 import DayBookPage from './pages/DayBook';
 import ChangeLogPage from './pages/ChangeLog';
+import RemindersPage from './pages/Reminders';
 import UsersPage from './pages/Users';
 import CompaniesPage, { CompanySwitcher } from './pages/Companies';
 import { AuthGate, RoleGuard, UserMenu, usePermissions, useRoleCanOpen } from './auth';
@@ -78,6 +79,7 @@ const PAGES: [string, ReactNode][] = [
   ['/trace', <TracePage />],
   ['/daybook', <DayBookPage />],
   ['/changelog', <ChangeLogPage />],
+  ['/reminders', <RemindersPage />],
   ['/users', <UsersPage />],
   ['/companies', <CompaniesPage />],
 ];
