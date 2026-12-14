@@ -335,7 +335,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       </Modal>
 
       <Modal open={!!ledger} onClose={() => setLedger(null)} title={`Ledger: ${ledger?.name ?? ''}`} wide>
-        {ledger && <PartyLedger partyId={ledger.id} />}
+        {ledger && <PartyLedger partyId={ledger.id} partyName={ledger.name} />}
       </Modal>
     </div>
   );

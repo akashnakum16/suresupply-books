@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, inr, qty, fmtDate } from '../api';
 import { Button, Input, Modal, PageHeader, Pill, Table, Tabs, cx } from '../components/ui';
+import { ExportExcel } from '../components/ExportExcel';
 
 interface Summary {
   item_id: number;
@@ -70,6 +71,25 @@ function SummaryTab() {
         <span className="text-sm text-slate-500">As on</span>
         <Input type="date" className="!w-40" value={upto} onChange={(e) => setUpto(e.target.value)} />
         <span className="ml-auto text-sm text-slate-600">Stock value <b>₹{inr(total)}</b></span>
+        <ExportExcel
+          disabled={!rows.length}
+          build={() => ({
+            title: 'Stock summary',
+            subtitle: `As on ${fmtDate(upto || new Date().toISOString().slice(0, 10))}${q ? `, items matching "${q}"` : ''}`,
+            sheets: [{
+              name: 'Stock summary',
+              columns: [
+                { key: 'code', label: 'Code' }, { key: 'name', label: 'Item' }, { key: 'category', label: 'Category' }, { key: 'uom', label: 'UOM' },
+                { key: 'in_qty', label: 'In', type: 'qty' }, { key: 'out_qty', label: 'Out', type: 'qty' }, { key: 'in_hand', label: 'In hand', type: 'qty' },
+                { key: 'in_qc', label: 'Under QC', type: 'qty' }, { key: 'rejected', label: 'Rejected', type: 'qty' }, { key: 'at_vendor', label: 'At vendor', type: 'qty' },
+                { key: 'with_others', label: 'With others', type: 'qty' }, { key: 'on_order', label: 'On order', type: 'qty' },
+                { key: 'avg_cost', label: 'Avg cost', type: 'money' }, { key: 'value', label: 'Value', type: 'money' }, { key: 'status', label: 'Status' },
+              ],
+              rows,
+              totals: { code: 'Total', value: total },
+            }],
+          })}
+        />
       </div>
       <Table>
         <thead>
