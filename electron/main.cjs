@@ -1,7 +1,7 @@
 // Electron shell: starts the local server in-process and opens the app window.
 // Also owns the desktop hygiene: one running copy, remembered window size, a confirm before
 // closing with unsaved changes, a backup and clean database close on exit, and crash logging.
-const { app, BrowserWindow, shell, ipcMain, dialog, Menu, screen } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, dialog, Menu, screen, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -111,13 +111,22 @@ async function startServer() {
   // finished tours) belongs to the address, so a random port would hide it.
   for (let port = 4180; port < 4190; port++) {
     try {
-      return await mod.start({ dataDir, logDir, port });
+      return await mod.start({ dataDir, logDir, port, ...claudeKeyOptions() });
     } catch (e) {
       if (!e || e.code !== 'EADDRINUSE') throw e;
       log('warn', `Port ${port} is in use, trying the next one`);
     }
   }
-  return mod.start({ dataDir, logDir, port: 0 });
+  return mod.start({ dataDir, logDir, port: 0, ...claudeKeyOptions() });
+}
+
+// The Claude API key is kept in this app's own settings folder (not the books folder, so it never goes
+// into backups or the extra copy), encrypted for this Windows user with the system's protected storage.
+function claudeKeyOptions() {
+  const secretBox = safeStorage.isEncryptionAvailable()
+    ? { encrypt: (s) => safeStorage.encryptString(s), decrypt: (b) => safeStorage.decryptString(b) }
+    : undefined;
+  return { secretsDir: app.getPath('userData'), secretBox };
 }
 let serverMod;
 

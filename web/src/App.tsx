@@ -5,6 +5,7 @@ import { Search, Plus, AlertTriangle, CheckCircle2, Keyboard, CircleHelp, PlayCi
 import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
 import { DocFormRoute } from './money/VoucherForm';
+import AssistantPage from './pages/Assistant';
 import Banking from './money/Banking';
 import Books from './money/Books';
 import GstReturns from './money/GstReturns';
@@ -71,6 +72,7 @@ const PAGES: [string, ReactNode][] = [
   ['/files', <FilesPage />],
   ['/costing', <CostingPage />],
   ['/trace', <TracePage />],
+  ['/assistant', <AssistantPage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 

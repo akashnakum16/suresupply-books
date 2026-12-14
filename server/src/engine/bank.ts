@@ -440,7 +440,7 @@ export function suggest(db: DB, t: BankTxn): Suggestion | null {
 }
 
 /** Oldest open bills that this amount settles. */
-function fitBills(db: DB, partyId: number, kind: 'receivable' | 'payable', amount: number) {
+export function fitBills(db: DB, partyId: number, kind: 'receivable' | 'payable', amount: number) {
   const bills = openBills(db, kind, { partyId });
   const exact = bills.find((b) => b.balance === amount);
   if (exact) return [{ to_doc_id: exact.id, amount, doc_no: exact.doc_no }];

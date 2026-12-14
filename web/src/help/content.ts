@@ -807,6 +807,37 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'claude-assistant',
+    title: 'Claude assistant: monthly accounting with your approval',
+    category: 'Everyday work',
+    summary: 'Claude drafts bank entries, reads vendor bills and checks the month. Nothing is posted until you approve it.',
+    routes: ['/assistant'],
+    body: [
+      { p: 'The assistant uses your own Claude API key. Claude only **drafts**. Each draft waits on the [Claude assistant](/assistant) screen until you approve, change or reject it.' },
+      { h: 'Set it up once' },
+      { steps: [
+        'Sign in to the Claude Console (console.anthropic.com), open **API keys** and create a key. Add some credit under Billing.',
+        'In [Settings](/settings) › **Claude assistant**, paste the key and click **Save**, then **Test the key**.',
+        'Optional: write **Notes for Claude**, such as who the director is and how you book salary or rent. Claude follows them every time.',
+      ] },
+      { h: 'Every month' },
+      { steps: [
+        'Import the bank statement on [Banking](/banking). Lines that a bank rule already covers are booked the usual way.',
+        'On the assistant\'s **Bank lines** tab, click **Ask Claude to draft**. Claude reads up to 40 lines at a time, with your parties, open bills, ledgers and how you booked similar lines before.',
+        'Check each draft. **Approve** posts it exactly as the Banking screen would. **Change** lets you fix the party, ledger, GST or TDS first, and tick **Remember** to make a bank rule. **Reject** leaves the line to do.',
+        '**Approve N sure ones** posts every draft Claude marked high confidence in one go.',
+        'On **Vendor bills**, upload bill PDFs or photos. Claude reads the vendor, bill number, lines and GST. **Make draft purchase bill** (or expense) creates an unposted draft with the bill attached. Open it, link the GRN if there is one, and post.',
+        'On **Month-end**, pick the month. The checks show what is left: lines not booked, drafts not posted, bills without a copy, bank and books not agreeing. **Ask Claude to review the month** adds a to-do list and points out unusual figures.',
+        'When everything is green, lock the month in [Settings](/settings).',
+      ] },
+      { list: [
+        'Claude can be wrong. Always read the reason it gives. Low confidence and "Not sure" lines need your decision.',
+        'The key is kept on this computer, outside the books file, so it never goes into backups. It can only be changed on this computer, not from a phone.',
+        'Statement lines, bill images and party names are sent to Anthropic when you ask Claude. The Settings card shows how many requests you made this month and roughly what they cost.',
+      ] },
+    ],
+  },
+  {
     id: 'bank-reconciliation',
     title: 'Bank reconciliation (BRS)',
     category: 'Money and banking',

@@ -34,6 +34,9 @@ import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerAiRoutes } from './routes/ai.js';
+import { sdkClient, type ClientFactory } from './ai/claude.js';
+import { fileKeyStore, memoryKeyStore, type KeyStore } from './ai/keystore.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
@@ -44,6 +47,8 @@ export interface AppOptions {
   logger?: boolean;
   /** Data folder, backups and log. Absent in tests that only exercise the engine. */
   system?: SystemContext;
+  /** Claude assistant: where the API key is kept, and the API client (tests pass fakes). */
+  ai?: { keys?: KeyStore; client?: ClientFactory };
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
@@ -342,6 +347,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   registerMoneyRoutes(app, db);
+  registerAiRoutes(app, {
+    db,
+    keys: opts.ai?.keys ?? (opts.system ? fileKeyStore(opts.system.dataDir) : memoryKeyStore()),
+    client: opts.ai?.client ?? sdkClient,
+  });
   registerCosting(app, db);
 
   // ---- web ui ----

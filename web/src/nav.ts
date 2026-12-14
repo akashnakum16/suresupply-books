@@ -1,5 +1,5 @@
 import {
-  Home, FileText, ShoppingCart, Truck, Boxes, Landmark, Wallet, Percent, BarChart3, FolderOpen, Users, Settings as Cog, type LucideIcon,
+  Home, Sparkles, FileText, ShoppingCart, Truck, Boxes, Landmark, Wallet, Percent, BarChart3, FolderOpen, Users, Settings as Cog, type LucideIcon,
 } from 'lucide-react';
 
 /**
@@ -30,6 +30,12 @@ export interface NavModule {
 
 export const MODULES: NavModule[] = [
   { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }] },
+  {
+    key: 'assistant', blurb: 'Claude drafts bank entries, reads vendor bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
+    label: 'Claude Assistant',
+    icon: Sparkles,
+    pages: [{ to: '/assistant', label: 'Monthly accounting' }],
+  },
   {
     key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },
     label: 'Sales',
