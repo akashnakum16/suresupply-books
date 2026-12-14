@@ -137,6 +137,8 @@ export const MODULES: NavModule[] = [
     icon: Cog,
     pages: [
       { to: '/settings', label: 'Company & Settings' },
+      { to: '/companies', label: 'Companies' },
+      { to: '/users', label: 'Users' },
       { to: '/lists', label: 'Dropdown Lists' },
       { to: '/import', label: 'Import from Excel' },
       { to: '/audited-opening', label: 'Audited Opening (Tally)' },
