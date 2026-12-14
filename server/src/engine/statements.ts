@@ -360,8 +360,8 @@ export function ageing(db: DB, side: AgeingSide, asOf: string, basis: AgeingBasi
   const openingDate = s.opening_date || (firstGl && firstGl < s.fy_start ? addDays(firstGl, -1) : addDays(s.fy_start, -1));
 
   const parties = db
-    .prepare('SELECT id, code, name, is_customer, is_vendor, opening_balance, payment_terms, mobile FROM parties')
-    .all() as { id: number; code: string; name: string; is_customer: number; is_vendor: number; opening_balance: number; payment_terms: string | null; mobile: string | null }[];
+    .prepare('SELECT id, code, name, is_customer, is_vendor, opening_balance, payment_terms, mobile, credit_days FROM parties')
+    .all() as { id: number; code: string; name: string; is_customer: number; is_vendor: number; opening_balance: number; payment_terms: string | null; mobile: string | null; credit_days: number | null }[];
 
   // Net amount per document on the control account, signed so that bills are positive.
   const docRows = db
@@ -422,7 +422,8 @@ export function ageing(db: DB, side: AgeingSide, asOf: string, basis: AgeingBasi
       }
     }
 
-    const days = creditDays(p.payment_terms, defaultDays);
+    // Credit days set on the party win over its payment terms.
+    const days = Number(p.credit_days) > 0 ? Number(p.credit_days) : creditDays(p.payment_terms, defaultDays);
     const buckets: Record<BucketKey, number> = { b0: 0, b30: 0, b60: 0, b90: 0, b180: 0 };
     const open = bills
       .filter((b) => b.open > 0)

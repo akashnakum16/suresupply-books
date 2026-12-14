@@ -34,6 +34,8 @@ import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerMasterRoutes } from './routes/masters.js';
+import { registerSalesDesk } from './routes/salesdesk.js';
+import { normalizeCreditFields } from './engine/credit.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
 import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
@@ -46,7 +48,7 @@ export interface AppOptions {
   system?: SystemContext;
 }
 
-const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class'];
+const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit', 'credit_days', 'price_list_id'];
 const ITEM_FIELDS = ['code', 'name', 'category', 'hsn', 'uom', 'gst_rate', 'type', 'reorder_level', 'purchase_account_id', 'sales_account_id', 'notes', 'active', 'track_lots'];
 const ACCOUNT_FIELDS = ['code', 'name', 'kind', 'l1', 'l2', 'nature', 'in_pnl', 'default_gst', 'default_itc', 'notes', 'active'];
 
@@ -139,6 +141,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await registerPhase4(app, db);
   registerMasterRoutes(app, db);
   registerLotRoutes(app, db);
+  registerSalesDesk(app, db);
 
   // ---- meta ----
   app.get('/api/meta', async () => ({
@@ -181,6 +184,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/api/parties/next-codes', async () => ({ customer: nextPartyCode(db, 'customer'), vendor: nextPartyCode(db, 'vendor') }));
   crud(app, db, 'parties', PARTY_FIELDS, (o, id) => {
     prepareParty(db, o, id);
+    normalizeCreditFields(o);
     if (o.vendor_class != null && !['partner', 'supplier', 'casual'].includes(String(o.vendor_class))) throw new UserError('Vendor type must be partner, supplier or casual');
     if (o.gstin) {
       o.gstin = String(o.gstin).toUpperCase().trim();

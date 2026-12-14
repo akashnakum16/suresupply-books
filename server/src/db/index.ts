@@ -9,6 +9,7 @@ import { ensureLists } from '../engine/lists.js';
 import { ensureContacts, migrateAddresses } from '../engine/addresses.js';
 import { migrateLots, ensureLotsSchema } from '../engine/lots.js';
 import { currentActor } from '../engine/actor.js';
+import { ensureSalesDeskSchema } from '../engine/salesdesk.js';
 
 export type DB = Database.Database;
 
@@ -71,6 +72,7 @@ export function migrate(db: DB) {
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
   ensureAuditColumns(db);
+  ensureSalesDeskSchema(db); // credit limits, price lists, reminders: idempotent
 }
 
 /** Who made each change (the change log screen shows it). */

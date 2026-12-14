@@ -11,6 +11,7 @@ import { qcOnInward } from './qc.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
+import { checkCreditOnPost } from './credit.js';
 import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
 export class UserError extends Error {
@@ -661,6 +662,7 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
         .get(doc.party_id, doc.party_ref, id) as { doc_no: string } | undefined;
       if (dup) throw new UserError(`Vendor bill ${doc.party_ref} is already entered as ${dup.doc_no}`);
     }
+    checkCreditOnPost(db, doc, warnings); // customer credit limit: warn, or refuse in block mode
 
     // Over-quantity against source lines (warning, not blocking).
     for (const l of doc.lines) {
