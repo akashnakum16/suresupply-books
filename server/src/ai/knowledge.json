@@ -127,6 +127,11 @@
   },
   {
    "menu": "Stock",
+   "label": "Lot Flow Chart",
+   "path": "/trace/flow"
+  },
+  {
+   "menu": "Stock",
    "label": "Reorder Suggestions",
    "path": "/reorder"
   },
@@ -330,7 +335,17 @@
    "routes": [
     "/settings"
    ],
-   "text": "Printed documents show the logo, stamp and signature saved in **Settings › Branding on printed documents**. If those boxes are empty, nothing prints there.\n\n1. Open **Settings** and scroll to **Branding on printed documents**.\n2. Click **Take from my Excel workbook** and pick your v16 file. The logo, stamp and signature from your Excel invoice are saved at once.\n3. Or click **Upload** (or **Replace**) under a box to upload your own PNG or JPG, then click **Save settings** at the top.\n4. Open any invoice and click **Print / PDF** to check.\n\nTip: Importing the v16 workbook now brings these pictures in automatically, unless you have already set your own."
+   "text": "Printed documents show the logo, stamp and signature saved in the first card of **Settings**, **Company logo, stamp and signature**. If those boxes are empty, nothing prints there.\n\n1. Open **Settings** (Settings › Company & Settings). The **Company logo, stamp and signature** card is at the top.\n2. Click **Take from my Excel workbook** and pick your v16 file. The logo, stamp and signature from your Excel invoice are saved at once.\n3. Or click **Upload** (or **Replace**) under a box to upload your own PNG or JPG, then click **Save settings** at the top.\n4. Open any invoice and click **Print / PDF** to check.\n\nTip: Importing the v16 workbook now brings these pictures in automatically, unless you have already set your own."
+  },
+  {
+   "id": "terms-and-attachments",
+   "title": "Terms & conditions, notes and attached files",
+   "category": "Reports and printing",
+   "summary": "Grouped terms (Commercial, Technical) on quotations, invoices and POs; what to attach where.",
+   "routes": [
+    "/settings"
+   ],
+   "text": "**Terms & conditions** are kept in groups, such as Commercial and Technical, with one point per line. The print numbers the points under each group.\n\n1. Set the defaults once in **Settings › Terms & conditions**: one set each for Quotation, Proforma, Tax Invoice, Customer PO and Purchase Order. **Start with a sample** fills in a starting set you can change.\n2. Every new document of that type starts with a copy of its defaults. Change, add or remove points on the document; that changes only that document.\n3. On a **Customer PO**, type (or paste) the customer's own terms. Pasting several lines makes one point per line.\n4. A challan or tax invoice made from that Customer PO takes the PO's terms. A direct invoice (no PO) starts with the invoice defaults. **Reset to the defaults** on the document brings the defaults back.\n\n**Internal notes** on invoices, quotations, POs and bills are for you only and are not printed. On challans (no prices) the box is **Remarks** and prints on the challan.\n\n- **Attach the paper you received:** customer's PO on a Customer PO, vendor's bill on a Purchase Bill, vendor's challan on Material Inward and Inward Notes, the customer's papers on a Credit Note or Goods Return, the bill or receipt on an expense or payment.\n- **Documents the app prints itself** (quotation, proforma, invoice, PO, challans) show only a small **Attach a file** link, for a signed copy, LR, drawing or vendor quotation when you have one.\n- Attached files are saved inside the books file, so every backup keeps them."
   },
   {
    "id": "purchase-registers",
@@ -657,6 +672,16 @@
     "/trace"
    ],
    "text": "Every GRN line makes a **lot** (for example V01-BR01-L03). Type the vendor's own batch / series / heat number on the GRN line too, so you can search by it later. Goods go into [Quality Check](/qc) first and **must be accepted there before they can be dispatched**.\n\nOn a delivery challan, outward challan, job-work challan, stock debit note or a tax invoice made directly, the app **fills the lots in for you, oldest first**, as soon as you choose the item and quantity. You only click **change** if you want different lots; one line can take from several vendors' lots.\n\nWhen posted, each line gets a **customer batch number** (challan number / line) and a **trace code** such as K7F3-92QX. The code is printed on the challan and carried onto the invoice. It is a secret key: it means nothing to a customer or salesperson, and only this app can turn it back into the vendor and lot. Vendor names, lot numbers and series are never printed on customer documents.\n\n1. Open [Batch Trace](/trace).\n2. Type the **trace code** from a customer's challan or invoice, the invoice or challan number, or a customer batch, to go **backward**: each line shows the vendor lots inside it, the vendor, series / heat number, GRN, vendor bill and QC result.\n3. Type our lot number or a vendor series to go **forward**: every customer, challan and invoice that lot reached, what came back, and what is left in store, QC or rejected.\n4. Print / PDF gives a traceability report for your own records. Think before sending it outside, because it names vendors.\n\nTip: If an invoice bills only part of a challan, it keeps the challan's trace code and the trace says how much of the challan it covers. Goods returned and sent again get a new batch and trace code. Bills made before lot tracing started show as untraced. To stop lots for an item (for example packing material), untick **Pick lots on dispatch** on the item. Rejected goods going back to the vendor on a debit note: choose **From rejected stock (QC)** in the Lots box."
+  },
+  {
+   "id": "lot-flow",
+   "title": "See lots as a flow chart: vendors to customers",
+   "category": "Goods and stock",
+   "summary": "One picture of which vendors' lots went on which challans and invoices to which customers, with qty on every link.",
+   "routes": [
+    "/trace/flow"
+   ],
+   "text": "The [Lot Flow Chart](/trace/flow) draws six columns: **vendors**, their **inward GRN / bill**, **our lots**, the **challans** (and other goods-out documents) each lot left on, the **tax invoices** made from them, and the **customers** it reached. The thicker a link, the more qty went along it.\n\n1. Open Stock › [Lot Flow Chart](/trace/flow). With nothing chosen it shows the last three months. Pick a **product** to see every vendor and lot that ever made it, or change the dates.\n2. **Hover** any box to light up its whole path, back to the vendors and forward to the customers. Everything else fades.\n3. **Click** a box for its details: dates, vendor series / heat no, QC results, qty received, sent, in store and rejected, the customer batch and trace code, and what it came from and went to. Every box has links to open the document, the vendor bill or the lot trace.\n4. **Centre the chart on this** redraws it around one invoice, challan, lot, vendor or customer: only the lots involved and everywhere those lots went. That answers \"which other customers got goods from the same vendor lot?\" in one look.\n5. From [Batch Trace](/trace), **See as flow chart** opens the chart centred on the invoice or lot you traced.\n\nTip: Red links are rejected goods going back to a vendor. A dashed link from a challan straight to a customer is qty not invoiced yet. **Find in chart** highlights any lot, batch, invoice or party. Export to Excel lists every link with its qty. The chart names vendors, so keep printed copies in-house."
   },
   {
    "id": "stock-adjustment",
