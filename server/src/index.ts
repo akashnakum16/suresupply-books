@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import Database from 'better-sqlite3';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
@@ -61,7 +62,33 @@ export async function start(opts: StartOptions = {}) {
   if (restore.restored) log.write('info', 'restore', `Restored books.db. Previous file kept as ${restore.safetyBackup ?? '(none)'}`);
   if (restore.error) log.write('error', 'restore', `Staged restore rejected: ${restore.error}`);
 
+  // Before a new version changes an existing books file, keep a copy of it exactly as it was.
+  const version = appVersion();
+  if (existsSync(dbFile)) {
+    try {
+      const old = new Database(dbFile);
+      try {
+        const last = (() => {
+          try {
+            return (old.prepare("SELECT value FROM settings WHERE key = 'last_opened_version'").get() as { value: string } | undefined)?.value;
+          } catch {
+            return undefined;
+          }
+        })();
+        if (last !== version) {
+          const r = backup(old, backupDir, 'safety', { why: 'before-upgrade' });
+          if (r) log.write('info', 'backup', `Opening books last used by ${last ? `v${last}` : 'an older version'} with v${version}: copy kept as ${r.file.name}`);
+        }
+      } finally {
+        old.close();
+      }
+    } catch (e) {
+      log.write('error', 'backup', 'Backup before upgrade failed', e);
+    }
+  }
+
   const db = openDb(dbFile);
+  db.prepare("INSERT INTO settings(key,value) VALUES ('last_opened_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(version);
   // Forgotten owner PIN: RESET-USERS.txt in the books folder switches users off (engine/users.ts).
   if (applyUserReset(db, dataDir)) log.write('warn', 'users', 'RESET-USERS.txt found: all users switched off; this computer opens without signing in');
   const startup: SystemContext['startup'] = { integrity: integrity(db), restored: restore.restored ? restore.safetyBackup ?? 'yes' : undefined, restoreError: restore.error, storageWarning: storageWarning(dataDir) ?? undefined };
@@ -76,7 +103,7 @@ export async function start(opts: StartOptions = {}) {
     log.write('error', 'backup', 'Daily backup failed', e);
   }
 
-  const system: SystemContext = { dataDir, dbFile, backupDir, log, version: appVersion(), startup };
+  const system: SystemContext = { dataDir, dbFile, backupDir, log, version, startup };
   const webDir = opts.webDir ?? process.env.BOOKS_WEB_DIR ?? path.resolve(here, '../../web/dist');
   const app = await buildApp({ db, webDir, logger: process.env.NODE_ENV !== 'test', system, registryDir: opts.registryDir ?? process.env.BOOKS_REGISTRY_DIR ?? dataDir, ai: { keys: fileKeyStore(opts.secretsDir ?? dataDir, opts.secretBox) } });
   const port = opts.port ?? Number(process.env.PORT ?? 4180);

@@ -49,9 +49,18 @@ export function openDb(file: string): DB {
 
 export function migrate(db: DB) {
   db.exec(schemaSql());
+  // audit() writes user_name. Upgrade steps below (e.g. lots reconcile in v6) write audit rows, so books
+  // made before the column existed must get it first (v0.3.0 failed to open them: 0.3.1 fix).
+  ensureAuditColumns(db);
   ensureCostingSchema(db); // job costing: idempotent, outside the user_version steps
   const version = db.pragma('user_version', { simple: true }) as number;
   // Each step runs once, in order. Keep steps small so branches merge cleanly.
+  // Steps from v3 on run in a transaction with their user_version bump, so a step that fails part way
+  // leaves the books exactly as they were. (v2 toggles foreign_keys, which SQLite ignores inside a transaction.)
+  const step = (to: number, fn: () => void) => db.transaction(() => {
+    fn();
+    db.pragma(`user_version = ${to}`);
+  })();
   if (version < 1) {
     seed(db);
     db.pragma('user_version = 1');
@@ -60,28 +69,16 @@ export function migrate(db: DB) {
     seedV2(db);
     db.pragma('user_version = 2');
   }
-  if (version < 3) {
-    migrateMoney(db);
-    db.pragma('user_version = 3');
-  }
-  if (version < 4) {
-    migratePartyCodes(db);
-    db.pragma('user_version = 4');
-  }
-  if (version < 5) {
-    migrateV5(db);
-    db.pragma('user_version = 5');
-  }
+  if (version < 3) step(3, () => migrateMoney(db));
+  if (version < 4) step(4, () => migratePartyCodes(db));
+  if (version < 5) step(5, () => migrateV5(db));
   // Tables, columns and system rows added while v5 was being built. Idempotent, so books that reached
   // user_version 5 on an earlier build of this release still get everything added after.
   ensureV5Schema(db);
   ensureAssemblySchema(db); // bills of materials, assembly documents, purchase units: idempotent
   ensureSalesMastersSchema(db); // credit limits, customer price lists, export invoices: idempotent
   ensureSendSchema(db); // sent invoices log: idempotent, no user_version step
-  if (version < 6) {
-    migrateLots(db);
-    db.pragma('user_version = 6');
-  }
+  if (version < 6) step(6, () => migrateLots(db));
   // Idempotent: adds lot columns (e.g. trace_code) that books already at user_version 6 may lack.
   ensureLotsSchema(db);
   ensureAuditColumns(db);
