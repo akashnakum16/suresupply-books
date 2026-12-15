@@ -561,3 +561,394 @@ export function traceSearch(db: DB, q: string) {
 export function lotLocationId(db: DB, code: LotLoc) {
   return locationId(db, code);
 }
+
+// ---------------------------------------------------------------------------
+// Flow chart: vendor -> inward -> lot -> challan -> invoice -> customer
+// ---------------------------------------------------------------------------
+
+export type FlowCol = 'vendor' | 'inward' | 'lot' | 'dispatch' | 'invoice' | 'party';
+
+export interface FlowNode {
+  id: string;
+  col: FlowCol;
+  title: string;
+  sub?: string | null;
+  /** Small text under the subtitle (qty, QC, batch). */
+  note?: string | null;
+  qc_status?: string | null;
+  /** Main link: the document, lot trace or party list. */
+  link?: string | null;
+  /** The flow chart again, centred on this node. */
+  focus?: Record<string, string> | null;
+  /** Everything known about the node, for the side panel. Values are text; links go in `links`. */
+  facts: [string, string][];
+  links: { label: string; to: string }[];
+  date?: string | null;
+  qty?: number;
+  anchor?: boolean;
+  /** For document nodes, so the screen can show the document's own name. */
+  doc_type?: string | null;
+}
+export interface FlowEdge {
+  from: string;
+  to: string;
+  qty: number;
+  /** Customer batch, rejected goods, part invoice… */
+  label?: string | null;
+  rejected?: boolean;
+}
+
+export interface FlowFilter {
+  item_id?: number;
+  from?: string;
+  to?: string;
+  /** Centre on a document: its lots, and everywhere those lots went. */
+  doc_id?: number;
+  /** Centre on one lot (needs item_id). */
+  lot_no?: string;
+  /** Centre on a party: lots bought from it, or lots that reached it. */
+  party_id?: number;
+  /** Also show lots that have not left the store yet. Default true. */
+  unsent?: boolean;
+}
+
+const SALES_TYPES = new Set(['SALES_INVOICE']);
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * The trace as a graph. Each lot is followed from its vendor and inward document to every document that
+ * took goods out of the store, the tax invoices made from those challans, and the party it reached.
+ * Edge qty is the quantity that moved along it.
+ */
+export function traceFlow(db: DB, f: FlowFilter) {
+  const loc = (c: string) => locationId(db, c);
+  const args: Record<string, unknown> = { main: loc('MAIN'), rej: loc('REJ') };
+  const where: string[] = [];
+  // Seed lots for an anchored view.
+  let seed: { lot_no: string | null; item_id: number }[] | null = null;
+  let anchorDoc: number | null = null;
+  if (f.doc_id) {
+    anchorDoc = f.doc_id;
+    const t = traceDocument(db, f.doc_id);
+    seed = [];
+    for (const l of t.lines) for (const x of l.lots) seed.push({ lot_no: x.lot_no, item_id: l.item_id });
+    // Untraced goods: follow only this document's own lines (and the challan behind an invoice).
+    const viaDocs = new Set<number>([f.doc_id, ...t.lines.map((l) => (l.via as { document_id?: number } | null)?.document_id).filter((x): x is number => !!x)]);
+    args.anchor_docs = JSON.stringify([...viaDocs]);
+  } else if (f.lot_no && f.item_id) {
+    seed = [{ lot_no: f.lot_no, item_id: f.item_id }];
+  } else if (f.party_id) {
+    const bought = db.prepare('SELECT lot_no, item_id FROM lots WHERE vendor_id = ?').all(f.party_id) as { lot_no: string; item_id: number }[];
+    const sent = db
+      .prepare(
+        `SELECT DISTINCT s.lot_no, s.item_id FROM stock_entries s JOIN documents d ON d.id = s.document_id
+          WHERE d.party_id = ? AND s.qty < 0 AND s.lot_no IS NOT NULL AND s.lot_no != '' AND d.status != 'cancelled'`,
+      )
+      .all(f.party_id) as { lot_no: string; item_id: number }[];
+    seed = [...bought, ...sent];
+  }
+  if (seed) {
+    const traced = seed.filter((s) => s.lot_no);
+    args.seed = JSON.stringify(traced.map((s) => `${s.item_id}|${s.lot_no}`));
+    const untracedItems = [...new Set(seed.filter((s) => !s.lot_no).map((s) => s.item_id))];
+    args.untraced_items = JSON.stringify(untracedItems);
+    where.push(
+      `((s.lot_no IS NOT NULL AND s.lot_no != '' AND (s.item_id || '|' || s.lot_no) IN (SELECT value FROM json_each(@seed)))
+        OR ((s.lot_no IS NULL OR s.lot_no = '') AND s.item_id IN (SELECT value FROM json_each(@untraced_items))
+            ${args.anchor_docs ? 'AND d.id IN (SELECT value FROM json_each(@anchor_docs))' : ''}))`,
+    );
+  }
+  if (f.item_id) {
+    where.push('s.item_id = @item_id');
+    args.item_id = f.item_id;
+  }
+  if (!seed && f.from) {
+    where.push('d.doc_date >= @from');
+    args.from = f.from;
+  }
+  if (!seed && f.to) {
+    where.push('d.doc_date <= @to');
+    args.to = f.to;
+  }
+  // Goods leaving our store, one row per lot per outgoing line. QC moves on the lot's own inward document are left out.
+  const LIMIT = 3000;
+  const out = db
+    .prepare(
+      `SELECT NULLIF(s.lot_no,'') AS lot_no, s.item_id, s.line_id, d.id AS doc_id, d.doc_type, d.doc_no, d.doc_date, d.status, d.party_id, p.name AS party_name,
+              l.batch_no, l.trace_code, l.qty AS line_qty, i.code AS item_code, i.name AS item_name, i.uom,
+              MAX(CASE WHEN s.location_id = @rej THEN 1 ELSE 0 END) AS rejected, -SUM(s.qty) AS qty
+         FROM stock_entries s JOIN documents d ON d.id = s.document_id
+         JOIN items i ON i.id = s.item_id
+         LEFT JOIN parties p ON p.id = d.party_id
+         LEFT JOIN document_lines l ON l.id = s.line_id
+         LEFT JOIN lots lt ON lt.lot_no = s.lot_no AND lt.item_id = s.item_id
+        WHERE s.qty < 0 AND s.location_id IN (@main, @rej) AND s.is_reversal = 0 AND d.status != 'cancelled'
+          AND (lt.source_doc_id IS NULL OR d.id != lt.source_doc_id)
+          AND NOT EXISTS (SELECT 1 FROM stock_entries r WHERE r.document_id = s.document_id AND r.is_reversal = 1)
+          ${where.length ? 'AND ' + where.join(' AND ') : ''}
+        GROUP BY NULLIF(s.lot_no,''), s.item_id, s.line_id, d.id
+        ORDER BY d.doc_date, d.id LIMIT ${LIMIT + 1}`,
+    )
+    .all(args) as {
+    lot_no: string | null; item_id: number; line_id: number | null; doc_id: number; doc_type: string; doc_no: string; doc_date: string; status: string;
+    party_id: number | null; party_name: string | null; batch_no: string | null; trace_code: string | null; line_qty: number | null;
+    item_code: string; item_name: string; uom: string; rejected: number; qty: number;
+  }[];
+  const truncated = out.length > LIMIT;
+  if (truncated) out.length = LIMIT;
+
+  // Lots to draw: every lot with an outgoing row, plus (when asked) lots still in the store.
+  const lotKeys = new Set(out.filter((o) => o.lot_no).map((o) => `${o.item_id}|${o.lot_no}`));
+  if (f.unsent !== false) {
+    const lw: string[] = [];
+    const la: Record<string, unknown> = {};
+    if (seed) {
+      lw.push("(lt.item_id || '|' || lt.lot_no) IN (SELECT value FROM json_each(@seed))");
+      la.seed = args.seed;
+    }
+    if (f.item_id) {
+      lw.push('lt.item_id = @item_id');
+      la.item_id = f.item_id;
+    }
+    if (!seed && f.from) {
+      lw.push('lt.first_in >= @from');
+      la.from = f.from;
+    }
+    if (!seed && f.to) {
+      lw.push('lt.first_in <= @to');
+      la.to = f.to;
+    }
+    if (seed || f.item_id || f.from || f.to) {
+      const extra = db.prepare(`SELECT lt.item_id, lt.lot_no FROM lots lt ${lw.length ? 'WHERE ' + lw.join(' AND ') : ''} LIMIT 1000`).all(la) as { item_id: number; lot_no: string }[];
+      for (const e of extra) lotKeys.add(`${e.item_id}|${e.lot_no}`);
+    }
+  }
+  type LotRow = ReturnType<typeof lotList>[number] & { item_id: number; lot_no: string; vendor_series: string | null; qc_status: string | null };
+  const lotRows = new Map<string, LotRow>();
+  if (lotKeys.size) {
+    const items = [...new Set([...lotKeys].map((k) => Number(k.split('|')[0])))];
+    for (const it of items) for (const r of lotList(db, { item_id: it }) as LotRow[]) {
+      const k = `${r.item_id}|${r.lot_no}`;
+      if (lotKeys.has(k)) lotRows.set(k, r);
+    }
+  }
+
+  const nodes = new Map<string, FlowNode>();
+  const edges = new Map<string, FlowEdge>();
+  const edge = (from: string, to: string, q: number, label?: string | null, rejected?: boolean) => {
+    const k = `${from}>${to}${rejected ? '!' : ''}`;
+    const e = edges.get(k);
+    if (e) {
+      e.qty = r3(e.qty + q);
+      if (label && e.label && !e.label.split(', ').includes(label)) e.label += `, ${label}`;
+      else if (label && !e.label) e.label = label;
+    } else edges.set(k, { from, to, qty: r3(q), label: label ?? null, rejected: !!rejected });
+  };
+  const docLink = (t: string, id: number) => `/docs/${t}/${id}`;
+  const partyName = db.prepare('SELECT name, gstin FROM parties WHERE id = ?');
+  const docRow = db.prepare(
+    `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, d.party_ref, d.party_id, p.name AS party_name FROM documents d LEFT JOIN parties p ON p.id = d.party_id WHERE d.id = ?`,
+  );
+  const billsOf = db.prepare(
+    `SELECT DISTINCT d.id, d.doc_no, d.doc_date, d.party_ref FROM documents d JOIN document_lines l ON l.document_id = d.id
+      WHERE d.doc_type = 'PURCHASE_BILL' AND d.status = 'posted' AND (l.against_line_id = @line OR l.id = @line)`,
+  );
+  const lotMeta = db.prepare('SELECT id, kind, vendor_id, source_doc_id, source_line_id, first_in, mfg_date, expiry_date, notes FROM lots WHERE lot_no = ? AND item_id = ?');
+  const qcOf = db.prepare('SELECT check_date, action, qty, reason FROM qc_checks WHERE lot_no = ? AND item_id = ? ORDER BY check_date, id');
+  const QC_WORD: Record<string, string> = { accept: 'accepted', reject: 'rejected', return: 'returned', scrap: 'scrapped', rework: 'reworked, accepted' };
+
+  const partyNode = (id: number | null, col: 'vendor' | 'party', fallback: string): string => {
+    const nid = `${col === 'vendor' ? 'v' : 'c'}:${id ?? fallback}`;
+    if (!nodes.has(nid)) {
+      const p = id ? (partyName.get(id) as { name: string; gstin: string | null } | undefined) : undefined;
+      const name = p?.name ?? fallback;
+      nodes.set(nid, {
+        id: nid,
+        col,
+        title: name,
+        sub: col === 'vendor' ? 'Vendor' : 'Customer / party',
+        facts: p?.gstin ? [['GSTIN', p.gstin]] : [],
+        links: id
+          ? col === 'vendor'
+            ? [{ label: 'Inward (GRN) list', to: `/docs/GRN?q=${encodeURIComponent(name)}` }, { label: 'Purchase bills', to: `/docs/PURCHASE_BILL?q=${encodeURIComponent(name)}` }]
+            : [{ label: 'Tax invoices', to: `/docs/SALES_INVOICE?q=${encodeURIComponent(name)}` }, { label: 'Delivery challans', to: `/docs/DELIVERY_CHALLAN?q=${encodeURIComponent(name)}` }]
+          : [],
+        link: null,
+        focus: id ? { party: String(id) } : null,
+        anchor: !!id && id === f.party_id,
+        qty: 0,
+      });
+    }
+    return nid;
+  };
+
+  // Lot nodes, with vendor and inward document behind them.
+  const lotNode = (item_id: number, lot_no: string | null, itemCode: string, itemName: string, uom: string): string => {
+    if (!lot_no) {
+      const nid = `lot:u:${item_id}`;
+      if (!nodes.has(nid)) {
+        nodes.set(nid, {
+          id: nid, col: 'lot', title: 'Untraced stock', sub: `${itemCode} · ${itemName}`, note: 'No lot: bought before lot tracing started',
+          facts: [['Item', `${itemCode} · ${itemName}`]], links: [], qty: 0,
+        });
+        const v = partyNode(null, 'vendor', 'Before lot tracing');
+        edge(v, nid, 0);
+      }
+      return nid;
+    }
+    const key = `${item_id}|${lot_no}`;
+    const r = lotRows.get(key);
+    const m = lotMeta.get(lot_no, item_id) as { id: number; kind: string; vendor_id: number | null; source_doc_id: number | null; source_line_id: number | null; first_in: string | null; mfg_date: string | null; expiry_date: string | null; notes: string | null } | undefined;
+    const nid = `lot:${m?.id ?? key}`;
+    if (nodes.has(nid)) return nid;
+    const src = m?.source_doc_id ? (docRow.get(m.source_doc_id) as { id: number; doc_type: string; doc_no: string; doc_date: string; party_ref: string | null; party_id: number | null; party_name: string | null } | undefined) : undefined;
+    const bills = m?.source_line_id ? (billsOf.all({ line: m.source_line_id }) as { id: number; doc_no: string; doc_date: string; party_ref: string | null }[]) : [];
+    const qc = qcOf.all(lot_no, item_id) as { check_date: string; action: string; qty: number; reason: string | null }[];
+    const received = r?.received ?? 0;
+    const facts: [string, string][] = [
+      ['Item', `${itemCode} · ${itemName}`],
+      ['Kind', m?.kind === 'opening' ? 'Opening stock' : m?.kind === 'returned' ? 'Came back from a customer' : m?.kind === 'processed' ? 'Job-work output' : 'Vendor inward'],
+    ];
+    if (r?.vendor_series) facts.push(['Vendor series / heat no', String(r.vendor_series)]);
+    if (m?.first_in) facts.push(['First in', m.first_in]);
+    if (m?.mfg_date) facts.push(['Mfg date', m.mfg_date]);
+    if (m?.expiry_date) facts.push(['Expiry', m.expiry_date]);
+    facts.push(['Received', `${received} ${uom}`]);
+    if (r) {
+      facts.push(['Dispatched', `${r.dispatched} ${uom}`]);
+      if (r.returned) facts.push(['Came back', `${r.returned} ${uom}`]);
+      facts.push(['In store now', `${r.in_hand} ${uom}`]);
+      if (r.in_qc) facts.push(['In QC hold', `${r.in_qc} ${uom}`]);
+      if (r.rejected) facts.push(['Rejected (held)', `${r.rejected} ${uom}`]);
+      if (r.away) facts.push(['At job-work / out on returnable', `${r.away} ${uom}`]);
+      if (r.before_tracing) facts.push(['Used before tracing', `${r.before_tracing} ${uom}`]);
+    }
+    for (const c of qc) facts.push([`QC ${c.check_date}`, `${c.qty} ${QC_WORD[c.action] ?? c.action}${c.reason ? ` (${c.reason})` : ''}`]);
+    if (m?.notes) facts.push(['Notes', m.notes]);
+    const links = [{ label: 'Open lot trace', to: `/trace?lot=${encodeURIComponent(lot_no)}&item=${item_id}&q=${encodeURIComponent(lot_no)}` }];
+    for (const b of bills) links.push({ label: `Vendor bill ${b.party_ref ?? b.doc_no}`, to: docLink('PURCHASE_BILL', b.id) });
+    nodes.set(nid, {
+      id: nid, col: 'lot', title: lot_no, sub: `${itemCode} · ${itemName}`,
+      note: `${r3(received)} ${uom} in${r?.vendor_series ? ` · series ${r.vendor_series}` : ''}`,
+      qc_status: (r?.qc_status as string | null) ?? null,
+      link: links[0].to, focus: { lot: lot_no, item: String(item_id) }, facts, links, date: m?.first_in ?? null, qty: 0,
+      anchor: !!f.lot_no && f.lot_no === lot_no && f.item_id === item_id,
+    });
+    // Vendor and inward document.
+    const vendorId = m?.vendor_id ?? src?.party_id ?? null;
+    const v = partyNode(vendorId, 'vendor', m?.kind === 'opening' ? 'Opening stock' : 'Unknown source');
+    if (src) {
+      const iid = `in:${src.id}`;
+      if (!nodes.has(iid)) {
+        nodes.set(iid, {
+          id: iid, col: 'inward', title: src.doc_no, sub: src.doc_date, doc_type: src.doc_type,
+          note: src.party_ref ? `their challan ${src.party_ref}` : null,
+          facts: [['Date', src.doc_date], ['From', src.party_name ?? '—'], ...(src.party_ref ? [['Their challan / bill', src.party_ref] as [string, string]] : [])],
+          links: [{ label: 'Open document', to: docLink(src.doc_type, src.id) }, ...bills.map((b) => ({ label: `Vendor bill ${b.party_ref ?? b.doc_no}`, to: docLink('PURCHASE_BILL', b.id) }))],
+          link: docLink(src.doc_type, src.id), focus: { doc: String(src.id) }, date: src.doc_date, qty: 0, anchor: src.id === anchorDoc,
+        });
+      }
+      edge(v, iid, received);
+      edge(iid, nid, received);
+    } else edge(v, nid, received);
+    return nid;
+  };
+
+  const invoiceRows = db.prepare(
+    `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, il.qty FROM document_lines il JOIN documents d ON d.id = il.document_id
+      WHERE il.against_line_id = ? AND d.doc_type = 'SALES_INVOICE' AND d.status != 'cancelled' ORDER BY d.doc_date, d.id`,
+  );
+  const docNode = (o: (typeof out)[number]): string => {
+    const nid = `d:${o.doc_id}`;
+    const n = nodes.get(nid);
+    const lineText = `${o.item_code}${o.batch_no ? ` · batch ${o.batch_no}` : ''}${o.trace_code ? ` · code ${o.trace_code}` : ''}`;
+    if (n) {
+      if (!n.facts.some(([k, v]) => k === 'Line' && v === lineText)) n.facts.push(['Line', lineText]);
+      return nid;
+    }
+    nodes.set(nid, {
+      id: nid, col: SALES_TYPES.has(o.doc_type) ? 'invoice' : 'dispatch', title: o.doc_no, sub: o.doc_date, doc_type: o.doc_type,
+      note: o.batch_no ? `batch ${o.batch_no}` : null,
+      facts: [['Date', o.doc_date], ['Party', o.party_name ?? '—'], ...(o.status !== 'posted' ? [['Status', o.status] as [string, string]] : []), ['Line', lineText]],
+      links: [{ label: 'Open document', to: docLink(o.doc_type, o.doc_id) }, { label: 'Trace this document', to: `/trace?doc=${o.doc_id}&q=${encodeURIComponent(o.doc_no)}` }],
+      link: docLink(o.doc_type, o.doc_id), focus: { doc: String(o.doc_id) }, date: o.doc_date, qty: 0, anchor: o.doc_id === anchorDoc,
+    });
+    return nid;
+  };
+
+  // Dispatch rows, grouped by outgoing line so challan -> invoice qty is split across the lots on that line.
+  const byLine = new Map<string, typeof out>();
+  for (const o of out) {
+    const k = `${o.doc_id}|${o.line_id ?? 0}`;
+    (byLine.get(k) ?? byLine.set(k, []).get(k)!).push(o);
+  }
+  for (const rows of byLine.values()) {
+    const o0 = rows[0];
+    const d = docNode(o0);
+    for (const o of rows) {
+      const lot = lotNode(o.item_id, o.lot_no, o.item_code, o.item_name, o.uom);
+      edge(lot, d, o.qty, o.batch_no, !!o.rejected);
+    }
+    const lineQty = rows.reduce((a, r) => a + r.qty, 0);
+    const party = partyNode(o0.party_id, 'party', o0.doc_type.replace(/_/g, ' ').toLowerCase());
+    if (o0.doc_type === 'DELIVERY_CHALLAN' && o0.line_id) {
+      const invs = invoiceRows.all(o0.line_id) as { id: number; doc_type: string; doc_no: string; doc_date: string; status: string; qty: number }[];
+      let billed = 0;
+      for (const inv of invs) {
+        const iid = docNode({ ...o0, doc_id: inv.id, doc_type: inv.doc_type, doc_no: inv.doc_no, doc_date: inv.doc_date, status: inv.status });
+        const n = nodes.get(iid)!;
+        if (!n.facts.some(([k]) => k === 'From challan' )) n.facts.push(['From challan', o0.doc_no]);
+        else if (!n.facts.some(([k, v]) => k === 'From challan' && v.includes(o0.doc_no))) n.facts.find(([k]) => k === 'From challan')![1] += `, ${o0.doc_no}`;
+        edge(d, iid, inv.qty, inv.qty < lineQty - 0.0005 ? 'part' : null);
+        edge(iid, party, inv.qty);
+        billed += inv.qty;
+      }
+      if (lineQty - billed > 0.0005) {
+        edge(d, party, lineQty - billed, 'not invoiced yet');
+        const n = nodes.get(d)!;
+        if (!n.facts.some(([k]) => k === 'Not invoiced yet')) n.facts.push(['Not invoiced yet', String(r3(lineQty - billed))]);
+      }
+    } else edge(d, party, lineQty, null, !!o0.rejected);
+  }
+  // Lots still in the store (no outgoing rows).
+  for (const k of lotKeys) {
+    const r = lotRows.get(k);
+    if (!r) continue;
+    const it = db.prepare('SELECT code, name, uom FROM items WHERE id = ?').get(r.item_id) as { code: string; name: string; uom: string };
+    lotNode(Number(r.item_id), String(r.lot_no), it.code, it.name, it.uom);
+  }
+
+  // Qty through each node = the larger of what came in and what went out.
+  const inQ = new Map<string, number>();
+  const outQ = new Map<string, number>();
+  for (const e of edges.values()) {
+    inQ.set(e.to, (inQ.get(e.to) ?? 0) + e.qty);
+    outQ.set(e.from, (outQ.get(e.from) ?? 0) + e.qty);
+  }
+  // The "before lot tracing" source carries what the untraced pool sent out.
+  for (const e of edges.values()) if (e.to.startsWith('lot:u:') && !e.qty) {
+    e.qty = r3(outQ.get(e.to) ?? 0);
+    outQ.set(e.from, (outQ.get(e.from) ?? 0) + e.qty);
+    inQ.set(e.to, e.qty);
+  }
+  for (const n of nodes.values()) n.qty = r3(Math.max(inQ.get(n.id) ?? 0, outQ.get(n.id) ?? 0));
+  const list = [...nodes.values()];
+  const count = (c: FlowCol, real = true) => list.filter((n) => n.col === c && (!real || !/^(v|c):\D/.test(n.id))).length;
+  // Customers: parties that received goods on a delivery challan or tax invoice (not vendors getting rejects back).
+  const sales = new Set(list.filter((n) => n.doc_type === 'DELIVERY_CHALLAN' || n.doc_type === 'SALES_INVOICE').map((n) => n.id));
+  const customers = new Set([...edges.values()].filter((e) => sales.has(e.from) && /^c:\d/.test(e.to)).map((e) => e.to));
+  return {
+    nodes: list,
+    edges: [...edges.values()],
+    truncated,
+    summary: {
+      vendors: count('vendor'),
+      inward: count('inward'),
+      lots: list.filter((n) => n.col === 'lot' && !n.id.startsWith('lot:u:')).length,
+      dispatches: count('dispatch'),
+      invoices: count('invoice'),
+      parties: customers.size,
+      dispatched_qty: r3(out.reduce((a, o) => a + o.qty, 0)),
+    },
+  };
+}

@@ -787,6 +787,24 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'lot-flow',
+    title: 'See lots as a flow chart: vendors to customers',
+    category: 'Goods and stock',
+    summary: 'One picture of which vendors\' lots went on which challans and invoices to which customers, with qty on every link.',
+    routes: ['/trace/flow'],
+    body: [
+      { p: 'The [Lot Flow Chart](/trace/flow) draws six columns: **vendors**, their **inward GRN / bill**, **our lots**, the **challans** (and other goods-out documents) each lot left on, the **tax invoices** made from them, and the **customers** it reached. The thicker a link, the more qty went along it.' },
+      { steps: [
+        'Open Stock › [Lot Flow Chart](/trace/flow). With nothing chosen it shows the last three months. Pick a **product** to see every vendor and lot that ever made it, or change the dates.',
+        '**Hover** any box to light up its whole path, back to the vendors and forward to the customers. Everything else fades.',
+        '**Click** a box for its details: dates, vendor series / heat no, QC results, qty received, sent, in store and rejected, the customer batch and trace code, and what it came from and went to. Every box has links to open the document, the vendor bill or the lot trace.',
+        '**Centre the chart on this** redraws it around one invoice, challan, lot, vendor or customer: only the lots involved and everywhere those lots went. That answers "which other customers got goods from the same vendor lot?" in one look.',
+        'From [Batch Trace](/trace), **See as flow chart** opens the chart centred on the invoice or lot you traced.',
+      ] },
+      { tip: 'Red links are rejected goods going back to a vendor. A dashed link from a challan straight to a customer is qty not invoiced yet. **Find in chart** highlights any lot, batch, invoice or party. Export to Excel lists every link with its qty. The chart names vendors, so keep printed copies in-house.' },
+    ],
+  },
+  {
     id: 'stock-adjustment',
     title: 'Correct stock to a physical count',
     category: 'Goods and stock',

@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { DB } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
-import { lotBalances, suggestLots, traceDocument, traceLot, traceSearch, type LotLoc } from '../engine/lots.js';
+import { lotBalances, suggestLots, traceDocument, traceFlow, traceLot, traceSearch, type LotLoc } from '../engine/lots.js';
 
 const LOCS: LotLoc[] = ['MAIN', 'REJ', 'QC', 'VENDOR', 'OUT'];
 
@@ -20,6 +20,12 @@ export function registerLotRoutes(app: FastifyInstance, db: DB) {
   });
   app.get('/api/trace/search', async (req) => traceSearch(db, (req.query as { q?: string }).q ?? ''));
   app.get('/api/trace/document/:id', async (req) => traceDocument(db, Number((req.params as { id: string }).id)));
+  app.get('/api/trace/flow', async (req) => {
+    const q = req.query as Record<string, string | undefined>;
+    const n = (v?: string) => (v && Number(v) ? Number(v) : undefined);
+    const d = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    return traceFlow(db, { item_id: n(q.item), from: d(q.from), to: d(q.to), doc_id: n(q.doc), lot_no: q.lot || undefined, party_id: n(q.party), unsent: q.unsent !== 'N' });
+  });
   app.get('/api/trace/lot', async (req) => {
     const q = req.query as { lot_no?: string; item_id?: string };
     if (!q.lot_no || !q.item_id) throw new UserError('Pick a lot');

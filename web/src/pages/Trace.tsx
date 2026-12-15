@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Printer, Search } from 'lucide-react';
+import { ArrowLeft, Network, Printer, Search } from 'lucide-react';
 import { api, fmtDate, qty } from '../api';
 import { useMeta } from '../hooks';
 import { Button, Card, Input, PageHeader, Pill, Table } from '../components/ui';
@@ -79,7 +79,14 @@ export default function TracePage() {
       <PageHeader
         title="Batch Trace"
         subtitle="From a tax invoice, challan or customer batch back to the vendor lots, series, QC and bills inside it; or from a vendor lot forward to every customer it reached."
-        actions={(docId || lot) && <Button onClick={() => window.print()}><Printer size={15} /> Print / PDF</Button>}
+        actions={
+          <>
+            <Link to={docId ? `/trace/flow?doc=${docId}` : lot && item ? `/trace/flow?lot=${encodeURIComponent(lot)}&item=${item}` : '/trace/flow'}>
+              <Button><Network size={15} /> {docId || lot ? 'See as flow chart' : 'Lot flow chart'}</Button>
+            </Link>
+            {(docId || lot) && <Button onClick={() => window.print()}><Printer size={15} /> Print / PDF</Button>}
+          </>
+        }
       />
       <form className="mb-4 flex items-center gap-2 print:hidden" onSubmit={(e) => { e.preventDefault(); if (q.trim()) go({ q: q.trim() }); }}>
         <Input className="!w-[28rem]" autoFocus placeholder="Trace code, invoice or challan no, customer batch, our lot no, or vendor series" value={q} onChange={(e) => setQ(e.target.value)} />
