@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Merge, Trash2 } from 'lucide-react';
+import { Plus, Merge, Trash2, FileSpreadsheet } from 'lucide-react';
+import { PartyImport } from '../components/PartyImport';
 import { Link } from 'react-router-dom';
 import { desktop } from '../desktop';
 import { Combo } from '../components/Combo';
@@ -141,6 +142,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       setMergeErr((e as Error).message);
     }
   };
+  const [importing, setImporting] = useState(false);
   const [vclass, setVclass] = useState('');
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
@@ -217,6 +219,10 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
             : `${data.length} parties. Customers and vendors have separate code series (C-001, V-001), and one record can be both.`
         }
         actions={
+          <>
+          <Button onClick={() => setImporting(true)} data-tour="party-import">
+            <FileSpreadsheet size={16} /> Import from Excel
+          </Button>
           <Button
             variant="primary"
             onClick={async () => {
@@ -226,8 +232,10 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           >
             <Plus size={16} /> New {role ?? 'party'}
           </Button>
+          </>
         }
       />
+      <PartyImport open={importing} onClose={() => setImporting(false)} role={role === 'customer' || kind === 'c' ? 'customer' : 'vendor'} />
       <div className="mb-3 flex gap-2">
         <Input className="!w-72" placeholder="Search name, code, GSTIN, city" value={q} onChange={(e) => setQ(e.target.value)} />
         {role === 'vendor' && (

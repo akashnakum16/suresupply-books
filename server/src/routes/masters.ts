@@ -9,6 +9,7 @@ import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
+import { applyPartyImport, buildPartyTemplate, previewPartyImport, readPartySheet, type PartyRow } from '../engine/partyimport.js';
 
 /** How an item is used. Stored as items.type plus the purchase ledger (fixed asset vs consumable). */
 export type ItemKind = 'goods' | 'asset' | 'consumable' | 'service';
@@ -136,6 +137,37 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
     })();
     audit(db, 'set_kind', 'items', null, { ids: b.ids, kind: b.kind, changed, blocked });
     return { changed, blocked };
+  });
+
+  // ---- customers and vendors from an Excel sheet ----
+  const roleOf = (v: unknown): 'customer' | 'vendor' => (v === 'customer' ? 'customer' : 'vendor');
+  app.get('/api/parties/import-template', async (req, reply) => {
+    const q = req.query as { role?: string; with?: string };
+    const role = q.role === 'customer' || q.role === 'vendor' ? q.role : undefined;
+    const buf = await buildPartyTemplate(db, { role, withParties: q.with === '1' });
+    const name = `${role === 'customer' ? 'Customers' : role === 'vendor' ? 'Vendors' : 'Parties'} import${q.with === '1' ? ' (with current list)' : ''}.xlsx`;
+    return reply
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .send(buf);
+  });
+  // Reads the sheet and shows what would happen. Nothing is saved.
+  app.post('/api/parties/import/read', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the Excel file');
+    const role = roleOf((file.fields.role as { value?: string } | undefined)?.value);
+    const rows = await readPartySheet(await file.toBuffer());
+    if (!rows.length) throw new UserError('The sheet has no rows under the headings');
+    return { ...previewPartyImport(db, rows, role), role };
+  });
+  // Preview again after rows were changed on screen (e.g. filled from the GSTIN).
+  app.post('/api/parties/import/preview', async (req) => {
+    const b = req.body as { rows: PartyRow[]; role?: string };
+    return previewPartyImport(db, b.rows ?? [], roleOf(b.role));
+  });
+  app.post('/api/parties/import', async (req) => {
+    const b = req.body as { rows: PartyRow[]; role?: string };
+    return applyPartyImport(db, b.rows ?? [], roleOf(b.role));
   });
 
   // ---- refresh masters from the v16 workbook (books that already have documents) ----
