@@ -106,14 +106,36 @@ export const ARTICLES: Article[] = [
     routes: ['/settings'],
     tour: 'logo',
     body: [
-      { p: 'Printed documents show the logo, stamp and signature saved in **Settings › Branding on printed documents**. If those boxes are empty, nothing prints there.' },
+      { p: 'Printed documents show the logo, stamp and signature saved in the first card of **Settings**, **Company logo, stamp and signature**. If those boxes are empty, nothing prints there.' },
       { steps: [
-        'Open **Settings** and scroll to **Branding on printed documents**.',
+        'Open **Settings** (Settings › Company & Settings). The **Company logo, stamp and signature** card is at the top.',
         'Click **Take from my Excel workbook** and pick your v16 file. The logo, stamp and signature from your Excel invoice are saved at once.',
         'Or click **Upload** (or **Replace**) under a box to upload your own PNG or JPG, then click **Save settings** at the top.',
         'Open any invoice and click **Print / PDF** to check.',
       ] },
       { tip: 'Importing the v16 workbook now brings these pictures in automatically, unless you have already set your own.' },
+    ],
+  },
+  {
+    id: 'terms-and-attachments',
+    title: 'Terms & conditions, notes and attached files',
+    category: 'Reports and printing',
+    summary: 'Grouped terms (Commercial, Technical) on quotations, invoices and POs; what to attach where.',
+    routes: ['/settings'],
+    body: [
+      { p: '**Terms & conditions** are kept in groups, such as Commercial and Technical, with one point per line. The print numbers the points under each group.' },
+      { steps: [
+        'Set the defaults once in **Settings › Terms & conditions**: one set each for Quotation, Proforma, Tax Invoice, Customer PO and Purchase Order. **Start with a sample** fills in a starting set you can change.',
+        'Every new document of that type starts with a copy of its defaults. Change, add or remove points on the document; that changes only that document.',
+        'On a **Customer PO**, type (or paste) the customer\'s own terms. Pasting several lines makes one point per line.',
+        'A challan or tax invoice made from that Customer PO takes the PO\'s terms. A direct invoice (no PO) starts with the invoice defaults. **Reset to the defaults** on the document brings the defaults back.',
+      ] },
+      { p: '**Internal notes** on invoices, quotations, POs and bills are for you only and are not printed. On challans (no prices) the box is **Remarks** and prints on the challan.' },
+      { list: [
+        '**Attach the paper you received:** customer\'s PO on a Customer PO, vendor\'s bill on a Purchase Bill, vendor\'s challan on Material Inward and Inward Notes, the customer\'s papers on a Credit Note or Goods Return, the bill or receipt on an expense or payment.',
+        '**Documents the app prints itself** (quotation, proforma, invoice, PO, challans) show only a small **Attach a file** link, for a signed copy, LR, drawing or vendor quotation when you have one.',
+        'Attached files are saved inside the books file, so every backup keeps them.',
+      ] },
     ],
   },
   {
