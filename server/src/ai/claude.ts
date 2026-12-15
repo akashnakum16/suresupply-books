@@ -34,7 +34,7 @@ export function aiModel(db: DB): string {
 }
 
 export interface AskInput<T> {
-  task: 'bank' | 'bill' | 'month_end' | 'test';
+  task: 'bank' | 'bill' | 'month_end' | 'test' | 'chat';
   system: string;
   content: Anthropic.Beta.BetaContentBlockParam[];
   /** JSON schema for structured outputs. */
@@ -99,7 +99,7 @@ export async function askJson<T>(ctx: AiContext, input: AskInput<T>): Promise<{ 
   return { data: ok.data, runId };
 }
 
-function logRun(db: DB, task: string, model: string, usage: Anthropic.Beta.BetaUsage | null, ms: number, error: string | null) {
+export function logRun(db: DB, task: string, model: string, usage: Anthropic.Beta.BetaUsage | null, ms: number, error: string | null) {
   return Number(
     db
       .prepare('INSERT INTO ai_runs(task,model,input_tokens,output_tokens,ms,error) VALUES (?,?,?,?,?,?)')

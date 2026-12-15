@@ -120,6 +120,14 @@ export const PERMISSIONS: Record<string, Action | 'public'> = {
   'PUT /api/companies/:id': 'settings',
   'POST /api/companies/:id/open': 'view',
   'POST /api/reorder/po': 'draft',
+  // Claude chat panel: anyone who can open the books can ask. Approving a proposal saves through the
+  // normal routes, which check the role again (drafts need 'draft', new parties 'masters').
+  'POST /api/ai/chat': 'view',
+  'GET /api/ai/chats': 'view',
+  'GET /api/ai/chats/:id': 'view',
+  'DELETE /api/ai/chats/:id': 'view',
+  'POST /api/ai/chat/actions/:id/approve': 'draft',
+  'POST /api/ai/chat/actions/:id/reject': 'view',
   'POST /api/system/restore': 'restore',
   'DELETE /api/system/restore': 'restore',
   'GET /api/users': 'users',

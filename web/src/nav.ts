@@ -31,7 +31,7 @@ export interface NavModule {
 export const MODULES: NavModule[] = [
   { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
   {
-    key: 'assistant', blurb: 'Claude drafts bank entries, reads vendor bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
+    key: 'assistant', blurb: 'Ask Claude anything from any screen (Ctrl+J). Claude drafts bank entries, reads bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
     label: 'Claude Assistant',
     icon: Sparkles,
     pages: [{ to: '/assistant', label: 'Monthly accounting' }],

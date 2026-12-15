@@ -10,6 +10,8 @@ import { approveBankSuggestion, draftBankLines, linesForClaude, listBankSuggesti
 import { approveBillSuggestion, billFile, listBillSuggestions, readBill } from '../ai/bills.js';
 import { monthEndChecks, reviewMonth, savedReview } from '../ai/monthend.js';
 import { z } from 'zod';
+import { actionChat, approveAction, chatTurn, chatView, deleteChat, listChats, rejectAction } from '../ai/chat.js';
+import { meFor } from './users.js';
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
   const db: DB = ctx.db;
@@ -111,4 +113,39 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
     return { checks: monthEndChecks(db, month), review: savedReview(db, month) };
   });
   app.post('/api/ai/month-end/review', async (req) => reviewMonth(ctx, String((req.body as { month?: string })?.month ?? '')));
+
+  // ---- chat panel (every screen) ----
+  app.get('/api/ai/chats', async () => ({ key: ctx.keys.status(), chats: listChats(db) }));
+  app.get('/api/ai/chats/:id', async (req) => chatView(db, id(req)));
+  app.delete('/api/ai/chats/:id', async (req) => {
+    deleteChat(db, id(req));
+    return { ok: true };
+  });
+  app.post('/api/ai/chat', async (req) => {
+    const b = (req.body ?? {}) as { chat_id?: number | null; message?: string; page?: string };
+    const me = meFor(db, req);
+    return chatTurn(ctx, {
+      chatId: b.chat_id ? Number(b.chat_id) : null,
+      message: String(b.message ?? ''),
+      page: typeof b.page === 'string' ? b.page.slice(0, 200) : undefined,
+      caller: { actions: me.actions, name: me.user?.name },
+    });
+  });
+  // Approving saves through the app's own routes, as the same person (their sign-in cookie), so every
+  // check the forms get (role, phone read-only, GST lock, numbering) applies to Claude's proposals too.
+  app.post('/api/ai/chat/actions/:id/approve', async (req) => {
+    const me = meFor(db, req);
+    const kind = (db.prepare('SELECT kind FROM ai_chat_actions WHERE id = ?').get(id(req)) as { kind: string } | undefined)?.kind;
+    if (kind === 'party' && !me.actions.includes('masters')) throw new UserError('Your role cannot add customers or vendors. Ask the owner.');
+    if (!me.actions.includes('draft')) throw new UserError('Your role cannot create drafts. Ask the owner.');
+    const result = await approveAction(db, id(req), async (o) => {
+      const r = await app.inject({ method: o.method, url: o.url, payload: JSON.stringify(o.payload), headers: { cookie: req.headers.cookie ?? '', 'content-type': 'application/json' } });
+      return { statusCode: r.statusCode, body: r.body };
+    });
+    return { result, chat: chatView(db, actionChat(db, id(req))) };
+  });
+  app.post('/api/ai/chat/actions/:id/reject', async (req) => {
+    rejectAction(db, id(req));
+    return { chat: chatView(db, actionChat(db, id(req))) };
+  });
 }

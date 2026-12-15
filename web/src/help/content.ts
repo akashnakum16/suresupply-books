@@ -972,7 +972,7 @@ export const ARTICLES: Article[] = [
       { p: 'The assistant uses your own Claude API key. Claude only **drafts**. Each draft waits on the [Claude assistant](/assistant) screen until you approve, change or reject it.' },
       { h: 'Set it up once' },
       { steps: [
-        'Sign in to the Claude Console (console.anthropic.com), open **API keys** and create a key. Add some credit under Billing.',
+        'Sign in to the Claude Console (platform.claude.com), open **API keys** and create a key. Add some credit under Billing.',
         'In [Settings](/settings) › **Claude assistant**, paste the key and click **Save**, then **Test the key**.',
         'Optional: write **Notes for Claude**, such as who the director is and how you book salary or rent. Claude follows them every time.',
       ] },
@@ -991,6 +991,37 @@ export const ARTICLES: Article[] = [
         'The key is kept on this computer, outside the books file, so it never goes into backups. It can only be changed on this computer, not from a phone.',
         'Statement lines, bill images and party names are sent to Anthropic when you ask Claude. The Settings card shows how many requests you made this month and roughly what they cost.',
       ] },
+    ],
+  },
+  {
+    id: 'claude-chat',
+    title: 'Ask Claude: the chat on every screen',
+    category: 'Everyday work',
+    summary: 'Ask questions about your books or the app, or tell Claude a task. Claude proposes drafts; you approve them.',
+    routes: ['/', '/assistant'],
+    body: [
+      { p: 'Click **Ask Claude** at the top of any screen (or press **Ctrl+J**). A chat opens on the right and stays open while you move around the app. It uses the same API key as the [Claude assistant](help:claude-assistant).' },
+      { h: 'What you can ask' },
+      { list: [
+        '**Your figures:** "Who owes us the most?", "What did we buy from Precious Enterprise this year?", "How much GST do we pay for November?". Claude looks the figures up in your books; it does not guess.',
+        '**How to do something:** "How do I send material for job work?". Claude reads this manual and gives the steps with a button to open the screen.',
+        '**Accounting and GST:** "What is ITC reversal under Rule 37?", "Why is my bank balance different from the statement?".',
+        '**This screen:** open an invoice, bill or challan and ask "Explain this" or "What is the next step?". Claude knows which document you are looking at.',
+      ] },
+      { h: 'Tasks' },
+      { steps: [
+        'Type what you need, for example "Quote Varahi Brass 50 brass bushes at ₹120" or "Make the invoice for challan DC/26-27/0012" or "Add Shree Metals as a vendor, GSTIN …".',
+        'Claude finds the customer, items and rates, and shows a card with the total. Nothing is saved yet.',
+        'Click **Approve and save draft**. The draft is saved like any draft you make yourself. **Reject** throws the card away.',
+        'Click **Open to check and post**, check the draft on the normal form, and post it yourself.',
+      ] },
+      { list: [
+        'Claude can propose drafts (any document, or the next document from an existing one) and new customers or vendors. It cannot post, cancel, delete or change anything that is already saved.',
+        'Approving goes through the same checks as the forms: your role, GST months already filed, numbering and stock rules all apply.',
+        'Roles that cannot see profit reports cannot ask Claude for them either.',
+        'Past chats are kept on this computer (the clock icon in the chat). Each question is sent to Anthropic with the figures Claude looks up; the Settings card shows the monthly cost.',
+      ] },
+      { tip: 'Be specific about who, what and when: "Varahi, 50 pcs B-12 at 120, delivery next Monday" gets a better draft than "make a quote".' },
     ],
   },
   {

@@ -7,7 +7,7 @@
   "scripts": {
     "dev:server": "tsx watch server/src/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "build:server": "tsc -p server/tsconfig.json && node scripts/copy-assets.mjs",
+    "build:server": "tsx scripts/gen-ai-knowledge.ts && tsc -p server/tsconfig.json && node scripts/copy-assets.mjs",
     "build:web": "vite build --config web/vite.config.ts",
     "build": "npm run build:server && npm run build:web",
     "start": "node server/dist/index.js",

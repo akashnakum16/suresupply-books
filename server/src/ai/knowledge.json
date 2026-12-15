@@ -1,0 +1,1039 @@
+{
+ "screens": [
+  {
+   "menu": "Home",
+   "label": "Dashboard",
+   "path": "/"
+  },
+  {
+   "menu": "Home",
+   "label": "Reminders",
+   "path": "/reminders"
+  },
+  {
+   "menu": "Claude Assistant",
+   "label": "Monthly accounting",
+   "path": "/assistant"
+  },
+  {
+   "menu": "Sales",
+   "label": "Quotations",
+   "path": "/docs/QUOTATION"
+  },
+  {
+   "menu": "Sales",
+   "label": "Proforma Invoices",
+   "path": "/docs/PROFORMA"
+  },
+  {
+   "menu": "Sales",
+   "label": "Customer POs",
+   "path": "/docs/SALES_ORDER"
+  },
+  {
+   "menu": "Sales",
+   "label": "Delivery Challans",
+   "path": "/docs/DELIVERY_CHALLAN"
+  },
+  {
+   "menu": "Sales",
+   "label": "Tax Invoices",
+   "path": "/docs/SALES_INVOICE"
+  },
+  {
+   "menu": "Sales",
+   "label": "Credit Notes",
+   "path": "/docs/CREDIT_NOTE"
+  },
+  {
+   "menu": "Sales",
+   "label": "Customer Returns",
+   "path": "/docs/CUSTOMER_RETURN"
+  },
+  {
+   "menu": "Sales",
+   "label": "E-way Bills",
+   "path": "/eway"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Purchase Orders",
+   "path": "/docs/PURCHASE_ORDER"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Material Inward (GRN)",
+   "path": "/docs/GRN"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Inward Notes (Non-stock)",
+   "path": "/docs/MISC_INWARD"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Purchase Bills",
+   "path": "/docs/PURCHASE_BILL"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Debit Notes",
+   "path": "/docs/VENDOR_DEBIT_NOTE"
+  },
+  {
+   "menu": "Purchases",
+   "label": "Purchase Registers",
+   "path": "/registers"
+  },
+  {
+   "menu": "Purchases",
+   "label": "GSTR-2B Matching",
+   "path": "/gst/2b"
+  },
+  {
+   "menu": "Goods in and out",
+   "label": "Pending Returnables",
+   "path": "/returnables"
+  },
+  {
+   "menu": "Goods in and out",
+   "label": "Outward Challans",
+   "path": "/docs/OUTWARD_CHALLAN"
+  },
+  {
+   "menu": "Goods in and out",
+   "label": "Material Out (Job-work)",
+   "path": "/docs/MATERIAL_OUT"
+  },
+  {
+   "menu": "Goods in and out",
+   "label": "Material Back",
+   "path": "/docs/MATERIAL_IN"
+  },
+  {
+   "menu": "Stock",
+   "label": "Stock & Lots",
+   "path": "/stock"
+  },
+  {
+   "menu": "Stock",
+   "label": "Quality Check",
+   "path": "/qc"
+  },
+  {
+   "menu": "Stock",
+   "label": "Batch Trace",
+   "path": "/trace"
+  },
+  {
+   "menu": "Stock",
+   "label": "Reorder Suggestions",
+   "path": "/reorder"
+  },
+  {
+   "menu": "Stock",
+   "label": "Stock Adjustments",
+   "path": "/docs/STOCK_ADJUSTMENT"
+  },
+  {
+   "menu": "Stock",
+   "label": "Assembly / Production",
+   "path": "/docs/ASSEMBLY"
+  },
+  {
+   "menu": "Banking",
+   "label": "Bank Statement",
+   "path": "/banking"
+  },
+  {
+   "menu": "Banking",
+   "label": "Cash & Bank Book",
+   "path": "/books"
+  },
+  {
+   "menu": "Money",
+   "label": "Receipts",
+   "path": "/docs/RECEIPT"
+  },
+  {
+   "menu": "Money",
+   "label": "Payments",
+   "path": "/docs/PAYMENT"
+  },
+  {
+   "menu": "Money",
+   "label": "Expenses",
+   "path": "/docs/EXPENSE"
+  },
+  {
+   "menu": "Money",
+   "label": "Contra",
+   "path": "/docs/CONTRA"
+  },
+  {
+   "menu": "Money",
+   "label": "Journals",
+   "path": "/docs/JOURNAL"
+  },
+  {
+   "menu": "Money",
+   "label": "Knock-off",
+   "path": "/knock-off"
+  },
+  {
+   "menu": "Money",
+   "label": "Employee Money",
+   "path": "/employees"
+  },
+  {
+   "menu": "Money",
+   "label": "Director's Money",
+   "path": "/director"
+  },
+  {
+   "menu": "GST & TDS",
+   "label": "GST Returns",
+   "path": "/gst-returns"
+  },
+  {
+   "menu": "GST & TDS",
+   "label": "TDS Register",
+   "path": "/tds"
+  },
+  {
+   "menu": "Reports",
+   "label": "Reports",
+   "path": "/reports"
+  },
+  {
+   "menu": "Reports",
+   "label": "Day Book",
+   "path": "/daybook"
+  },
+  {
+   "menu": "Reports",
+   "label": "Fixed Assets & Depreciation",
+   "path": "/fixed-assets"
+  },
+  {
+   "menu": "Reports",
+   "label": "Product Profit",
+   "path": "/costing"
+  },
+  {
+   "menu": "Documents",
+   "label": "Saved PDFs",
+   "path": "/files"
+  },
+  {
+   "menu": "Masters",
+   "label": "Customers",
+   "path": "/customers"
+  },
+  {
+   "menu": "Masters",
+   "label": "Vendors",
+   "path": "/vendors"
+  },
+  {
+   "menu": "Masters",
+   "label": "Items & Services",
+   "path": "/items"
+  },
+  {
+   "menu": "Masters",
+   "label": "Chart of Accounts",
+   "path": "/accounts"
+  },
+  {
+   "menu": "Settings",
+   "label": "Company & Settings",
+   "path": "/settings"
+  },
+  {
+   "menu": "Settings",
+   "label": "Companies",
+   "path": "/companies"
+  },
+  {
+   "menu": "Settings",
+   "label": "Users",
+   "path": "/users"
+  },
+  {
+   "menu": "Settings",
+   "label": "Dropdown Lists",
+   "path": "/lists"
+  },
+  {
+   "menu": "Settings",
+   "label": "Import from Excel",
+   "path": "/import"
+  },
+  {
+   "menu": "Settings",
+   "label": "Audited Opening (Tally)",
+   "path": "/audited-opening"
+  },
+  {
+   "menu": "Settings",
+   "label": "Change Log",
+   "path": "/changelog"
+  },
+  {
+   "menu": "Settings",
+   "label": "Help & Tutorials",
+   "path": "/help"
+  },
+  {
+   "menu": "Settings",
+   "label": "Guided Tours",
+   "path": "/tours"
+  }
+ ],
+ "articles": [
+  {
+   "id": "welcome",
+   "title": "Find your way around",
+   "category": "Getting started",
+   "summary": "The menu, search, the New button, checks and where help lives.",
+   "routes": [
+    "/"
+   ],
+   "text": "SureSupply Books keeps your sales, purchases and stock in one place. Everything you enter is a **document** (quotation, invoice, GRN, bill and so on), and posting a document updates your accounts and stock automatically.\n\n## The screen\n\n- **Left menu:** one entry per area (Sales, Purchases, Goods in and out, Stock, Money, GST & TDS, Reports, Masters, Settings). Click an area to open it; its screens are listed under it.\n- **Search (Ctrl+K):** type a document number, party, item or reference and press Enter.\n- **+ New (Alt+N):** start any document from one menu.\n- **Checks button:** red means something must be fixed, amber means something to review, green means the books are clean.\n- **Home tiles:** the Home page has a tile for every area, with buttons for its main screens and for the most common new document.\n- **Tour button:** on screens that have a guided tour, the Tour button at the top right walks you through it.\n- **? button (F1):** help for the screen you are on.\n\nTip: Press **Ctrl+/** at any time to see every keyboard shortcut."
+  },
+  {
+   "id": "help-centre",
+   "title": "Using the help",
+   "category": "Getting started",
+   "summary": "How-to articles for every screen, search, and guided tours.",
+   "routes": [
+    "/help"
+   ],
+   "text": "- Press **F1** or the **?** button on any screen to see the articles for that screen beside your work.\n- The [Help & Tutorials](/help) page lists every article by area. Type in the search box to find one by any word in it.\n- Articles with a **Show me** button have a guided tour that points at the real screen. All tours are on [Guided Tours](/tours), and the **Tour** button in the top bar starts the one for the screen you are on."
+  },
+  {
+   "id": "tours",
+   "title": "Guided tours",
+   "category": "Getting started",
+   "summary": "Short walkthroughs on the real screens, for anyone using the app.",
+   "routes": [
+    "/tours"
+   ],
+   "text": "Every tour is built into the app. Nothing needs to be installed or switched on, and a tour never saves anything.\n\n1. Open **Settings › Guided Tours** (or Help & Tutorials › See all tours).\n2. Click a tour. It opens the screen it explains and points at each part in turn.\n3. Use **Next** and **Back**, or press **Esc** to stop at any time.\n\nTip: On a screen that has a tour (Home, new invoice, new bill, new challan, new receipt, Banking, Pending Returnables, Reports, Settings), the **Tour** button at the top right starts it directly. Finished tours are ticked on the Tours page."
+  },
+  {
+   "id": "logo-on-prints",
+   "title": "Logo, stamp and signature on printed documents",
+   "category": "Reports and printing",
+   "summary": "Put your company logo on every invoice, challan, PO and note.",
+   "routes": [
+    "/settings"
+   ],
+   "text": "Printed documents show the logo, stamp and signature saved in **Settings › Branding on printed documents**. If those boxes are empty, nothing prints there.\n\n1. Open **Settings** and scroll to **Branding on printed documents**.\n2. Click **Take from my Excel workbook** and pick your v16 file. The logo, stamp and signature from your Excel invoice are saved at once.\n3. Or click **Upload** (or **Replace**) under a box to upload your own PNG or JPG, then click **Save settings** at the top.\n4. Open any invoice and click **Print / PDF** to check.\n\nTip: Importing the v16 workbook now brings these pictures in automatically, unless you have already set your own."
+  },
+  {
+   "id": "purchase-registers",
+   "title": "Purchase registers: stock, non-stock and fixed assets",
+   "category": "Purchases",
+   "summary": "See goods you sell apart from everyday purchases and equipment.",
+   "routes": [
+    "/registers"
+   ],
+   "text": "Purchases › **Purchase Registers** has three tabs. Only stock purchases change stock and cost of goods sold.\n\n- **Stock purchases:** bill lines for items you sell.\n- **Non-stock purchases & expenses:** printer, QC tools, consumables, repairs and other everyday buys, with the ledger head each went to.\n- **Fixed asset register:** equipment booked to Fixed Assets, for every date.\n\n1. Pick the period with the from and to dates at the top (the fixed asset register ignores them).\n2. Click a tab to switch register. Totals for taxable value, GST and total are at the bottom.\n\nTip: An item set as **non-stock** in Items & Services always lands in the non-stock register, so it never mixes with saleable stock."
+  },
+  {
+   "id": "import-excel",
+   "title": "Bring in your Excel data (v16)",
+   "category": "Getting started",
+   "summary": "Load your whole SureSupply v16 workbook in one go instead of typing it.",
+   "routes": [
+    "/import"
+   ],
+   "text": "You do not need to type your old data. The importer reads **SureSupply_Accounting_System_v16.xlsm** and loads customers, vendors, items, chart of accounts, settings and every document with its lines.\n\n1. Open [Import from Excel](/import) (in the + New menu, or under Books in the left menu).\n2. Choose your v16 workbook file.\n3. Click **Import**. Documents are imported and posted in date order. It takes about a minute.\n4. Read the **tie-out report**. Sales, purchase and stock totals should match Excel.\n5. Fix anything listed under **Issues**, for example a duplicate party code or a vendor carrying your own GSTIN. Open the party or document and correct it.\n6. Check [Settings](/settings): company details, bank, numbering and the books lock date.\n\nThe report has a **Duplicates found** list: parties on both the Customers and Vendors sheets (merged into one party with both roles), codes used twice (both kept, the second gets a new code), item codes repeated, and money Excel booked twice. Nothing is merged or dropped silently.\n\n## Details missing after the import?\n\nUse **Refresh customers, vendors and items from Excel** on the same screen. It fills in what is missing in the app (address, contact person, mobile, email, GSTIN, state, HSN, unit, category, ledger) and adds any missing party or item, without touching documents or balances. Tick **Replace details that differ** only if Excel should win over what you typed in the app.\n\nWarning: Run the full importer once, into empty books. To start again, close the app, delete **books.db** from Documents\\SureSupplyBooks, and import again.\n\nTip: Bank statement lines, receipts, vendor payments, expenses and capital come in too. Each bank line becomes a voucher linked to the statement."
+  },
+  {
+   "id": "audited-opening",
+   "title": "Start the year from the audited Tally balances",
+   "category": "Getting started",
+   "summary": "Bring the balances your CA finalised in Tally into the app as the new year's opening.",
+   "routes": [
+    "/audited-opening"
+   ],
+   "text": "After the audit, the CA's Tally figures are the official closing balances. This screen makes the app hold exactly those figures on the year-end day (31-Mar), so the new year starts from them.\n\n1. Open [Audited Opening (Tally)](/audited-opening) under Settings.\n2. Choose the audited trial balance: the decoded Tally workbook, or a trial balance exported from Tally to Excel or CSV (Ledger, Debit, Credit columns).\n3. Check the year-end date (31-Mar of the audited year) and click **Read balances**.\n4. Check **Goes to** for each Tally ledger. Banks, cash, GST, loans, customers and vendors are matched for you. Fixed assets are grouped into Furniture & Fixtures, Computers & Printers and Equipment & Tools. Profit and loss ledgers are left out because the year's result is already inside Reserves.\n5. Click **Preview the journal**. Each line shows what the app holds now, the audited figure and the difference that will be booked.\n6. Click **Post the audited opening**. A safety backup is taken first, then one journal dated on the year-end day is posted.\n\n**Reserves & Surplus** takes the balancing figure. The preview checks it against the audited Reserves, so a ledger left out or mapped twice shows up straight away.\n\nAccounts and parties the app holds on that day but the audited books do not (for example a bank suspense left by an import) are listed in yellow and brought to zero.\n\nTip: You can run it again, for example after the CA sends a revised trial balance. The earlier audited journal is cancelled and a new one posted, so nothing is counted twice. Entries from the new year are never touched.\n\nWarning: Posting also locks the books up to the year-end day (untick the box to skip this), so nothing dated in the audited year can change the audited balances by mistake. To post again, clear the lock date in [Settings](/settings) first."
+  },
+  {
+   "id": "company-settings",
+   "title": "Set up your company",
+   "category": "Getting started",
+   "summary": "Company details, bank, numbering, print mode, archive folder and books lock.",
+   "routes": [
+    "/settings"
+   ],
+   "text": "Settings decide what prints on every document and how numbers are given.\n\n1. Open [Settings](/settings).\n2. Fill company name, address, GSTIN and state. The state decides CGST and SGST or IGST on every document.\n3. Add bank details. They print on invoices.\n4. Check the number series for each document type.\n5. Choose **A4** or **On Letterhead** print mode.\n6. Set the **archive root folder** (your Z:\\ path). PDFs are saved there as Party\\Year\\Month\\Document type.\n7. Click **Save settings**.\n\nTip: After you file GST for a month, set **Books locked up to** to the last day of that month. Nothing dated on or before it can be changed."
+  },
+  {
+   "id": "users-roles",
+   "title": "Users and roles: who can do what",
+   "category": "Getting started",
+   "summary": "Optional sign-in with a name and PIN, so each person does only what their role allows and the change log shows who did it.",
+   "routes": [
+    "/users"
+   ],
+   "text": "Users are **off** until you add the first one. While they are off, this computer opens straight into the books and phones use the phone access PIN, exactly as before.\n\n1. Open Settings › [Users](/users) on the office computer.\n2. Click **Add yourself as Owner**, type your name and a PIN of 4 to 12 digits, twice. The first user must be an Owner. You are signed in at once.\n3. Click **Add user** for each person, pick their role and give them a PIN.\n4. Set **Sign out when idle** (15 minutes by default; 0 means never).\n\n- **Owner:** everything, including Settings, users, phone access and restoring a backup.\n- **Accountant:** creates, posts, cancels and amends entries; customers, vendors, items and accounts; all reports. Not settings, users or restore.\n- **Data entry:** creates and saves drafts only. Cannot post, cancel, amend or delete, and does not see profit reports (P&L, balance sheet, cash flow, trial balance, product profit).\n- **Viewer:** looks at everything except settings and users, and changes nothing.\n\nOnce users are on, the app opens on a sign-in screen: pick your name and type your PIN. Your name is at the top right; click it and choose **Switch user / sign out** when someone else sits down. Phones sign in the same way, with their own name and PIN, and **Allow changes from phones** still decides whether phones can change anything.\n\nEvery change in the change log carries the name of the person who made it. Before users are on, it says **This computer** or **Phone** and the phone's address.\n\nTip: Switching a person off signs them out at once; their past entries stay. Switching off the last active user turns users off again.\n\nWarning: **Forgot the owner PIN?** Close the app. In the books folder (Settings › Your data and backups shows it), make an empty text file named **RESET-USERS.txt**, then open the app. All users are switched off, so this computer opens without signing in, and the reset is written in the change log. Add yourself as Owner again in Settings › Users. With several companies, put the file in the folder of the company you are locked out of."
+  },
+  {
+   "id": "companies",
+   "title": "Several companies",
+   "category": "Getting started",
+   "summary": "Separate books for each company or firm, each with its own backups, and a quick switch at the top.",
+   "routes": [
+    "/companies"
+   ],
+   "text": "Each company has its own books, backups, logs, settings and users. Your first company stays where it always was, in the books folder. Each company you add gets its own folder inside it, **companies\\<name>**.\n\n1. Open Settings › [Companies](/companies).\n2. Click **Add company**. Type the name, and the GSTIN, state and financial year start if you have them.\n3. Click **Create company**. Its books are fresh and empty.\n4. Click **Open** next to it. The app saves, backs up and closes the books you are in, and reopens in the other company.\n5. In the new company, fill in [Settings](/settings): address, bank, logo, numbering. Then customers, vendors, items and opening balances, as for your first company.\n\nWith more than one company, the company that is open shows at the top of every screen. Click it to switch. The app always opens the company you used last.\n\n- **Rename** changes the name in the list only. The name printed on invoices is in that company's own Settings.\n- Backups are taken for the company that is open, into its own backups folder.\n- **Move books folder** (Settings › Your data and backups) moves every company together.\n- Users are per company: a company with no users opens without signing in.\n- In a browser (not the desktop app) the list is shown, but switching works only in the desktop app on the office computer."
+  },
+  {
+   "id": "backup",
+   "title": "Backups and where your data lives",
+   "category": "Getting started",
+   "summary": "Your books are one file on this PC, backed up every time you open and close the app.",
+   "routes": [
+    "/settings"
+   ],
+   "text": "All your data lives in one file, **books.db**, in **Documents\\SureSupplyBooks** on this PC. The app works without internet. [Settings](/settings) › **Your data and backups** shows the exact folder.\n\n- A backup is taken when you **open** the app (once a day) and every time you **close** it. The last 30 of each are kept in the **backups** folder.\n- **Back up now** takes one at any moment. Before a restore, an Excel import or an update, a **safety copy** is taken automatically.\n- Set an **extra copy** folder (a second drive, the Z:\\ share, or a OneDrive or Google Drive folder) and every backup is copied there too. If this PC fails, that copy still has your books.\n- Only one copy of the app can run at a time. Opening it again just brings the open window to the front.\n\n## Restore a backup\n\n1. Open [Settings](/settings) › **Your data and backups**.\n2. Find the backup by date and click **Restore**, or **Restore from a file…** for a copy kept elsewhere.\n3. The app keeps a safety copy of your books as they are now, then restarts with the backup.\n\n## Keep the books out of OneDrive\n\nIf the books folder is inside OneDrive, Google Drive or Dropbox, or on a network share, Settings shows a warning. Those programs can copy or lock books.db while the app is saving, which can damage it or create \"conflict\" copies. Click **Move books folder** (or **Move…** next to the folder) and pick an empty folder on this PC, such as C:\\Users\\you\\SureSupplyBooks. The app saves, closes, copies the books and backups, checks the copy and reopens from the new folder. Then set OneDrive as the **extra copy** folder: backup copies there are safe.\n\nWarning: Never copy or replace books.db by hand while the app is open. Use Back up now and Restore."
+  },
+  {
+   "id": "phone-access",
+   "title": "Open the books on your phone",
+   "category": "Getting started",
+   "summary": "View (or edit) the books from a phone on the same Wi-Fi, protected by a PIN.",
+   "routes": [
+    "/settings"
+   ],
+   "text": "1. In [Settings](/settings), find the **Phone access** card. Set a PIN of 4 to 12 digits.\n2. Tick **Turn on phone access**, then close and reopen the app.\n3. Windows asks once whether to allow the app on the network. Tick **Private networks**.\n4. On a phone on the same Wi-Fi, scan the QR code or type the address shown, then enter the PIN.\n\n- Phones can only view, unless you tick **Allow changes from phones**.\n- Changing the PIN signs out every phone.\n- Five wrong PINs lock that phone out for 5 minutes.\n\nWarning: Only turn this on at the office or home Wi-Fi, never on public Wi-Fi."
+  },
+  {
+   "id": "windows-warning",
+   "title": "Why Windows says the installer is not safe",
+   "category": "Getting started",
+   "summary": "The SmartScreen warning, and how to install anyway.",
+   "routes": [],
+   "text": "Windows SmartScreen warns about any installer that is not **code-signed**. Signing needs a paid certificate from a certificate authority; the app is safe, it simply has no signature yet.\n\n1. When Windows shows **Windows protected your PC**, click **More info**.\n2. Click **Run anyway**.\n3. Finish the installer. The warning appears only for new versions.\n\nTip: Only run installers you downloaded from your own GitHub repository (Actions, Windows installer)."
+  },
+  {
+   "id": "shortcuts",
+   "title": "Keyboard shortcuts",
+   "category": "Getting started",
+   "summary": "Work without the mouse.",
+   "routes": [],
+   "text": "- **Ctrl+K**: search\n- **Alt+N**: New document menu\n- **Alt+S**: new tax invoice · **Alt+P**: new purchase bill · **Alt+G**: new material inward (GRN)\n- **Ctrl+S**: save draft · **Ctrl+Enter**: save and post\n- **F1**: help for this screen · **Ctrl+/**: all shortcuts\n- **Esc**: close a menu, dialog or tour"
+  },
+  {
+   "id": "parties",
+   "title": "Customers and vendors",
+   "category": "Masters",
+   "summary": "Separate Customers and Vendors lists, each party with its own address book.",
+   "routes": [
+    "/customers",
+    "/vendors",
+    "/parties"
+   ],
+   "text": "[Customers](/customers) and [Vendors](/vendors) are separate lists with their own codes (C-001…, V-001…). A firm you both buy from and sell to is one record with both roles ticked; it shows in both lists, marked \"also vendor\" or \"also customer\".\n\n1. Open [Customers](/customers) or [Vendors](/vendors) and click **New**.\n2. Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number straight away. Then the GST portal's own **Search Taxpayer** page opens in a small window with the GSTIN already typed: type the characters from the picture and press **Search**. The registered name, status and address come back into the form by themselves and the window closes. This is free (it is the same public search anyone can use).\n3. Check the name. Fetch details warns you if the GSTIN is already in your masters.\n4. In the **Address book**, click **Add address** for the billing address: label (Head office), lines, city, PIN and state.\n5. Add more addresses for delivery sites, a factory or a branch. Set **Use for** to billing, shipping or both, and pick the **default billing** and **default shipping** address.\n6. Under **Contact people**, click **Add contact** for each person you deal with (purchase, accounts, quality, dispatch): name, role, mobile, email. The **Primary** one prints on documents.\n7. Add payment terms. Opening balance: **+** when they owe you, **−** when you owe them.\n8. Save.\n\n- On an invoice, quotation or challan, **Bill to** and **Ship to** offer the party's addresses. Pick a delivery site, or type a one-off address.\n- A branch with its own GSTIN: type it on that address.\n- An old site you no longer use: untick **In use** on that address so it stops appearing in document forms.\n- Address labels (Head office, Factory, Site…) are a list you can edit in [Dropdown Lists](/lists).\n\n**Whose addresses are these?** Every address in a party's address book is **that party's own**, for a vendor as much as a customer. Billing is the address on their GST registration (Bill to on your sales, Billed by on their bills). Shipping is where you deliver to a customer, or where a vendor dispatches from. Your own address, including where vendors deliver to you on a purchase order, comes from [Settings](/settings) › Company.\n\nTip: Unregistered parties: leave GSTIN empty and pick the state by hand. Place of supply depends on it.\n\nTip: Want it without the captcha? Save a GST look-up key in [Settings](/settings) (Appyflow, paid per look-up, 50 free). Tally does the same job through your e-invoice / e-way bill API login."
+  },
+  {
+   "id": "items",
+   "title": "Items and services: goods, fixed assets, consumables",
+   "category": "Masters",
+   "summary": "Every item says what it is, which decides where its purchase is booked and whether it is in stock.",
+   "routes": [
+    "/items"
+   ],
+   "text": "Pick one of four kinds for every item. The tiles at the top of [Items & Services](/items) show how many of each you have; click one to see only those.\n\n- **Goods for sale:** raw material, bought-out parts and finished goods you sell. Counted in stock; the cost goes to Purchases - Goods and then to cost of goods sold when you sell.\n- **Fixed asset:** things the company keeps and uses for years, such as a machine, computer, printer, QC instrument or furniture. Not stock and not an expense: the bill goes to **Fixed Assets** on the balance sheet.\n- **Consumable:** used up in work, such as gloves, oil, packing, cutting tools or stationery. Not stock: the bill goes to an expense head (Consumables & Small Tools by default).\n- **Service:** work bought or sold, such as job-work, machining, testing or freight. Never in stock.\n\n1. Open [Items & Services](/items) and click **New**, or click an item to change it.\n2. Click the kind under **What is it?**.\n3. Enter item code, name, category, HSN or SAC, UOM and GST %.\n4. For goods, set a **reorder level** to see the item on the reorder list when it runs low.\n5. Save.\n\n## Changing many items at once\n\nTick the items in the list (or the box in the header for all shown), then click **Goods**, **Fixed asset**, **Consumable** or **Service**. Goods that still have stock in hand stay as goods, so no quantity disappears from the books; adjust the stock first.\n\nTip: Categories and units come from lists you can edit in [Dropdown Lists](/lists). Typing a new one in the item form adds it to the list."
+  },
+  {
+   "id": "accounts",
+   "title": "Chart of accounts",
+   "category": "Masters",
+   "summary": "Ledger heads for expenses, assets, income and more.",
+   "routes": [
+    "/accounts"
+   ],
+   "text": "The chart of accounts holds your ledger heads in three levels (ledger head, cost head, P&L group), the same as the v16 Chart_of_Accounts sheet. The app writes the entries for you when you post documents, so most days you never open it.\n\n- Add a head when you need a new kind of expense or asset, for example **QC Equipment**.\n- Purchase bills can be booked straight to an expense or asset head (see [Buying equipment or consumables](help:non-stock-purchase)).\n- In any ledger dropdown, type a name that is not there and click **+ Add ledger** to create it on the spot. **Edit ledgers** at the bottom of the list brings you here."
+  },
+  {
+   "id": "dropdown-lists",
+   "title": "Edit the options in dropdowns",
+   "category": "Masters",
+   "summary": "Item categories, units, payment modes, address labels, inward categories and challan purposes, all editable.",
+   "routes": [
+    "/lists"
+   ],
+   "text": "Every dropdown in the app takes its options from a list you can change. Ledgers, parties and items are their own masters; the rest are in [Dropdown Lists](/lists).\n\n1. Open [Settings › Dropdown Lists](/lists) and pick a list on the left.\n2. Type a new option and click **Add**.\n3. Click an option to **rename** it. Records that use the old name change with it.\n4. Use the arrows to change the order, and untick **Shown** to hide an option without losing old records.\n5. **Delete** works only for an option nobody has used yet.\n\n- **Inward note categories** also say which ledger the bill goes to (fixed assets, consumables, repairs, office or miscellaneous).\n- **Outward challan purposes** also say whether the goods come back, within how many days, and whether you invoice later.\n- Inside any dropdown: type a new name and click **+ Add**, or use **Edit** at the bottom of the list. Press **Esc**, click outside or use **Close** to shut the list."
+  },
+  {
+   "id": "sales-flow",
+   "title": "The sales flow: quotation to payment",
+   "category": "Sales",
+   "summary": "Quotation → Proforma → Customer PO → Delivery Challan → Tax Invoice.",
+   "routes": [
+    "/docs/QUOTATION",
+    "/docs/PROFORMA",
+    "/docs/SALES_ORDER"
+   ],
+   "text": "Each step is created from the one before it, so you never retype lines. Pending quantities carry forward until everything is delivered and billed.\n\n1. **Quotation:** + New › Quotation. Pick the customer and items, Save & post, then Print / PDF to send.\n2. **Proforma Invoice** (when the customer wants one, for an advance): open the posted quotation and click **Create next document › Proforma Invoice**.\n3. **Customer PO:** when the order arrives, create it from the quotation or PI and type the customer's PO number. Attach their PO later in Documents.\n4. **Delivery Challan:** open the Customer PO and click **Create next document › Delivery Challan**. Change quantities to what goes out now. Stock goes down when you post.\n5. **Tax Invoice:** open the challan and click **Create next document › Tax Invoice**. Stock does not go down twice.\n\nTip: Open Stock › **Open customer POs** to see what is still to dispatch or invoice on each order."
+  },
+  {
+   "id": "credit-limit",
+   "title": "Customer credit limit",
+   "category": "Sales",
+   "summary": "Get a warning before an invoice takes a customer over the amount you allow them to owe.",
+   "routes": [
+    "/customers",
+    "/docs/SALES_INVOICE"
+   ],
+   "text": "1. Open [Customers](/customers) and click the customer.\n2. Type the **Credit limit ₹**. Leave it blank for no limit. The box beside it shows what they owe now and how much of the limit is left.\n3. Save.\n\nWhen you post a tax invoice, the app adds the invoice total to what the customer already owes (opening balance plus posted invoices, less receipts and credit notes). If that is over the limit, it asks first. Click **Post anyway** to post, or **Keep as draft** to hold the invoice.\n\nTip: This is a warning, not a block. Saving a draft that goes over the limit also shows the warning at the top of the form."
+  },
+  {
+   "id": "customer-price-list",
+   "title": "Customer price list",
+   "category": "Sales",
+   "summary": "Each customer's own rate for an item, filled in when you pick the item.",
+   "routes": [
+    "/customers",
+    "/items"
+   ],
+   "text": "1. Open [Customers](/customers) and click the customer.\n2. Under **Price list**, click **Add item rate**. Pick the item and type the rate. Fill **From** only for a new rate that starts on a date.\n3. Save.\n\nOn a quotation, proforma, customer PO, delivery challan or tax invoice for that customer, picking the item fills this rate. Items not on the list take their **Default sale rate** from [Items & Services](/items). You can still change the rate on the line.\n\nTip: A document created from another one (for example an invoice from a challan) keeps the rates of that document. The price list is not applied again."
+  },
+  {
+   "id": "export-invoice",
+   "title": "Export invoices: LUT, IGST paid, foreign currency",
+   "category": "Sales",
+   "summary": "Export under LUT without tax, or with IGST paid, and price it in USD or another currency.",
+   "routes": [
+    "/docs/SALES_INVOICE"
+   ],
+   "text": "1. Once a year: type your **LUT / bond ARN number** and its date in [Settings](/settings) › Exports (LUT).\n2. On the invoice, set **GST type** to **Export**.\n3. Pick **Under LUT / bond** (no tax) or **With IGST paid** (IGST is charged; you claim it back as a refund).\n4. For a foreign-currency invoice, type the **Currency** (USD, EUR…) and the rupees for one unit. Then type line rates in that currency.\n\n- Under LUT the print says: \"Supply meant for export under LUT No … dated … without payment of IGST\".\n- With IGST paid the invoice goes to GSTR-1 table 6A as WPAY with its tax, and to GSTR-3B 3.1(b). Under LUT it goes to 6A as WOPAY with no tax.\n- In a foreign currency, the print shows the rate and amount in that currency next to the rupee figures, and the exchange rate. The books, GST and the customer's ledger are in rupees."
+  },
+  {
+   "id": "tax-invoice",
+   "title": "Make a tax invoice",
+   "category": "Sales",
+   "summary": "Customer, lines, GST and totals, then post and print.",
+   "routes": [
+    "/docs/SALES_INVOICE"
+   ],
+   "text": "1. Press **Alt+S**, or + New › Tax Invoice. To bill a challan or PO, open it and use **Create next document** instead.\n2. Type the customer name, code or GSTIN and pick it. Place of supply fills in, and GST type shows CGST + SGST (same state) or IGST (other state).\n3. Leave the invoice number blank to number it automatically.\n4. Add lines: search the item by code or name, enter quantity and rate. HSN, UOM and GST % come from the item.\n5. If the goods already left on a delivery challan, tick **Goods already sent on a Delivery Challan** so stock is not reduced twice.\n6. Enter freight in Totals if you charge it. It is taxed at the GST rate of the main line.\n7. Press **Ctrl+Enter** (Save & post). Then **Print / PDF**.\n\nWarning: You cannot sell more than you have in stock on the invoice date. If posting is refused for stock, record the purchase or GRN first, or check the date."
+  },
+  {
+   "id": "delivery-challan",
+   "title": "Delivery challans: goods sent before billing",
+   "category": "Sales",
+   "summary": "Send goods against a customer PO first, invoice later.",
+   "routes": [
+    "/docs/DELIVERY_CHALLAN"
+   ],
+   "text": "A delivery challan moves goods out of stock without billing. Use it whenever goods leave before the invoice.\n\n## Against a customer PO\n\n1. Open the Customer PO and click **Create next document › Delivery Challan**.\n2. Set the quantity going out now, add transporter, vehicle and LR number.\n3. Save & post, then Print / PDF to send with the goods.\n\nTip: Sending samples, goods on approval, or something for repair or local use, not against an order? Use an [Outward Challan](help:outward-challan) instead.\n\n## Invoicing what was sent\n\nOpen the challan › **Tax Invoice**. Several challans for one customer go on one invoice: tick them under **Same invoice also covers**. Goods the customer sent back on a **Goods Return** before you invoiced are left off. An invoice made from the Customer PO itself also picks up what already went on challans (without taking stock out again) and adds only the rest.\n\nTip: Stock › **Challans not invoiced** lists everything sent and not yet billed.\n\n## Invoicing more than the challan\n\nAn invoice line can't be for more than is still open on its challan. Example: challan for 10, invoice for 12 is refused. If you really sent 12, tick **Allow more than the source document**: the extra 2 are then taken out of stock on the invoice, so stock stays right. The same box lets a GRN or a bill go above its Purchase Order."
+  },
+  {
+   "id": "eway-bill",
+   "title": "Make e-way bills",
+   "category": "Sales",
+   "summary": "Build the bulk JSON from posted invoices or challans and upload it to the portal.",
+   "routes": [
+    "/eway"
+   ],
+   "text": "1. Once only: set **City** and **PIN code** in [Settings › Company](/settings).\n2. Open Sales › [E-way bills](/eway). Tick the posted invoices or challans. By default only those of ₹50,000 or more are listed.\n3. Enter the vehicle number and mode. Leave distance blank to work it out automatically, and enter the party's PIN if their address has none.\n4. Click **Check**, then **Download JSON**.\n5. On ewaybillgst.gov.in go to **e-Waybill › Generate Bulk** and upload the file.\n6. Paste each 12-digit EWB number into its row and **Save**. It prints on the invoice.\n\nTip: PIN and distance are remembered for each party, so next time is quicker."
+  },
+  {
+   "id": "returns-credit-notes",
+   "title": "Customer returns and credit notes",
+   "category": "Sales",
+   "summary": "Goods back from a customer, and reducing what they owe.",
+   "routes": [
+    "/docs/CUSTOMER_RETURN",
+    "/docs/CREDIT_NOTE"
+   ],
+   "text": "1. Open the invoice or challan and click **Create next document › Goods Return from Customer**.\n2. Enter the quantity returned and the reason (rejection, rework). Posting adds the stock back.\n3. To reduce what the customer owes, open the return or invoice and **Create next document › Credit Note**.\n4. Enter the customer's debit note number if they sent one. The credit note reduces sales and output GST.\n\nTip: Make the credit note from the **Goods Return**, so the app knows it is done. Until then the return shows on the Dashboard under **Returned goods with no credit note yet**.\n\nWarning: A credit note can never be for more than was invoiced (or returned), even with \"Allow more\"."
+  },
+  {
+   "id": "purchase-flow",
+   "title": "The purchase flow: PO to bill",
+   "category": "Purchases",
+   "summary": "Purchase Order → Material Inward (GRN) → Purchase Bill.",
+   "routes": [
+    "/docs/PURCHASE_ORDER",
+    "/docs/GRN"
+   ],
+   "text": "1. **Purchase Order:** + New › Purchase Order. Vendor, items, rates. Post and Print / PDF to send.\n2. **Material Inward (GRN):** when goods arrive, open the PO and **Create next document › Material Inward (GRN)**. Enter the quantity received, the vendor's challan number and a lot number. Stock goes up now.\n3. **Purchase Bill:** when the vendor's bill arrives, open the GRN and **Create next document › Purchase Bill**. Enter the vendor's bill number and date.\n\nTip: Several GRNs on one bill (part deliveries): open one GRN, tick the others under **Same vendor bill also covers**, then click either bill button.\n\nTip: Stock › **Inward not billed** lists goods received without a bill yet."
+  },
+  {
+   "id": "purchase-bill",
+   "title": "Record a purchase bill (GST, non-GST, RCM)",
+   "category": "Purchases",
+   "summary": "Every kind of inward bill on one screen.",
+   "routes": [
+    "/docs/PURCHASE_BILL"
+   ],
+   "text": "1. Press **Alt+P**, or create the bill from the GRN or PO.\n2. Pick the vendor and type the vendor's bill number (Vendor Bill No) and bill date.\n3. Choose **GST type**:\n4.   **GST bill**: a registered vendor charging GST.\n5.   **Non-GST bill**: an unregistered vendor or a cash memo. No tax, no ITC.\n6.   **Reverse charge (RCM)**: you pay the GST, not the vendor (for example GTA freight).\n7.   **Exempt / Nil rated**: exempt goods.\n8. Tick **Claim ITC on this bill** unless the GST cannot be claimed. Unclaimable GST is added to cost.\n9. If the goods came in on a GRN already, tick **Goods already received on a Material Inward (GRN)**.\n10. Add lines. For things that are not stock (freight, testing, equipment), pick an expense ledger head instead of an item.\n11. Enter freight and the vendor's **round-off** (max ±₹5) so the total matches the bill exactly.\n12. Ctrl+Enter to post.\n\n## Goods came first: bill by number and amount only\n\nWhen goods arrive on a **Material Inward (GRN)**, they are in stock straight away, so you can invoice them before the vendor's bill comes. When the bill comes, open the GRN and click **Vendor bill: just bill no and amount**. Type the vendor's bill number, date, amount before GST and the bill total. That's all: the quantities come from the GRN, the amount is spread over its items for costing, GST is worked out from the items, and up to ₹5 difference goes to round-off. If the total doesn't match the GST, the app says so and you can enter the bill line by line instead.\n\n## Four ways a vendor bill meets the goods\n\n**1. Bill with the goods, raw material and process cost listed separately.** Line 1: the finished item, qty received, rate 0. Then a line for \"RM cost\" and one for \"Process cost\", each set to **Adds cost to › Line 1**. Example: 100 brackets, RM ₹3,000 + machining ₹2,000 → brackets come into stock at ₹50 each.\n\n**2. Goods came first on a GRN.** Open the GRN › **Vendor bill: just bill no and amount**. Example: GRN for 100 brackets, bill ₹10,000 + GST ₹1,800 = ₹11,800 → brackets cost ₹100 each, nothing else to type.\n\n**3. Part deliveries on one bill.** Open one GRN, tick the other GRNs under **Same vendor bill also covers**, then use either bill button. The amount is spread by GRN rate, or by quantity when the GRN has no rate. Example: GRNs of 30 and 70, bill ₹10,000 → ₹3,000 and ₹7,000.\n\n**4. Job work with your own raw material.** Send the material on **Material Out to Vendor** (Job-work Transfer, return expected). When the finished goods come back, open that challan › **Material Inward (GRN)**. Add the finished item with its qty, and set the material line to the kg actually used and **Used to make › Line 1**. Then enter the vendor's process-only bill from the GRN as in case 2. Example: 40 kg of bar at ₹60 makes 200 brackets (₹12 each); machining bill ₹1,600 → brackets cost ₹20 each. The 10 kg left stays \"at vendor\" until it comes back on Material Back.\n\n## Goods sent back after QC\n\nRejected goods that you send back from **Quality Check › Rejected › Return** are left off the bill made from the GRN. If the bill was already entered, open it › **Debit Note to Vendor**: the app fills in the returned qty as money only. Rejected goods still with you go back on that debit note and leave rejected stock, not good stock.\n\nWarning: A debit note can never be for more than was billed. A GRN can't go above its Purchase Order unless you tick **Allow more than the source document**.\n\nWarning: The same vendor bill number cannot be entered twice for one vendor."
+  },
+  {
+   "id": "non-stock-purchase",
+   "title": "Non-stock inward: QC equipment, tools, consumables",
+   "category": "Purchases",
+   "summary": "Receive things you use, not sell, on an Inward Note, kept apart from item GRNs.",
+   "routes": [
+    "/docs/MISC_INWARD"
+   ],
+   "text": "Material Inward (GRN) is only for stock items you sell or make. Anything else, such as QC instruments, gauges, tools, spares, consumables, stationery or office assets, comes in on an **Inward Note (Non-stock)**. It records what arrived and from whom, but does not touch stock.\n\n1. Sidebar › Purchases › **Inward Notes (Non-stock)** › New.\n2. Pick the vendor and a **Category** (for example QC equipment or Consumables). The hint under it explains each one.\n3. Add lines. Pick a service or non-stock item, or just type a description.\n4. Save & post. Nothing changes in stock or the books yet.\n5. When the vendor bill comes, open the note and click **Enter vendor bill**. The purchase bill opens with the lines copied in.\n6. On each bill line choose the **expense ledger head** (Consumables, Repairs, QC Equipment and so on), check GST, and post.\n\n## Bill with no inward note\n\nFor a small cash buy you can skip the note: + New › Purchase Bill, leave the item empty and choose **or pick an expense ledger head…** on the line.\n\nTip: Need a head that is not there, for example QC Equipment? Add it in [Chart of Accounts](/accounts) first.\n\nTip: Stock › **Non-stock inward not billed** lists notes still waiting for a vendor bill.\n\nWarning: A stock item cannot go on an inward note. Use [Material Inward (GRN)](/docs/GRN) for those."
+  },
+  {
+   "id": "gstr-2b",
+   "title": "Match GSTR-2B with your purchase bills",
+   "category": "Purchases",
+   "summary": "Upload the month's 2B (JSON or Excel) and see which ITC is safe to claim.",
+   "routes": [
+    "/gst/2b"
+   ],
+   "text": "1. On gst.gov.in open **Returns Dashboard**, pick the month, open **GSTR-2B** and download it: **Download GSTR-2B details (JSON)** or **(Excel)**. Either works. Unzip it if needed.\n2. In the app open Purchases › [GSTR-2B matching](/gst/2b) and click **Upload 2B (JSON or Excel)**. The month is read from the file; if an Excel file does not show it, pick the month in the box next to the button first.\n3. Read the tiles (ITC in 2B against ITC in your books), then work through the **To look at** list.\n\n## What to do with each row\n\n- **Amounts differ:** ask the vendor to amend their GSTR-1, or fix your bill.\n- **Probable match:** check the bill, then click **Confirm**.\n- **In 2B, not in books:** enter the bill, **Link** it to an existing one, or **Ignore** it.\n- **In books, not in 2B:** do not claim the ITC yet. Chase the vendor to file.\n\nTip: Uploading the same month again (JSON or Excel) replaces it and keeps your Links and Ignores."
+  },
+  {
+   "id": "vendor-debit-note",
+   "title": "Debit note to a vendor",
+   "category": "Purchases",
+   "summary": "Short supply, rejection or a rate difference on a bill.",
+   "routes": [
+    "/docs/VENDOR_DEBIT_NOTE"
+   ],
+   "text": "1. Open the purchase bill and click **Create next document › Debit Note to Vendor**.\n2. Pick the reason and enter the quantity or amount being debited.\n3. Enter round-off if the vendor will show one.\n4. Post. What you owe the vendor and your input tax credit both go down.\n5. Print / PDF and send it to the vendor."
+  },
+  {
+   "id": "returnables",
+   "title": "Job-work and returnable material to vendors",
+   "category": "Goods and stock",
+   "summary": "Send material out for machining, rework or repair, and receive it back.",
+   "routes": [
+    "/docs/MATERIAL_OUT",
+    "/docs/MATERIAL_IN",
+    "/returnables"
+   ],
+   "text": "1. Goods in and out › **Pending Returnables** › **Returnable challan** (or + New › Returnable Material Out). Pick the vendor and the **movement type** (job-work, rework, repair, sample…). Each type says whether it is expected back.\n2. Add items and quantities and set **Expected back by**.\n3. Post and print the challan to send with the material.\n4. When it returns, click **Receive back** on its card in Pending Returnables (or open the challan › **Create next document › Material Back**). Enter what actually came back.\n5. If some will never come back (scrapped or lost at the vendor), open the challan › **Write off (not coming back)**. The open quantity is filled in; post it. It leaves the vendor's stock and its cost is booked as a loss (Stock Written Off), and the challan closes.\n\nTip: **Goods in and out › Pending Returnables** shows everything still out as a board: overdue, due soon, and out. Overdue items also appear in the checks."
+  },
+  {
+   "id": "outward-challan",
+   "title": "Outward challans: samples, on approval, local use",
+   "category": "Goods and stock",
+   "summary": "Send goods to any customer or vendor without a sale, and track what comes back.",
+   "routes": [
+    "/docs/OUTWARD_CHALLAN"
+   ],
+   "text": "An **Outward Challan** sends goods out without selling them: samples, goods on approval, demo, repair or calibration, or local use. It goes to any party, customer or vendor.\n\n1. Sidebar › Goods in and out › **Outward Challans** › New.\n2. Pick the party and the **Purpose**. The purpose decides whether the goods are returnable, and sets a due date (6 months for goods on approval).\n3. Add lines. Pick stock items, or type a description for anything else.\n4. Add transporter and vehicle if needed. Save & post, then Print / PDF to send with the goods.\n\n## Afterwards\n\n- **Customer approved:** open the challan and click **Approved: make Tax Invoice**. The goods are billed and leave your stock.\n- **Goods came back:** open the challan and click **Goods came back**. Enter what actually returned.\n- **Will never come back** (used up, lost): record a [Stock Adjustment](help:stock-adjustment) with the challan number.\n\nReturnable goods stay in your stock value as \"with others\" until they come back or are invoiced.\n\nTip: **Goods in and out › Pending Returnables** shows every open challan with due dates. Overdue ones appear in the checks.\n\nWarning: Goods sold against a customer PO go on a [Delivery Challan](help:delivery-challan). Job-work at a vendor goes on [Material Out](help:returnables)."
+  },
+  {
+   "id": "reorder",
+   "title": "Reorder suggestions and draft POs",
+   "category": "Goods and stock",
+   "summary": "See what to buy based on recent usage, and make draft POs in one click.",
+   "routes": [
+    "/reorder"
+   ],
+   "text": "[Reorder suggestions](/reorder) uses the last 90 days of sales and non-returnable material out, a 15-day lead time and 30 days of cover. You can change all three at the top.\n\n1. Open Stock › **Reorder suggestions** and check the settings at the top.\n2. Adjust the suggested quantities and vendors.\n3. Click **Draft POs**. You get one draft purchase order per vendor.\n4. Open each draft, check the rates, then post.\n\n- Stock at vendors and open POs count as available.\n- An item's own reorder level (in Items) overrides the usage-based point."
+  },
+  {
+   "id": "stock",
+   "title": "Check stock, lots and pending lists",
+   "category": "Goods and stock",
+   "summary": "What you have, where it came from, and what is waiting.",
+   "routes": [
+    "/stock"
+   ],
+   "text": "Open [Stock & Lots](/stock). The tabs answer different questions:\n\n- **Stock summary:** quantity in hand, average cost and value for each item. Click an item to see its ledger.\n- **Lots & tracing:** every lot with its vendor, series / heat number, QC status and where its stock is now. Click a lot to trace it.\n- **Pending at vendors:** returnable material still out.\n- **Challans not invoiced / Inward not billed:** goods moved but not yet billed.\n- **Open customer POs / Open purchase orders:** what is still to dispatch or receive."
+  },
+  {
+   "id": "batch-trace",
+   "title": "Trace a customer bill back to vendor lots (and a lot forward to customers)",
+   "category": "Goods and stock",
+   "summary": "Which vendor lots, series and QC results are inside each customer batch, and where a vendor lot went.",
+   "routes": [
+    "/trace"
+   ],
+   "text": "Every GRN line makes a **lot** (for example V01-BR01-L03). Type the vendor's own batch / series / heat number on the GRN line too, so you can search by it later. Goods go into [Quality Check](/qc) first and **must be accepted there before they can be dispatched**.\n\nOn a delivery challan, outward challan, job-work challan, stock debit note or a tax invoice made directly, the app **fills the lots in for you, oldest first**, as soon as you choose the item and quantity. You only click **change** if you want different lots; one line can take from several vendors' lots.\n\nWhen posted, each line gets a **customer batch number** (challan number / line) and a **trace code** such as K7F3-92QX. The code is printed on the challan and carried onto the invoice. It is a secret key: it means nothing to a customer or salesperson, and only this app can turn it back into the vendor and lot. Vendor names, lot numbers and series are never printed on customer documents.\n\n1. Open [Batch Trace](/trace).\n2. Type the **trace code** from a customer's challan or invoice, the invoice or challan number, or a customer batch, to go **backward**: each line shows the vendor lots inside it, the vendor, series / heat number, GRN, vendor bill and QC result.\n3. Type our lot number or a vendor series to go **forward**: every customer, challan and invoice that lot reached, what came back, and what is left in store, QC or rejected.\n4. Print / PDF gives a traceability report for your own records. Think before sending it outside, because it names vendors.\n\nTip: If an invoice bills only part of a challan, it keeps the challan's trace code and the trace says how much of the challan it covers. Goods returned and sent again get a new batch and trace code. Bills made before lot tracing started show as untraced. To stop lots for an item (for example packing material), untick **Pick lots on dispatch** on the item. Rejected goods going back to the vendor on a debit note: choose **From rejected stock (QC)** in the Lots box."
+  },
+  {
+   "id": "stock-adjustment",
+   "title": "Correct stock to a physical count",
+   "category": "Goods and stock",
+   "summary": "Scrap, loss, count differences and write-offs.",
+   "routes": [
+    "/docs/STOCK_ADJUSTMENT"
+   ],
+   "text": "1. + New › Stock Adjustment.\n2. Add the item, choose in or out, the quantity and a **reason** (scrap, count difference, job-work loss…).\n3. Add the source reference, for example the challan number.\n4. Post. Stock and its value change, and the reason is kept.\n\n## Scrap and write-offs\n\nWith reason **Scrap / damage** or **Lost at vendor**, the goods going out are valued at average cost and the books get a loss entry: Dr **Stock Written Off (Scrap / Loss)**, Cr Purchases - Goods. Your cost of goods sold stays the true cost, and the loss shows on its own line in the P&L. Example: scrap 20 kg of brass rod at ₹560 → ₹11,200 shown as Stock Written Off. A **Physical count difference** only corrects the quantity, with no separate loss line.\n\nTip: To scrap rejected goods, use Quality Check › Rejected › Scrap (it makes this adjustment for you), or pick their lot from Rejected with the Lots button.\n\nTip: Use reason **Opening stock** to enter what you hold on the day you start using the app. It is balanced against opening balances, not counted as profit."
+  },
+  {
+   "id": "assembly",
+   "title": "Make an item from parts (Assembly / Production)",
+   "category": "Goods and stock",
+   "summary": "Bill of materials on the item; an assembly entry uses up the parts and puts the finished item into stock at their cost.",
+   "routes": [
+    "/docs/ASSEMBLY"
+   ],
+   "text": "Use this when you put an item together yourself from parts or raw material in the store, for example a bench from 4 legs and 1 seat.\n\n1. Once per item: open it in [Items & Services](/items) and fill **Bill of materials** with each part and the quantity used to make **1** unit.\n2. Sidebar › Stock › **Assembly / Production** › New.\n3. On line 1 pick the item you made and the quantity. The parts fill in from the bill of materials, scaled to that quantity.\n4. Change a part's quantity if you used more or less, or add a line for anything extra. Lots for the parts are taken oldest first; click **change** to pick others.\n5. Post. The parts leave the store at their average cost and the finished item comes in at their total value divided by the quantity made.\n\nExample: 4 legs at ₹50 and 1 seat at ₹200 per bench. Making 5 benches uses 20 legs and 5 seats (₹2,000), so each bench comes into stock at ₹400.\n\nTip: Nothing is posted to the ledger: the value only moves from the parts to the finished item inside stock. If parts are short, posting is refused, just like a challan. Amend or cancel works as on any stock document: cancelling puts the parts back and takes the finished item out (only while it is still in the store)."
+  },
+  {
+   "id": "purchase-unit",
+   "title": "Buy in one unit, stock and sell in another",
+   "category": "Goods and stock",
+   "summary": "Buy in Kg, keep and sell in Nos: set the purchase unit on the item.",
+   "routes": [
+    "/items"
+   ],
+   "text": "Some items are bought by weight but used or sold by count, for example bolts bought in Kg and sold in Nos.\n\n1. Open the item in [Items & Services](/items). Its **UOM** is the stock unit (Nos).\n2. Fill **Bought in** (Kg) and how many Nos make 1 Kg (say 50).\n3. On a Purchase Order, GRN or Purchase Bill, the UOM box for that item offers Kg and Nos. Enter 10 Kg at ₹100 per Kg.\n\nThe line keeps what you typed (10 Kg at ₹100) for printing and GST. Stock gets 500 Nos at ₹2 each, so the average cost and every sale stay in Nos. Choose Nos in the UOM box to enter that line in the stock unit instead."
+  },
+  {
+   "id": "receipts-payments",
+   "title": "Receipts and payments",
+   "category": "Money and banking",
+   "summary": "Record money in from customers and out to vendors, and settle their bills.",
+   "routes": [
+    "/docs/RECEIPT",
+    "/docs/PAYMENT"
+   ],
+   "text": "1. Sidebar › Money › **Receipts** (money in) or **Payments** (money out) › New.\n2. Pick the **bank account** (or cash), the date, the **pay mode** and the **UTR** or cheque number.\n3. Pick the **party**. The amount settles their open bills oldest first.\n4. To choose which bills it settles, tick **Choose bills myself** and enter an amount against each bill.\n5. If the customer withheld TDS, enter it in **TDS**. The bill is settled in full and the TDS is booked separately.\n6. Save & post.\n\n- Anything paid beyond the open bills stays on the party as an **advance**, and is used against their next bill.\n- For capital, loans or refunds, pick a **ledger** instead of a party.\n\nTip: Bank lines you import can create these for you. See [Import and match your bank statement](help:banking)."
+  },
+  {
+   "id": "expenses",
+   "title": "Record an expense",
+   "category": "Money and banking",
+   "summary": "Rent, travel, freight, repairs and other costs, with or without GST.",
+   "routes": [
+    "/docs/EXPENSE"
+   ],
+   "text": "1. Sidebar › Money › **Expenses** › New.\n2. Under **Paid to**, choose who got the money:\n3. Choose the GST type: **GST bill**, **RCM** (you pay the GST) or **No GST**. Turn **ITC** off if you cannot claim it.\n4. Choose how it was paid: from **bank**, **cash**, by the **owner**, or **Unpaid** (you pay it later with a Payment).\n5. Save & post.\n\n- **Vendor:** anyone in your Vendors list. Typing a new name offers **Add as casual seller**, which needs only the name.\n- **Employee:** salary, a reimbursement or any payment to a staff member. Paid from the bank, it shows on their [Employee Money](/employees) statement as \"paid direct\" and does not change their balance. Left **Unpaid**, it is added to what you owe them, on their own account, not to Creditors.\n- **Anyone else:** a shop, auto driver or tea stall you will not deal with again. Type just the name; no master is created. It must be paid now (bank or cash); to owe someone, add them as a vendor.\n\nThen pick the expense head(s) and amounts.\n\n**Which vendors need full details?** In Masters, each vendor has a **Vendor type**: **Manufacturing partner** (makes or processes parts for you; keep GSTIN, addresses, contacts, bank), **Regular supplier** (GSTIN and billing address are enough) or **Casual seller** (name only). Filter the Vendors list by type.\n\nTip: For stock items or a vendor bill with many lines, use a [Purchase Bill](help:purchase-bill) instead. An employee who paid from their own pocket: use [Employee Money](/employees) › Claim, or pick the Employee Advances & Claims account as **Paid from**."
+  },
+  {
+   "id": "contra-journal",
+   "title": "Bank transfers and journal entries",
+   "category": "Money and banking",
+   "summary": "Move money between bank and cash, or correct ledgers with a journal.",
+   "routes": [
+    "/docs/CONTRA",
+    "/docs/JOURNAL"
+   ],
+   "text": "- **Contra:** cash withdrawn from the bank, cash deposited, or a transfer between two bank accounts. Sidebar › Money › **Contra**.\n- **Journal:** any other adjustment between ledgers, for example a year-end provision or correcting a wrong head. Debits must equal credits before it posts.\n\nWarning: Use a journal only when no other voucher fits. Receipts, payments and bills keep party balances and bill settlement right; a journal does not."
+  },
+  {
+   "id": "banking",
+   "title": "Import and match your bank statement",
+   "category": "Money and banking",
+   "summary": "Bring in the Kotak statement, post each line in one click, and keep bank and books in step.",
+   "routes": [
+    "/banking"
+   ],
+   "text": "1. Download the statement from net banking as **PDF, Excel (.xlsx) or CSV**. Kotak, HDFC, ICICI, SBI and Axis layouts are read automatically.\n2. Open [Banking](/banking) › **Import statement**, pick the bank account and the file. A locked PDF asks for its password (Kotak e-statements are locked; the bank's email says what the password is).\n3. The preview says how many lines are in the file and how many are **already in the app** (from an earlier file or your Excel workbook). Those are skipped. Click **Import**.\n4. Go to **To do**. Each line shows what the app thinks it is: a receipt from a customer, a payment to a vendor, an expense, or a transfer.\n5. Click **Post** on a line. Check the window (type, party or ledger, GST for expenses, TDS) and click **Post**. The voucher is made and the line is done.\n6. If you already entered that receipt or payment by hand, click the **link** button instead and pick it. Nothing is entered twice.\n7. Use **Ignore** for reversals, failed transfers and duplicates. Ignored lines can be reopened later.\n8. When lines show a green suggestion, **Post N sure matches** posts them all at once.\n\n## What each kind of line becomes\n\n- **Receipt:** money in from a customer, or capital, a loan, a refund or interest (pick a ledger instead of a party). It settles the oldest open invoices first; anything extra stays as an advance.\n- **Payment:** money out to a vendor, a loan, an advance or tax. Settles the oldest open bills first.\n- **Expense:** rent, fuel, bank charges and so on. Pick the expense head, and the GST rate if the amount includes GST, with **Claim ITC** if you can claim it.\n- **Director / owner put money in:** the director's own money. It becomes a loan from the director (or share capital if shares were allotted). Never a transfer. See [Director's money](help:director-money).\n- **Transfer:** money moved between the company's own bank accounts or cash (a contra), such as cash withdrawn from the bank.\n- **TDS:** if the customer paid after deducting TDS, enter the TDS. The bank gets the amount received and the invoice is settled in full.\n\n## Fixing mistakes\n\n- Linked to the wrong voucher? On **All lines**, click **Unlink** on that line. It goes back to To do; the voucher is not changed.\n- Posted the wrong thing? On **All lines**, click **Change** on that line and post it the right way. The old voucher is cancelled and a new one is made from the same line.\n- Imported the same statement twice, or overlapping dates? Safe: lines already in the app are recognised by date, amount and running balance, and skipped. The result lists what was skipped.\n- Bank balance in the app doesn't match the bank? Open **Bank check** (see [Bank check](help:bank-check)).\n\nTip: New bank account? Use **Add bank / cash account** at the top. For its opening balance, post a [Journal](/docs/JOURNAL): Dr the bank, Cr Opening Balance."
+  },
+  {
+   "id": "bank-rules",
+   "title": "Bank rules: teach the app your regular lines",
+   "category": "Money and banking",
+   "summary": "Rent, gas, salary and bank charges posted the same way every month, without typing.",
+   "routes": [
+    "/banking"
+   ],
+   "text": "A rule says what a statement line is when its narration contains some text. For example, a line containing **GUJARAT GAS** is an Expense under Power & Fuel, with 18% GST and ITC claimed.\n\n1. The easy way: when you post a line, tick **Remember**. The app fills in a short piece of the narration (it leaves out UTR numbers and dates). Shorten it if needed, then Post.\n2. Or open [Banking](/banking) › **Rules**, type the text under **Narration contains**, choose the direction (money in, out or any), **Post as**, the party or ledger and the GST rate, and click **Add rule**.\n3. Lines that match a rule show a green suggestion on To do, and are included in **Post N sure matches**.\n\n- Click the pencil on a rule to change it, or the bin to delete it. Lines already posted are not changed.\n- A rule set to **Ignore** marks matching lines as ignored, for example your own sweep transfers.\n- Advanced: write the text as **/pattern/** to use a regular expression.\n\nTip: Keep the text short but specific: \"GUJARAT GAS\" is better than \"GAS\", which would also match \"VEGAS TRADERS\"."
+  },
+  {
+   "id": "claude-assistant",
+   "title": "Claude assistant: monthly accounting with your approval",
+   "category": "Everyday work",
+   "summary": "Claude drafts bank entries, reads vendor bills and checks the month. Nothing is posted until you approve it.",
+   "routes": [
+    "/assistant"
+   ],
+   "text": "The assistant uses your own Claude API key. Claude only **drafts**. Each draft waits on the [Claude assistant](/assistant) screen until you approve, change or reject it.\n\n## Set it up once\n\n1. Sign in to the Claude Console (platform.claude.com), open **API keys** and create a key. Add some credit under Billing.\n2. In [Settings](/settings) › **Claude assistant**, paste the key and click **Save**, then **Test the key**.\n3. Optional: write **Notes for Claude**, such as who the director is and how you book salary or rent. Claude follows them every time.\n\n## Every month\n\n1. Import the bank statement on [Banking](/banking). Lines that a bank rule already covers are booked the usual way.\n2. On the assistant's **Bank lines** tab, click **Ask Claude to draft**. Claude reads up to 40 lines at a time, with your parties, open bills, ledgers and how you booked similar lines before.\n3. Check each draft. **Approve** posts it exactly as the Banking screen would. **Change** lets you fix the party, ledger, GST or TDS first, and tick **Remember** to make a bank rule. **Reject** leaves the line to do.\n4. **Approve N sure ones** posts every draft Claude marked high confidence in one go.\n5. On **Vendor bills**, upload bill PDFs or photos. Claude reads the vendor, bill number, lines and GST. **Make draft purchase bill** (or expense) creates an unposted draft with the bill attached. Open it, link the GRN if there is one, and post.\n6. On **Month-end**, pick the month. The checks show what is left: lines not booked, drafts not posted, bills without a copy, bank and books not agreeing. **Ask Claude to review the month** adds a to-do list and points out unusual figures.\n7. When everything is green, lock the month in [Settings](/settings).\n\n- Claude can be wrong. Always read the reason it gives. Low confidence and \"Not sure\" lines need your decision.\n- The key is kept on this computer, outside the books file, so it never goes into backups. It can only be changed on this computer, not from a phone.\n- Statement lines, bill images and party names are sent to Anthropic when you ask Claude. The Settings card shows how many requests you made this month and roughly what they cost."
+  },
+  {
+   "id": "claude-chat",
+   "title": "Ask Claude: the chat on every screen",
+   "category": "Everyday work",
+   "summary": "Ask questions about your books or the app, or tell Claude a task. Claude proposes drafts; you approve them.",
+   "routes": [
+    "/",
+    "/assistant"
+   ],
+   "text": "Click **Ask Claude** at the top of any screen (or press **Ctrl+J**). A chat opens on the right and stays open while you move around the app. It uses the same API key as the [Claude assistant](help:claude-assistant).\n\n## What you can ask\n\n- **Your figures:** \"Who owes us the most?\", \"What did we buy from Precious Enterprise this year?\", \"How much GST do we pay for November?\". Claude looks the figures up in your books; it does not guess.\n- **How to do something:** \"How do I send material for job work?\". Claude reads this manual and gives the steps with a button to open the screen.\n- **Accounting and GST:** \"What is ITC reversal under Rule 37?\", \"Why is my bank balance different from the statement?\".\n- **This screen:** open an invoice, bill or challan and ask \"Explain this\" or \"What is the next step?\". Claude knows which document you are looking at.\n\n## Tasks\n\n1. Type what you need, for example \"Quote Varahi Brass 50 brass bushes at ₹120\" or \"Make the invoice for challan DC/26-27/0012\" or \"Add Shree Metals as a vendor, GSTIN …\".\n2. Claude finds the customer, items and rates, and shows a card with the total. Nothing is saved yet.\n3. Click **Approve and save draft**. The draft is saved like any draft you make yourself. **Reject** throws the card away.\n4. Click **Open to check and post**, check the draft on the normal form, and post it yourself.\n\n- Claude can propose drafts (any document, or the next document from an existing one) and new customers or vendors. It cannot post, cancel, delete or change anything that is already saved.\n- Approving goes through the same checks as the forms: your role, GST months already filed, numbering and stock rules all apply.\n- Roles that cannot see profit reports cannot ask Claude for them either.\n- Past chats are kept on this computer (the clock icon in the chat). Each question is sent to Anthropic with the figures Claude looks up; the Settings card shows the monthly cost.\n\nTip: Be specific about who, what and when: \"Varahi, 50 pcs B-12 at 120, delivery next Monday\" gets a better draft than \"make a quote\"."
+  },
+  {
+   "id": "bank-reconciliation",
+   "title": "Bank reconciliation (BRS)",
+   "category": "Money and banking",
+   "summary": "Prove that the books and the bank statement agree, and see what explains any difference.",
+   "routes": [
+    "/banking"
+   ],
+   "text": "1. Import the statement up to the date you want to check, and clear the **To do** list.\n2. Open [Banking](/banking) › **Reconciliation** and set **As on**.\n3. Read the statement from the top: balance as per books, less deposits not yet credited, add payments not yet debited, add or less statement lines not yet in the books. The result is the bank balance it should be.\n4. Compare it with the **balance as per statement**. When they agree you see **Reconciled**.\n\n- **Deposits not yet credited** and **payments not yet presented** are vouchers in your books that the bank has not shown yet, for example a cheque issued but not cashed. When it clears, click **Mark cleared** and enter the date.\n- **Statement lines not in books** are lines still on To do, or ignored. Post them, or check why they were ignored.\n- An unexplained difference usually means a voucher with the wrong date or amount, or a line posted to the wrong bank account.\n\nTip: Do this every month before filing GST, after the last statement of the month is imported."
+  },
+  {
+   "id": "bank-check",
+   "title": "Bank check: when the bank balance in the app is wrong",
+   "category": "Money and banking",
+   "summary": "Finds lines that are in the app twice, the day the books and the bank part ways, and cash below zero.",
+   "routes": [
+    "/banking"
+   ],
+   "text": "Open [Banking](/banking) › **Bank check**. It compares the bank book with the statement day by day and tells you, in plain words, what is wrong.\n\n## Lines that are in the app twice\n\nIf the same bank transaction was imported twice (for example once from your Excel workbook and again from a downloaded statement) and both copies were posted, the money is counted twice. Bank check lists each pair: the line kept, the copy, and why they are the same (same amount and the same bank balance, or same day and reference).\n\n1. Read the list. The kept line is the one imported first; its voucher stays.\n2. Click **Remove the copies**. A voucher posted from a copy is cancelled (its reversing entries stay in the audit trail) and the copied line is removed from the statement.\n3. Check the figures at the top again. The books and the bank should now agree.\n\n## Where they part ways\n\nIf a difference is left, Bank check shows the first day the books and the bank stopped agreeing, with that day's statement lines next to that day's vouchers. The cause is usually there: a wrong amount or date, or a voucher on the wrong bank.\n\n## Cash below zero\n\nCash can't be negative. It usually means the director's own money was booked as a transfer from a \"Director's cash\" account, or cash expenses were booked without saying where the cash came from. A transfer like that can be fixed with **Book as director loan**. See [Director's money](help:director-money).\n\nTip: Take a backup from Settings before removing copies. The app also keeps a daily backup."
+  },
+  {
+   "id": "quality-check",
+   "title": "Quality check, rejections and stages of stock",
+   "category": "Goods and stock",
+   "summary": "Inspect goods before they enter the store; return, scrap or rework rejections; see stock by stage.",
+   "routes": [
+    "/qc"
+   ],
+   "text": "Turn inspection on in [Quality Check](/qc) under Stock. From then on, stock items on a GRN or a purchase bill go to **Under inspection** first. They count in your stock value but can't be sold or issued until QC accepts them.\n\n- **Accept / reject:** enter the accepted and rejected quantity for each lot. A rejection needs a reason; it goes on the debit note or return challan.\n- **Rejected stock:** *Returned to vendor* takes it out of stock (raise a Debit Note if the bill is already entered, or bill only the accepted quantity); *Scrap* writes it off on a stock adjustment, booked as a loss at cost; *Accept after rework* moves it into the store.\n- **Stages:** Under inspection (your WIP), Main store (raw material and finished goods, by item category), Rejected, At vendor (job work) and With others (returnable challans). All are your stock and all count in closing stock.\n\n**Registers vs money.** Material inward (GRN), outward challans and QC move **quantities**. The GRN keeps the PO rate only to value stock. GST and the amount payable come from the **purchase bill**, and on the sales side from the **tax invoice**. Inward and outward entries never post to the ledger, so nothing is counted twice when the bill or invoice comes."
+  },
+  {
+   "id": "employee-money",
+   "title": "Employee money: advances, vouchers and reimbursements",
+   "category": "Money and banking",
+   "summary": "Give advances, enter expense vouchers line by line, knock off vendor bills an employee paid, and keep each employee's account.",
+   "routes": [
+    "/employees"
+   ],
+   "text": "Open [Employee Money](/employees) under Money and add the people who spend or receive company money. Each employee has a running account: **holds company money** means an advance is not yet accounted for, and **company owes** means vouchers are not yet reimbursed.\n\n- **Non-GST spend, advance first:** *Give an advance* (bank to employee), then the employee hands in a voucher: *Expense voucher*, one line per expense head. Money not spent comes back with *Advance returned*.\n- **Non-GST spend, employee paid first:** *Expense voucher*, then *Reimburse* when you pay them.\n- **GST bill in the company's GSTIN:** small bills (fuel, courier) can go on the expense voucher with the GST rate; tick that the bills are in the company GSTIN to claim input credit.\n- **GST purchase bill paid by the employee:** enter the vendor's bill in Purchases as usual, so the GST inward is in GSTR-2B matching. Then use *Employee paid a vendor bill*: the bill is knocked off and the amount moves to the employee's account, to be reimbursed or set against their advance.\n- **From the bank statement:** in Banking › To do, choose *Paid to employee* or *Employee returned unused advance* and pick the employee.\n\n**Director or employee?** Only the people on the company's MCA record are directors (Settings › Company › Director(s)); their money goes on [Director's Money](/director). Family members who work in the business but are not directors are **employees**: add them here, and their reimbursements, trip money and advances go on their own account.\n\n**Money an employee lends the company:** use **Employee lends money** (and **Repay their loan** later). It goes to **Loans from Employees** in their name, a liability, kept apart from advances and claims. If such money was booked as share capital or elsewhere (Excel did this), open the employee, use **Money received from this person**, tick those receipts and click **Book as loan**; the old vouchers are cancelled and re-posted from the same bank lines.\n\n**Past bank payments:** reimbursements already booked as expenses from the bank (for example \"SENT TO AKASH/RAJKOT TRIP\") can be tagged to the person in one go. Open the employee, use **Past bank payments to this person**, type how the bank writes the name, check the list and click **Link**. They then show on the statement as \"paid direct\". In Banking, pick the employee in **Paid to** and tick **Learn** so new lines are tagged by themselves.\n\nTip: Attach the voucher or bill scan to the document (open it from the account list) so every rupee has its paper."
+  },
+  {
+   "id": "knock-off",
+   "title": "Knock-off: set payments against invoices and bills",
+   "category": "Money and banking",
+   "summary": "Match every receipt, payment, credit note and debit note to the invoice or bill it settles, so no payment is lost.",
+   "routes": [
+    "/knock-off"
+   ],
+   "text": "Open [Knock-off](/knock-off) under Money. The **Sales** tab lists customers, and the **Purchases** tab lists vendors. Each party shows its open invoices or bills and the money not yet set against them.\n\n- Pick a party, then one line on each side: the receipt / payment / note on the left, the invoice or bill on the right. The amount fills in. Change it for a part payment, then press **Knock off**.\n- **Oldest first** sets all free money of the party against its oldest bills. A credit or debit note raised against a bill goes to that bill first.\n- Every knock-off can be undone from **Already knocked off**. Nothing in the ledger changes, only the link between the voucher and the bill.\n\n**Don't miss these** lists what needs action: vendor payments with no purchase bill (ask for the GST bill, or the input credit is lost), receipts larger than the open invoices (a missing invoice, or an advance), and bank lines still in To do.\n\nTip: Two parties that are the same firm? In Masters, use the merge button on the duplicate so its bills and payments come together."
+  },
+  {
+   "id": "director-money",
+   "title": "Director's money: loan, capital and expenses they pay",
+   "category": "Money and banking",
+   "summary": "The director's own money is a loan to the company (or share capital), never company cash.",
+   "routes": [
+    "/director"
+   ],
+   "text": "The company and the director are two different persons in the books. When the director gives the company money, the company owes it back: that is the **Director Loan Account**, a liability shown under Loans. Open [Director's Money](/director) to see the balance and record the everyday cases.\n\n- **Director put money in** (bank or cash): Bank Dr, Director Loan Account Cr. If the deposit is on the bank statement, post it from [Banking](/banking) and choose **Director / owner put money in**, so the line is ticked off too.\n- **Director paid a company expense** from their own pocket or card: Expense Dr, Director Loan Account Cr. GST input can be claimed if the bill is in the company's GSTIN.\n- **Company paid the director back:** Director Loan Account Dr, Bank Cr.\n- **Loan turned into shares** after the board allots shares and PAS-3 is filed: Director Loan Account Dr, Share Capital Cr.\n\nWarning: Don't open a \"Director's cash\" account and book the director's money as a transfer from it. The company never had that cash, so the account goes negative. Already done it? Open [Banking](/banking) › Bank check and click **Book as director loan**.\n\n- Loan or capital? In a private limited company, money is share capital only once shares are allotted. Until then it is a loan.\n- A private company may take loans from its directors. The director should give a written declaration that the money is the director's own and not borrowed. Ask your CA about interest and TDS if interest is paid.\n- Cash in hand below zero because cash expenses were paid by the director? Record the total as **Director put money in** into Cash in Hand."
+  },
+  {
+   "id": "cash-bank-book",
+   "title": "Cash book and bank book",
+   "category": "Money and banking",
+   "summary": "Every entry in one bank, cash or other ledger, with a running balance.",
+   "routes": [
+    "/books"
+   ],
+   "text": "1. Open [Cash and bank book](/books). Click a bank or cash button at the top; each shows its balance in your books.\n2. For any other ledger (an expense head, GST, a loan, a party), pick it under **Other ledger**.\n3. Set **From** and **To**. The book starts with the opening balance on the From date and ends with the closing balance.\n4. Click a voucher number to open it. **Print / PDF** prints the book for those dates.\n\n- For a bank or cash account the columns are **Receipts** and **Payments**; for other ledgers, **Debit** and **Credit**.\n- A balance in red means the account has gone negative. For cash, that usually means an expense was entered as paid in cash with no cash withdrawal before it.\n- A party’s statement for sending to them is in [Reports](/reports) › **Party ledger**: pick the party, then print the statement."
+  },
+  {
+   "id": "gst-returns",
+   "title": "GSTR-1 and GSTR-3B",
+   "category": "Money and banking",
+   "summary": "Figures for your monthly returns, table by table, worked out from posted documents.",
+   "routes": [
+    "/gst-returns"
+   ],
+   "text": "[GST Returns](/gst-returns) opens on last month. Pick another month at the top right. Only **posted** documents count; drafts and cancelled documents do not.\n\n## GSTR-1 (your sales)\n\n- **B2B (4A):** invoices to registered buyers, one row per invoice and rate.\n- **B2CL (5):** inter-state invoices to unregistered buyers above ₹1 lakh.\n- **B2CS (7):** all other sales to unregistered buyers, grouped by state and rate.\n- **Exports (6A)**, and **CDNR / CDNUR (9B):** credit notes to registered and unregistered buyers.\n- **HSN (12):** quantity and value by HSN code. **Nil / exempt / non-GST (8)** and **Documents issued (13)** are shown below.\n- Click a table to see its rows. **CSV** downloads that table, to check against the portal.\n- **Download GSTR-1 JSON** makes the file the portal takes directly (Returns Dashboard › GSTR-1 › Prepare offline › Upload). Fix anything listed under **Fix these before uploading** first: missing HSN codes, a wrong buyer GSTIN, or an export with no LUT.\n- An invoice where every line is 0% goes only to table 8 (nil rated), not to B2B or B2CS.\n\n## GSTR-3B (summary and tax to pay)\n\n- **3.1:** outward taxable supplies, exports, nil and exempt, and purchases under reverse charge (3.1(d)).\n- **4:** eligible ITC. Reverse-charge tax you paid is claimed back in 4A(3). Vendor debit notes reduce 4A(5). ITC you cannot claim is shown in 4B.\n- **6.1:** how the credit pays the tax, in the order the law sets, and what is left to pay in cash. Reverse-charge tax is always paid in cash.\n- The cards at the top give the cash to pay, the reverse-charge part and the credit carried forward to next month.\n- **4(B)(2)** reverses ITC on vendor bills still unpaid 180 days after the bill date (Rule 37). When you pay later, the ITC comes back in **4(A)(5)**; enter the same figure in **4(D)(1)**. The **ITC at risk** tab lists these bills.\n- **Book the GST payment** makes two drafts: a journal that uses your ITC against the tax, and a payment from the bank for the cash part. Check both and post them after paying the PMT-06 challan.\n\n## Mark a return filed\n\nAfter filing on the portal, click **Mark GSTR-1 filed** (or 3B) and type the date and ARN. From then on, sales invoices and credit notes of that month cannot be posted, amended or cancelled; once 3B is filed, purchase bills, debit notes and expenses with GST are locked too. Other months stay open. **Reopen** undoes it if you really must change something, and the change then has to be corrected on the portal as well.\n\nWarning: These figures are a working copy. Check them against the portal before filing.\n\nTip: See [File GST each month](help:gst-monthly) for the order to do things in."
+  },
+  {
+   "id": "gst-monthly",
+   "title": "File GST each month: step by step",
+   "category": "Money and banking",
+   "summary": "The order that keeps GSTR-1, 2B and 3B right the first time.",
+   "routes": [
+    "/gst-returns"
+   ],
+   "text": "1. Post every sales invoice, credit note, purchase bill and debit note for the month. Check that no draft is left in the lists.\n2. Import the bank statement and clear **To do** in [Banking](/banking), so expenses with GST are in the books.\n3. Clear the red items in **Checks** (top bar): missing GSTINs, HSN codes or place of supply make the return wrong.\n4. Open [GST Returns](/gst-returns) › **GSTR-1**. Check the totals against your sales register, fix anything in the yellow box, click **Download GSTR-1 JSON** and upload it on the portal. File GSTR-1, then click **Mark GSTR-1 filed**.\n5. Download GSTR-2B from the portal and match it in [GSTR-2B Matching](/gst/2b). Follow up vendors whose bills are missing.\n6. Look at **ITC at risk (180 days)** and pay vendors before their bills cross 180 days, where you can.\n7. Open **GSTR-3B**. Enter 3.1, 4 and 6.1 on the portal, pay the cash amount, and file. Click **Mark GSTR-3B filed**.\n8. Under **Book the GST payment**, make the drafts, then check and post the journal and the payment.\n\nTip: Monthly filers file GSTR-1 by the 11th and GSTR-3B by the 20th of the next month. If you are in the quarterly (QRMP) scheme, the dates differ: check the portal."
+  },
+  {
+   "id": "itc-180-days",
+   "title": "ITC on bills unpaid for 180 days",
+   "category": "Money and banking",
+   "summary": "Pay vendors within 180 days of the bill date, or the ITC has to be reversed.",
+   "routes": [
+    "/gst-returns"
+   ],
+   "text": "GST law (section 16(2) and Rule 37) lets you keep the ITC on a vendor bill only if you pay the vendor within **180 days of the bill date**. If part of the bill is still unpaid on day 181, the ITC on that unpaid part is reversed in that month's GSTR-3B, with interest at 18% a year. When you pay later, you claim it back.\n\n- The **ITC at risk** tab on [GST Returns](/gst-returns) lists vendor bills that are 150 days or more unpaid, with the last day to pay.\n- The Checks button at the top shows how many bills are over 180 days (red) and how many cross it within a month.\n- GSTR-3B puts the reversal in 4(B)(2) of the month the 180 days run out, and the claim-back in 4(A)(5) of the month you pay. You do not need to enter anything.\n- Unpaid means what is left after payments set against the bill, then advances and on-account payments against the vendor's oldest bills, the same as Ageing.\n\nTip: Bills from vendors you pay through a running account (on-account payments) are settled oldest first. Use [Knock-off](/knock-off) if a payment was meant for a particular bill."
+  },
+  {
+   "id": "tds-register",
+   "title": "TDS register: what you deducted and what customers deducted",
+   "category": "Money and banking",
+   "summary": "TDS by section and quarter for Form 26Q, the monthly deposit with late months, and Form 16A follow-up for TDS your customers cut.",
+   "routes": [
+    "/tds"
+   ],
+   "text": "**TDS** (tax deducted at source) works two ways. When you pay a contractor, consultant or landlord you often keep back a small part of the bill as TDS and pay it to the government for them. When a big customer pays you, they may do the same and send you less. [TDS Register](/tds) shows both, worked out from **posted** receipts, payments and journals.\n\n## Entering TDS\n\n- On a [Payment](/docs/PAYMENT) or [Receipt](/docs/RECEIPT), type the TDS amount and pick the **TDS section** (194C for contractors and job work, 194J for professional or technical fees, 194I for rent, 194H for commission and so on). The hint shows the usual rate; **Work out** fills the amount from the voucher total.\n- The bank amount is the bill less TDS. The bill is still settled in full.\n- If you book the bill and the TDS by [Journal](/docs/JOURNAL) (Dr expense, Cr party, Cr TDS Payable), pick the section on the journal too.\n- Paying the TDS to the government (challan 281): make a [Payment](/docs/PAYMENT) with the ledger **TDS Payable**. That is what the register counts as deposited.\n- In [Banking](/banking), the TDS field on a statement line has a section box beside it.\n\n## Tab: TDS we deducted\n\n- Cards at the top: TDS deducted in the period, deposited, still to deposit, and months paid late.\n- **By section and quarter:** the totals you report in Form 26Q.\n- **Month by month:** deposits pay the oldest TDS first. A month is marked **Late** when its TDS was not fully deposited by the due date.\n- **Details:** every deduction with party, PAN, section, amount paid, TDS, rate and the due date. Click a voucher to open it. **CSV** downloads the list for your accountant or the return utility.\n\n## Tab: TDS deducted by customers\n\n- One line per customer per quarter, then every receipt where the customer kept back TDS.\n- When the customer sends Form 16A, type the certificate number and date on that receipt and press **Save**. Receipts without a certificate show **16A pending**, so you know whom to chase.\n- Before you file your income tax return, check **Form 26AS / AIS** on the income tax portal: every rupee here should appear there against your PAN. If it does not, the customer has not filed or deposited it; ask them to correct their return.\n\n## Tab: Problems\n\nVouchers with no section, and parties with no PAN (the PAN is taken from the GSTIN when the PAN box is empty). Fix these before filing 26Q, or the return will have errors.\n\n## Due dates\n\n- **Deposit TDS by the 7th of the next month.** TDS deducted in March can be deposited by **30 April**.\n- **Form 26Q** (quarterly return): Q1 Apr-Jun by **31 July**, Q2 Jul-Sep by **31 October**, Q3 Oct-Dec by **31 January**, Q4 Jan-Mar by **31 May**.\n- **Form 16A** to the parties you deducted from: within **15 days** of the 26Q due date, downloaded from TRACES.\n\nWarning: Late deposit costs interest (1.5% a month) and a late 26Q costs a fee per day. The register helps you keep track, but check the figures and rates with your accountant before filing."
+  },
+  {
+   "id": "saved-pdfs",
+   "title": "Saved PDFs and the archive folder",
+   "category": "Reports and printing",
+   "summary": "Every posted document is saved as a PDF automatically.",
+   "routes": [
+    "/files"
+   ],
+   "text": "- The desktop app saves a PDF when you post a document (Settings › **Save PDF automatically when posting**).\n- PDFs go to your archive folder on Z:. If Z: is not connected they go to Documents\\SureSupplyBooks\\Archive.\n- [Generated files](/files) lists them all, with **Open**, **View / print** and **Show in folder**.\n- Each posted document also has a **Saved PDFs** box.\n\nTip: Party statements (from the party ledger) and the stock ledger can also be printed or saved as PDF."
+  },
+  {
+   "id": "draft-post-cancel",
+   "title": "Drafts, posting, amending and cancelling",
+   "category": "Everyday work",
+   "summary": "How a document moves from draft to the books, and how to fix one.",
+   "routes": [
+    "/docs"
+   ],
+   "text": "- **Save draft (Ctrl+S):** keeps your work without touching accounts or stock. Drafts are listed in the checks until posted.\n- **Save & post (Ctrl+Enter):** writes the accounting and stock entries. The guard rails run here.\n- **Amend:** reopens a posted document as a draft so you can correct it. Its entries are removed until you post again.\n- **Cancel:** keeps the document but reverses its entries, with your reason recorded.\n- **Delete:** only for drafts.\n\nWarning: Documents dated on or before **Books locked up to** cannot be posted, amended or cancelled. Unlock in Settings only if your CA agrees."
+  },
+  {
+   "id": "checks",
+   "title": "Checks and warnings",
+   "category": "Everyday work",
+   "summary": "What the red and amber messages mean and what to do.",
+   "routes": [
+    "/"
+   ],
+   "text": "The checks button and the dashboard banner run the same checks as the v16 Control Panel.\n\n- **Items at negative stock (red):** more went out than came in. Record the missing GRN or bill, or fix the dates.\n- **Draft documents not posted:** open each and post or delete it.\n- **Delivery challans not fully invoiced:** bill them from the challan.\n- **Material inward not yet billed:** enter the vendor bills.\n- **Returnable material overdue:** follow up with the vendor or adjust stock.\n\nTip: Click any check on the dashboard to jump to the records behind it."
+  },
+  {
+   "id": "routine",
+   "title": "Your daily and monthly routine",
+   "category": "Everyday work",
+   "summary": "A simple rhythm that keeps the books clean.",
+   "routes": [],
+   "text": "## Every day\n\n1. Open the dashboard. Fix anything red.\n2. Enter what happened today: GRNs when goods arrive, bills when they come, challans and invoices when goods go out.\n3. Every few days: import the bank statement and clear the **To do** list in [Banking](/banking).\n\n## Every month\n\n1. Clear the checks: post drafts, bill pending challans and GRNs.\n2. Check **Reconciliation** in Banking: book balance should match the bank.\n3. Match [GSTR-2B](help:gstr-2b), then take GSTR-1 and GSTR-3B figures from [GST Returns](/gst-returns).\n4. Look at Reports › Profit & Loss and Balance Sheet for the month.\n5. After filing, set **Books locked up to** in Settings."
+  },
+  {
+   "id": "reports",
+   "title": "Reports",
+   "category": "Reports and printing",
+   "summary": "P&L, Balance Sheet, Cash Flow, ageing, Trial Balance and party ledgers.",
+   "routes": [
+    "/reports"
+   ],
+   "text": "Each report is a tab on the Reports page. Set the from and to dates at the top.\n\n**PDF:** the **PDF** button at the top of Reports, Registers, Stock, GST returns, Knock-off and the other report screens opens what you see as a printable page with your company logo, name and GSTIN at the top. Save it as PDF from there (in the desktop app it also goes into the archive folder under Reports). Wide reports print landscape.\n\n- **Profit & Loss:** sales, cost of goods sold, gross profit and expenses for the period.\n- **Balance Sheet:** assets against capital and liabilities as at the \"to\" date. Debtors and creditors are netted per party, closing stock comes from the stock ledger, and profit is split into earlier years and this year (it matches the P&L). A red warning shows if it does not balance.\n- **Cash Flow:** money in and out of bank and cash between the dates, grouped into operating (customers, suppliers, expenses, GST/TDS), investing (fixed assets) and financing (capital, loans). Also shows a monthly chart and opening and closing for each bank. Bank-to-cash transfers are left out.\n- **Receivable ageing / Payable ageing:** what each party owes or is owed as at the \"to\" date, in buckets 0–30, 31–60, 61–90, 91–180 and 180+ days. Click a party to see its open bills; **Export CSV** downloads the list.\n- **Trial Balance:** every ledger with debit and credit totals. It must show balanced.\n- **Party balances** and **Party ledger:** what each party owes, and every entry for one party, like the v16 statements.\n\n## How ageing is worked out\n\n- **Age by** switches between bill date and days past due.\n- Due dates come from the party's payment terms (for example \"30 days\"). With no terms, 30 days is used.\n- Payments go to the bills they were allocated to, then to the oldest bill first.\n\n**Excel:** every tab has an **Export to Excel** button that saves the report as a real .xlsx workbook. See [Export reports to Excel](help:excel-export).\n\nTip: Starting fresh? Enter go-live stock as a [Stock Adjustment](help:stock-adjustment) with reason **Opening stock**. It is balanced against opening balances, not counted as profit."
+  },
+  {
+   "id": "excel-export",
+   "title": "Export reports to Excel",
+   "category": "Reports and printing",
+   "summary": "Download any report as a real Excel workbook (.xlsx) with rupee figures you can add up.",
+   "routes": [],
+   "text": "Every report has an **Export to Excel** button: each tab of Reports (Profit & Loss, Balance Sheet, Cash Flow, both ageings, Trial Balance, Party balances, Party ledger), Purchase Registers, Stock summary, GST returns (GSTR-1 and GSTR-3B), the Cash & Bank Book, the Day Book and the Change Log.\n\n- The workbook has your company name, the report name and the period at the top.\n- Amounts are numbers in rupees in the Indian format (1,23,456.78), so SUM and filters work. Negative figures show in red.\n- Dates are real Excel dates. The heading row is bold and stays in place while you scroll.\n- Some reports give more than one sheet: ageing has a sheet by party and one by bill; GSTR-1 has a summary and one sheet per table; the Day Book has the vouchers and their ledger lines.\n\nThe export follows what is on screen: the same dates, filters and search. The older **Export CSV** buttons are still there.\n\nTip: In a Dr/Cr column (Trial Balance, ledgers) a positive figure is a debit and a negative figure is a credit."
+  },
+  {
+   "id": "day-book",
+   "title": "Day Book",
+   "category": "Reports and printing",
+   "summary": "Every posted voucher in a period, in date order, with its debit and credit lines.",
+   "routes": [
+    "/daybook"
+   ],
+   "text": "Reports › **Day Book** lists every posted voucher between two dates in date order: invoices, bills, receipts, payments, expenses, contra, journals, credit and debit notes and stock entries that touch the ledger.\n\n1. Set the from and to dates at the top. It opens on the current month.\n2. Pick a voucher type to see only that type, or leave **All voucher types**.\n3. Click a row to see its ledger lines (debits first, then \"To\" the credits). **Expand all** opens every voucher.\n4. Click the voucher number to open the document.\n\nThe total row adds every debit and every credit in the list. They are always equal; \"NOT balanced\" means a one-sided entry worth checking in the Trial Balance.\n\n- **Show cancelled** adds cancelled vouchers with their reversing lines, which net to nil.\n- Orders, quotations and challans are not shown: they make no ledger entries.\n- **Export to Excel** gives the vouchers and, on a second sheet, every ledger line."
+  },
+  {
+   "id": "change-log",
+   "title": "Change log and document history",
+   "category": "Everyday work",
+   "summary": "See who changed what and when: every save, post, cancel, edit and delete.",
+   "routes": [
+    "/changelog"
+   ],
+   "text": "Settings › **Change Log** lists every change recorded in the books, newest first, 50 to a page. Each line says what happened in plain words, for example \"Posted Tax Invoice SI/25-26/0012\" or \"Changed customer Varahi Brass: mobile, credit_days\", and who did it.\n\n1. Narrow the list with the dates, **Action** (created, posted, changed, cancelled…), **Record** (documents, customers, items, settings…) and **User**.\n2. Type in **Search** to find a document number, a party name or a field.\n3. Click a line to open the details on the right. For an edited customer, vendor, item or account it shows each changed field as **Was** and **Now**.\n4. Click **Open** to go to the record. Use **Newer** and **Older** to page.\n\n## History on each document\n\nEvery saved document has a **History** panel at the bottom: when it was created, posted, amended or cancelled, and by whom. Click a line to see what was recorded.\n\nTip: The user column shows the person signed in when a change was made. Changes from before users were recorded show \"not recorded\"."
+  },
+  {
+   "id": "printing",
+   "title": "Print and save PDFs",
+   "category": "Reports and printing",
+   "summary": "A4 or letterhead, filed in your archive folder.",
+   "routes": [],
+   "text": "1. Open any saved document and click **Print / PDF**.\n2. Print from the window, or in the desktop app use **Save PDF to archive**.\n3. The PDF is filed as Archive root\\Party\\YYYY\\MM-Month\\Document type\\DocNo.pdf, the same as the Excel macros.\n\nTip: Switch between A4 and letterhead in Settings."
+  },
+  {
+   "id": "send-documents",
+   "title": "Send an invoice by email or WhatsApp",
+   "category": "Reports and printing",
+   "summary": "The Send button on posted invoices, quotations, proformas, challans, notes and POs.",
+   "routes": [],
+   "text": "Every posted document with a party (tax invoice, quotation, proforma, challan, credit or debit note, purchase order) has a **Send** button at the top. The app saves the PDF first, then sends it.\n\n1. Open the posted document and click **Send**.\n2. Choose **Email** or **WhatsApp**. Pick the party or one of its contacts, or type an address or mobile number.\n3. Check the subject and message (you can change them), then click the button at the bottom.\n\n## Email\n\n- If a mail account is set up in [Settings](/settings) (mail server, port, user and app password), the app sends the email itself with the PDF attached.\n- Without a mail account, your own mail program opens with the subject and message filled in, and the PDF's folder opens next to it. Drag the PDF into the email and press send there.\n\n## WhatsApp\n\nWhatsApp opens the chat with the message typed. WhatsApp links cannot carry files, so the PDF's folder opens too: drag the PDF into the chat, then press send in WhatsApp. A 10-digit mobile gets +91 added for you.\n\n## After sending\n\nThe document shows each send, for example \"Sent by email to accounts@customer.com on 14 Dec 2026\". A failed email shows the reason.\n\nTip: Change the standard subject and messages in Settings under \"Messages for Send by email / WhatsApp\". Placeholders: {doc_no}, {date}, {amount}, {party}, {company}, {doc_type}.\n\nWarning: For Gmail, use an App password (Google Account > Security > App passwords), not your normal password. The password stays on this PC and is never shown again."
+  },
+  {
+   "id": "fixed-assets",
+   "title": "Fixed assets and depreciation",
+   "category": "Reports and printing",
+   "summary": "See every fixed asset with its block, work out depreciation for a year and post it as one journal.",
+   "routes": [
+    "/fixed-assets"
+   ],
+   "text": "[Fixed assets](/fixed-assets) lists assets bought on purchase bills booked to a Fixed Assets ledger, plus **opening assets** you had before these books.\n\n1. Check each asset's block (Plant & machinery 15%, Computers 40%, Furniture 10%, Vehicles 15%, Building 10%). Click **Edit** to change it or the put-to-use date.\n2. Add older assets with **Opening asset**: cost, date put to use, the depreciation charged so far and the date that figure is up to.\n3. Pick the year and the basis: **WDV** (Income-tax rates) or **SLM** (Companies Act useful life; assets without a life use WDV).\n4. Click **Post depreciation for FY**. One journal is posted on the last day of the year: Dr Depreciation, Cr Accumulated Depreciation.\n\n- An asset used for less than 180 days in the year it was bought gets half the WDV rate that year.\n- Accumulated Depreciation sits under Fixed Assets, so the asset ledgers stay at cost and the balance sheet shows the net.\n- A year can be posted once. To redo it, cancel that journal from Money › Journals and post again."
+  },
+  {
+   "id": "reminders",
+   "title": "Reminders: what needs doing this week",
+   "category": "Everyday work",
+   "summary": "Overdue customers, bills to pay, goods to come back, quotations, GST and TDS dates, and your own notes.",
+   "routes": [
+    "/reminders"
+   ],
+   "text": "The [Reminders](/reminders) screen collects everything that needs attention, most urgent first. The top few also show on the Home page.\n\n## What it reminds you about\n\n- **Customers overdue:** invoices past their due date. The due date is the invoice date plus the customer's payment terms.\n- **Bills to pay:** vendor bills due within the next 7 days, or already past due.\n- **Returnables:** challans whose goods were due back and have not returned.\n- **Quotations:** quotations that run out within 7 days (or ran out in the last two weeks) and have not turned into an order or invoice. The validity on the quotation is read as a date or as \"15 days\"; with none, 30 days.\n- **GST:** GSTR-1 by the 11th and GSTR-3B by the 20th of the next month (13th and 22nd after the quarter for quarterly filers: choose Quarterly under Settings › Control rules).\n- **TDS:** TDS deducted in a month is to be paid by the 7th of the next month (30 April for March).\n- **Your own reminders:** a note, a date and whether it repeats every month or year.\n\n## Acting on a reminder\n\n1. Click the reminder to open the document or screen it is about.\n2. Click **Done** when it is handled. A repeating reminder moves on to its next date.\n3. Or **snooze** it till tomorrow or for a week.\n\n## Payment reminder to a customer\n\nOn an overdue customer, click **Payment reminder**. The app drafts a polite message listing the overdue invoices and the total. Edit it if you like, then **Copy** it, **Open in email** (uses the customer's email) or **WhatsApp** (uses their mobile). Nothing is sent by the app itself.\n\nTip: A reminder the books raise comes back by itself when something changes, for example when another invoice of the same customer falls overdue."
+  },
+  {
+   "id": "job-costing",
+   "title": "How product profit works",
+   "category": "Costing and profit",
+   "summary": "Tie vendor bills, expenses and freight to the sale they were for, and see the margin per sale and per product.",
+   "routes": [
+    "/costing"
+   ],
+   "text": "Your customer invoice usually has one line: the product and its price. Behind it there may be several costs from different people: the material, the vendor's labour, a QC or test report, the transporter, packing. **Product profit** puts them together so you can see what each sale and each product really earned.\n\n## Where the cost of a sale comes from\n\n- **Stock cost.** A stock item you sell is costed at its average purchase cost automatically. Nothing to link. If a vendor billed material and labour separately for that item, see [Vendor bills material and labour for one finished item](help:fg-from-vendor-bill).\n- **Linked costs.** Any vendor bill line, expense voucher line, journal debit or bill freight that was spent for a sale. You link it once, from the bill or from the invoice. One bill can be split across several invoices.\n- **Expected costs.** Costs you know are coming but have no bill for yet. They count in the margin until the real bill is linked. See [Expected costs and the month-end provision](help:expected-costs).\n\nMargin = sale value (less credit notes against it) minus stock cost, linked costs and expected costs.\n\n## The Product Profit screen\n\nReports › [Product Profit](/costing). Choose the period at the top.\n\n- **By product:** sales, each type of cost (material, labour, QC, logistics, packing, other), margin and cost per unit, for each product.\n- **By sale:** every invoice line with its margin. Filter to **No cost recorded**, **Costs still expected**, **Loss** or **Low margin** (under 10%).\n- **Orders in progress:** customer POs not fully invoiced that already carry costs (work in progress).\n- **Costs to link:** labour, job work, testing, freight and other Direct Costs not yet linked to a sale.\n- **Expected costs & provision:** costs still to come, and the month-end provision button.\n\n## Why it differs from the Profit & Loss\n\nYour books are not changed by linking. The Profit & Loss still works the usual way (opening stock + purchases + direct costs − closing stock). The two figures differ by direct costs not linked yet, expected costs not billed yet (unless you post the provision), material still in stock, and income that is not on a sale line (such as freight charged on an invoice). Link everything on **Costs to link** and they come close.\n\nTip: Rent, salaries, electricity and other overheads are not linked to sales. They are below gross profit.\n\nTip: The Checks button counts direct costs not linked, expected costs not billed, and sales at a loss."
+  },
+  {
+   "id": "fg-from-vendor-bill",
+   "title": "Vendor bills material and labour for one finished item",
+   "category": "Costing and profit",
+   "summary": "Direct purchase bill (with or without a PO) where the vendor writes RM and labour lines but you receive the finished product.",
+   "routes": [
+    "/docs/PURCHASE_BILL"
+   ],
+   "text": "Example: you ask Precious Enterprise for 10 brass valve bodies. Their bill says \"Raw material ₹10,000 at 18%\" and \"Labour charges ₹5,000 at 12%\". You actually receive 10 finished valve bodies, and you will invoice them to your customer.\n\nDon't add the raw material and labour as stock items, and don't create a non-stock item for the finished product (you can't invoice it then). Enter the bill like this:\n\n1. Purchases › Purchase Bills › New (or **Enter vendor bill** from the PO if there is one). Pick the vendor and type their bill number.\n2. **Line 1:** the finished item you received (Brass Valve Body), quantity 10. Leave its rate at **0** (or put the vendor's rate if their bill has a line for it).\n3. **Line 2:** the raw material exactly as the vendor wrote it: pick a ledger head or just type \"Raw material\", amount ₹10,000, GST 18%. Under the description choose **Adds cost to › Line 1**.\n4. **Line 3:** the labour: \"Labour charges\", ₹5,000, GST 12%, **Adds cost to › Line 1**.\n5. Check the total matches the vendor's bill, and post.\n\nWhat happens: the two cost lines keep their own GST, so input tax and GSTR-2B match the vendor's bill. They do not become stock themselves. The 10 valve bodies come into stock at ₹1,500 each (₹15,000 ÷ 10; plus any GST you can't claim). In the books, the whole ₹15,000 is a goods purchase. Line 1 shows \"Finished item: comes into stock at ₹15,000\".\n\nWhen you invoice the valve bodies, they leave stock at that cost, so their margin is right on [Product Profit](/costing) without linking anything.\n\nTip: If the raw material on the vendor's bill is one of your stock items (Brass Rod), you can pick that item on line 2 and still mark it **Adds cost to › Line 1**. Its stock is not increased.\n\nTip: Freight on the same bill can be entered in the Freight box. To put it into the product's profit, link it from the bill's costs panel (\"Freight on this bill\").\n\nWarning: A cost line must point at a stock item line on the same bill. Services and non-stock items cannot receive cost lines."
+  },
+  {
+   "id": "link-costs",
+   "title": "Link vendor bills and expenses to a sale",
+   "category": "Costing and profit",
+   "summary": "From the bill (\"Which sale is this cost for?\") or from the invoice (\"Link a cost\"). Split one bill across several sales.",
+   "routes": [
+    "/docs/SALES_INVOICE",
+    "/docs/SALES_ORDER",
+    "/docs/EXPENSE"
+   ],
+   "text": "## From the vendor bill or expense voucher\n\n1. Open the posted bill, expense voucher or journal. Scroll to **Which sale is this cost for?**\n2. Each line shows its cost (taxable value plus any GST you can't claim), what is linked and what is not.\n3. Click **Link to sale** on a line. Search the invoice or customer PO, tick the sale line, check the cost type (material, labour, QC, logistics, packing, other) and click **Link**.\n4. Leave the amount blank to link all of what is left, or type part of it.\n\n## From the invoice or customer PO\n\n1. Open the posted Tax Invoice (or Customer PO). Scroll to **Costs and margin of this sale**.\n2. Click **Link a cost**. Search by vendor, bill number or what it was for. Tick every cost line that belongs to this sale and click **Link**.\n3. The table at the top shows sale value, stock cost, linked costs, expected costs and the margin for each line.\n\n## One bill for several sales\n\nA transporter bill for three deliveries, or a test report covering two orders: on the bill, click **Link to sale**, tick all the sale lines and choose **By sale value**, **By quantity**, or **I'll type the amounts**.\n\n## Linking before the invoice\n\nWhen the job starts with a customer PO and bills arrive before you invoice, link the costs to the **Customer PO** line. Each invoice raised from that PO (directly or through a delivery challan) takes its share by quantity. Invoice 4 of 10 and 40% of the costs go with that invoice; the rest stays as work in progress.\n\nTip: Linked the wrong thing? Click the bin icon next to the link. Links stay in place if you amend a document, and are ignored while a document is cancelled.\n\nWarning: You can't link more than a line's cost. A debit note from a vendor (rate difference, rejection) links as a negative amount and reduces the sale's cost."
+  },
+  {
+   "id": "expected-costs",
+   "title": "Expected costs and the month-end provision",
+   "category": "Costing and profit",
+   "summary": "Costs a sale will carry that nobody has billed yet, and how to put them in the month's books.",
+   "routes": [
+    "/costing"
+   ],
+   "text": "You invoiced in March, but the transporter and the lab bill you in April. Without those costs, March looks more profitable than it was. Record them as **expected costs**.\n\n1. Open the posted Tax Invoice (or Customer PO). In **Costs and margin of this sale**, click **Expected cost**.\n2. Pick the cost type, type what it is, the expected amount (before GST you can claim), and optionally the vendor and expected date.\n3. It now counts in the sale's margin and shows as **Costs still expected**.\n4. When the bill comes, link it to the sale and choose which expected cost it **settles**. If the bill is less than expected, the rest stays expected until you close it with the tick icon (nothing more to come).\n\n## Month-end provision\n\nTo put expected costs into a month's Profit & Loss (for month-end or year-end accounts), go to [Product Profit](/costing) › **Expected costs & provision**, choose the month and click **Post provision**.\n\n- A journal is posted on the last day of the month: the cost head (Job-work for labour, Freight for logistics, Testing for QC, or Other Direct Expenses) debit, **Provision for Expenses (Accrued Costs)** credit.\n- Its reversal is posted on the 1st of the next month. When the real bill posts, it carries the actual cost, so nothing is counted twice.\n- Only expected costs on sales invoiced by month end are included. Costs on customer POs not invoiced yet are work in progress and are left out.\n- Posted the wrong month or need to redo it? Click **Undo**. Both journals are cancelled.\n\nTip: Pick the cost head on the expected cost if the automatic one isn't right."
+  },
+  {
+   "id": "costing-scenarios",
+   "title": "Scenarios: how to record common cases",
+   "category": "Costing and profit",
+   "summary": "Trading, made-to-order, job work with your material, QC reports, freight, unbilled costs, debit and credit notes.",
+   "routes": [
+    "/costing"
+   ],
+   "text": "Pick the case closest to yours. Each one says what to enter and whether anything needs linking.\n\n## 1. Buy a stock item and sell it as it is (trading)\n\nPurchase bill with the stock item, sale invoice with the same item. Nothing to link: the sale is costed at the item's average purchase cost. If you want a sale costed at one particular purchase (a special lot), link that bill line to the invoice line; it then replaces the average.\n\n## 2. Vendor makes the product and bills it as one line\n\nSame as trading: create the product as a stock item, put it on the bill with the vendor's rate, invoice it. Nothing to link.\n\n## 3. Vendor bills raw material and labour separately for one finished product\n\nPut the finished item on the bill as its own line and mark the RM and labour lines **Adds cost to** that line. See [Vendor bills material and labour for one finished item](help:fg-from-vendor-bill). Nothing to link afterwards.\n\n## 4. You send your own material to the vendor for job work\n\n1. Send your raw material on a [Material Out](/docs/MATERIAL_OUT). If the material is used up at the vendor, choose **Free Issue Material** (not returnable).\n2. When the finished goods and the vendor's labour bill come, enter a purchase bill: line 1 the finished item and quantity at rate 0, line 2 the labour, **Adds cost to › Line 1**. The finished goods come into stock at the labour cost.\n3. On the invoice for those goods, **Link a cost** and pick the Material Out line (\"issued to vendor, at stock cost\") so your material is in the sale's cost too.\n\nIf the same parts come back (machining on your part, returnable), use Movement type **Job-work Transfer** and bring them back on Material Back. Link the vendor's labour bill to the sale (or the customer PO).\n\n## 5. You sell a made-to-order part or a service (not from stock)\n\nInvoice it as a service item. Enter each vendor bill with ledger heads (Job-work Charges, Material, Testing). Then link every line to the invoice (or to the customer PO before invoicing). The invoice's costs panel shows the margin.\n\n## 6. QC / test report from a lab\n\nEnter it as a purchase bill or expense voucher under a testing head, then link it to the sale with type **QC / testing**. If the report is for several orders, split it.\n\n## 7. Freight and transport\n\n- **Freight on a vendor's bill:** enter it in the bill's Freight box; it appears as \"Freight on this bill\" in the costs panel, ready to link.\n- **Transporter's own bill or a cash payment:** purchase bill or expense voucher under a freight head, then link it.\n- **One lorry for several invoices:** link once and split by value or quantity.\n- **Freight you charge the customer:** goes on the invoice as freight; it is income, so it isn't a cost.\n\n## 8. You know a cost is coming but have no bill yet\n\nAdd an **Expected cost** on the invoice or customer PO. At month end, post the provision if you want it in that month's books. When the bill arrives, link it and say which expected cost it settles. See [Expected costs and the month-end provision](help:expected-costs).\n\n## 9. Costs arrive before you invoice\n\nLink them to the customer PO line. Invoices made from that PO take their share by quantity. Until then they show on **Orders in progress** as work in progress.\n\n## 10. Vendor gives a debit note (rate difference, rejection)\n\nPost the [Debit Note to Vendor](/docs/VENDOR_DEBIT_NOTE) against the bill and link its line to the same sale with a negative amount. The sale's cost goes down.\n\n## 11. Customer returns goods or gets a rate cut\n\nMake the [Credit Note](/docs/CREDIT_NOTE) from the invoice. The sale value on Product Profit drops automatically.\n\n## 12. Things you buy but don't sell\n\nQC equipment, tools, consumables, printers and office items go on an Inward Note and to fixed assets or expenses. Don't link them to sales. See [Non-stock inward](help:non-stock-purchase).\n\n## 13. Overheads\n\nRent, salaries, power, phone, accounting fees: enter as expenses as usual. They are not linked to products; they come below gross profit.\n\n## Month-end routine for costing\n\n1. Open [Product Profit](/costing) › **Costs to link** and link everything listed.\n2. Check **By sale** › **No cost recorded**: each of those sales is missing its bills, or needs an expected cost.\n3. Check **Expected costs & provision**: chase overdue bills, close the ones that won't come, and post the provision for the month if you want it in the books."
+  }
+ ]
+}
