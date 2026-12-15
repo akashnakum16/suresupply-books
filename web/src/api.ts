@@ -260,6 +260,8 @@ export interface Doc {
   ship_to: string | null;
   bill_to?: string | null;
   terms: string | null;
+  /** Grouped terms as JSON text: [{ title, lines }]. '[]' = no terms; null = never set (print uses the defaults). */
+  terms_json?: string | null;
   validity: string | null;
   transporter: string | null;
   vehicle_no: string | null;

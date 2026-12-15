@@ -13,6 +13,7 @@ import { avgCosts } from './stock.js';
 import { bookEvents } from './events.js';
 import { computeLine, computeTotals, isInterstate, type GstMode } from './tax.js';
 import { nextDocNo } from './numbering.js';
+import { TERMS_CARRY, TERMS_TYPES, parseTerms, termDefaults, termsText } from './terms.js';
 import { PRICE_LIST_TYPES, creditLimitError, creditStatus, normCurrency, saleRate } from './salesmasters.js';
 import { BATCH_TYPES, LOT_OUT_TYPES, effectiveLots, makeTraceCode, ensureLot, lineLots, lotPickRequired, saveLineLots, splitQty, suggestLots, type LotPick } from './lots.js';
 
@@ -110,6 +111,8 @@ export interface DocIn {
   /** Billing address picked from the party's address book (blank = the party's default). */
   bill_to?: string | null;
   terms?: string | null;
+  /** Grouped terms: [{ title, lines }] or its JSON text. Given, it replaces `terms` with the same points as text. */
+  terms_json?: string | { title: string; lines: string[] }[] | null;
   validity?: string | null;
   transporter?: string | null;
   vehicle_no?: string | null;
@@ -156,6 +159,7 @@ export interface DocRow {
   ship_to: string | null;
   bill_to: string | null;
   terms: string | null;
+  terms_json?: string | null;
   validity: string | null;
   transporter: string | null;
   vehicle_no: string | null;
@@ -386,6 +390,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       returnDue = addDays(input.doc_date, p?.days || 30);
     }
 
+    // Grouped terms win over plain text; [] means "no terms on this document" (the print then adds none).
+    const termGroups = input.terms_json === undefined ? null : parseTerms(input.terms_json);
     const fields = {
       doc_type: input.doc_type,
       doc_date: input.doc_date,
@@ -408,7 +414,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       allow_extra: b(input.allow_extra),
       ship_to: input.ship_to ?? null,
       bill_to: input.bill_to ?? null,
-      terms: input.terms ?? null,
+      terms: termGroups ? termsText(termGroups) || null : (input.terms ?? null),
+      terms_json: termGroups ? JSON.stringify(termGroups) : null,
       validity: input.validity ?? null,
       transporter: input.transporter ?? null,
       vehicle_no: input.vehicle_no ?? null,
@@ -787,7 +794,17 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
     bill_to: src.bill_to,
-    terms: src.terms,
+    // Customer PO terms follow the goods: PO -> challan -> invoice. A source without grouped terms
+    // gives the target its own defaults (old documents only had a text box).
+    ...(TERMS_CARRY.includes(target)
+      ? src.terms_json
+        ? { terms_json: src.terms_json }
+        : src.terms
+          ? { terms: src.terms }
+          : (TERMS_TYPES as readonly string[]).includes(target)
+            ? { terms_json: termDefaults(db, target) }
+            : {}
+      : {}),
     return_expected: target === 'MATERIAL_IN' || target === 'SALES_INVOICE' || target === 'GRN' || target === 'STOCK_ADJUSTMENT' ? 0 : src.return_expected,
     reason:
       reason !== undefined

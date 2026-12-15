@@ -5,6 +5,7 @@ import { DOC_TYPES } from '../engine/doctypes.js';
 import { amountInWords, STATES } from '../engine/tax.js';
 import { renderVoucherHtml } from './statements.js';
 import { exportDeclaration } from '../engine/salesmasters.js';
+import { TERMS_TYPES, parseTerms, termDefaults } from '../engine/terms.js';
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -169,6 +170,19 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
     ['Validity', d.validity],
   ];
 
+  // Terms & conditions: the document's own groups; documents saved before groups existed fall back to
+  // their text, then to the defaults for their type (Settings › Terms & conditions).
+  const ownGroups = parseTerms(d.terms_json);
+  const groups = ownGroups ?? (d.terms ? null : (TERMS_TYPES as readonly string[]).includes(d.doc_type) ? termDefaults(db, d.doc_type) : null);
+  const legacyText = ownGroups ? '' : d.terms || (!groups?.length && info.side === 'sales' && !(TERMS_TYPES as readonly string[]).includes(d.doc_type) ? s.default_terms : '');
+  const termsBlock = groups?.length
+    ? `<div class="terms"><div class="lbl">Terms &amp; Conditions</div>${groups
+        .map((g) => `<div class="tg">${g.title ? `<div class="tgt">${esc(g.title)}</div>` : ''}<ol>${g.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div>`)
+        .join('')}</div>`
+    : legacyText
+      ? `<div style="margin-top:8px"><div class="lbl">Terms</div><div style="white-space:pre-line">${esc(legacyText)}</div></div>`
+      : '';
+
   const sheet = (COPY: string) => `<div class="copy"><div class="sheet">
   <div class="head lh-space">
     ${logo ? `<img class="logo" src="${logo}" alt="">` : ''}
@@ -212,7 +226,7 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
             ? `<div style="margin-top:8px"><div class="lbl">Bank details</div>${esc(s.bank_account_name)} · A/c ${esc(s.bank_account_no)} · ${esc(s.bank_name)} · IFSC ${esc(s.bank_ifsc)} · ${esc(s.bank_branch)}</div>`
             : ''
         }
-        ${d.terms || (info.side === 'sales' && s.default_terms) ? `<div style="margin-top:8px"><div class="lbl">Terms</div><div style="white-space:pre-line">${esc(d.terms || s.default_terms)}</div></div>` : ''}
+        ${termsBlock}
         ${exportNote ? `<div style="margin-top:8px"><b>${esc(exportNote)}</b></div>` : ''}
         ${declaration ? `<div style="margin-top:8px"><div class="lbl">Declaration</div><div class="small">${esc(declaration)}</div></div>` : ''}
       </div><div>
@@ -243,6 +257,11 @@ export function renderDocumentHtml(db: DB, id: number, modeOverride?: string, co
   .sheet { border: 1px solid #333; }
   .copy + .copy { break-before: page; }
   .head { display: flex; gap: 14px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #333; }
+  .terms { margin-top: 8px; }
+  .terms .tg { margin-top: 4px; break-inside: avoid; }
+  .terms .tgt { font-weight: 700; }
+  .terms ol { margin: 2px 0 0 0; padding-left: 16px; }
+  .terms li { margin: 1px 0; }
   .head .logo { max-height: 58px; max-width: 170px; object-fit: contain; }
   .head .who { flex: 1; }
   .head .doc { text-align: right; align-self: flex-start; white-space: nowrap; }

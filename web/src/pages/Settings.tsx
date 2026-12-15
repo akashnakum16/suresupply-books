@@ -8,6 +8,7 @@ import { saveStore, useUnsavedChanges } from '../safety/unsaved';
 import DataSafety from './DataSafety';
 import { PhoneAccessCard } from '../components/PhoneAccess';
 import { ClaudeSettingsCard } from './Assistant';
+import { SAMPLE_TERMS, TermsEditor, groupsJson, parseGroups, type TermsGroup } from '../components/TermsEditor';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
@@ -81,7 +82,7 @@ export default function SettingsPage() {
     loaded.current = s.data;
   }, [s.data]);
   // Only the fields shown on this page count as unsaved changes (Data & backups saves its own).
-  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'smtp_pass_clear', 'logo_data', 'stamp_data', 'signature_data', 'default_terms', 'invoice_declaration', ...SEND_TEMPLATES.map(([k]) => k)];
+  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'smtp_pass_clear', 'logo_data', 'stamp_data', 'signature_data', 'terms_defaults', 'invoice_declaration', ...SEND_TEMPLATES.map(([k]) => k)];
   const dirty = !!s.data && shown.some((k) => (form[k] ?? '') !== (s.data[k] ?? ''));
   useUnsavedChanges({ label: 'Settings', dirty, onSave: () => save() });
   useEffect(() => {
@@ -125,6 +126,22 @@ export default function SettingsPage() {
       {err && <Alert>{err}</Alert>}
       {msg && !dirty && <Alert tone="ok">{msg}</Alert>}
       {dirty && <Alert tone="warn">You have unsaved changes on this page. Press Save settings (Ctrl+S) to keep them.</Alert>}
+      <Card title="Company logo, stamp and signature (printed on documents)" tour="branding">
+        <p className="mb-3 text-[13px] text-slate-600">The logo prints at the top left of every quotation, proforma, invoice, challan, PO and note. PNG or JPG; large images are shrunk automatically. Stamp and signature print only on posted documents.</p>
+        <div className="grid gap-4 md:grid-cols-3">
+          <ImagePick label="Company logo" value={form.logo_data} onChange={(v) => setForm({ ...form, logo_data: v })} />
+          <ImagePick label="Company stamp / seal" value={form.stamp_data} onChange={(v) => setForm({ ...form, stamp_data: v })} />
+          <ImagePick label="Signature" value={form.signature_data} onChange={(v) => setForm({ ...form, signature_data: v })} />
+        </div>
+        <BrandingFromWorkbook onDone={() => qc.invalidateQueries({ queryKey: ['settings'] })} />
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <Field label="Declaration on tax invoices">
+            <textarea rows={3} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" value={form.invoice_declaration ?? ''} onChange={(e) => setForm({ ...form, invoice_declaration: e.target.value })} placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct." />
+          </Field>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">Click <b>Save settings</b> at the top after changing these, then open any document and click Print / PDF to check.</p>
+      </Card>
+      <TermsDefaults value={form.terms_defaults ?? ''} onChange={(v) => setForm((f) => ({ ...f, terms_defaults: v }))} />
       <div className="grid gap-4 lg:grid-cols-2">
         {GROUPS.map((g) => (
           <Card key={g.title} title={g.title}>
@@ -179,24 +196,6 @@ export default function SettingsPage() {
         <PhoneAccessCard />
         <ClaudeSettingsCard />
       </div>
-      <Card title="Branding on printed documents" tour="branding">
-        <p className="mb-3 text-[13px] text-slate-600">Shown on every invoice, challan, PO and note. PNG or JPG; large images are shrunk automatically. Stamp and signature print only on posted documents.</p>
-        <div className="grid gap-4 md:grid-cols-3">
-          <ImagePick label="Company logo" value={form.logo_data} onChange={(v) => setForm({ ...form, logo_data: v })} />
-          <ImagePick label="Company stamp / seal" value={form.stamp_data} onChange={(v) => setForm({ ...form, stamp_data: v })} />
-          <ImagePick label="Signature" value={form.signature_data} onChange={(v) => setForm({ ...form, signature_data: v })} />
-        </div>
-        <BrandingFromWorkbook onDone={() => qc.invalidateQueries({ queryKey: ['settings'] })} />
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <Field label="Default terms on quotations, proformas and invoices (used when a document has none)">
-            <textarea rows={3} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" value={form.default_terms ?? ''} onChange={(e) => setForm({ ...form, default_terms: e.target.value })} placeholder="Payment within 30 days. Goods once sold will not be taken back. Subject to Jamnagar jurisdiction." />
-          </Field>
-          <Field label="Declaration on tax invoices">
-            <textarea rows={3} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" value={form.invoice_declaration ?? ''} onChange={(e) => setForm({ ...form, invoice_declaration: e.target.value })} placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct." />
-          </Field>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">Click <b>Save settings</b> at the top after changing these, then open any document and click Print / PDF to check.</p>
-      </Card>
       <Card title="Messages for Send by email / WhatsApp">
         <p className="mb-3 text-[13px] text-slate-600">
           Used by the <b>Send</b> button on posted documents. You can still change the text before each send. Placeholders: {'{doc_no}'} {'{date}'} {'{amount}'} {'{party}'} {'{company}'} {'{doc_type}'}.
@@ -323,5 +322,64 @@ function ImagePick({ label, value, onChange }: { label: string; value?: string; 
       </div>
       {err && <p className="mt-1 text-xs text-red-600">{err}</p>}
     </div>
+  );
+}
+
+const TERM_TABS: [string, string, keyof typeof SAMPLE_TERMS][] = [
+  ['QUOTATION', 'Quotation', 'sales'],
+  ['PROFORMA', 'Proforma Invoice', 'sales'],
+  ['SALES_INVOICE', 'Tax Invoice', 'sales'],
+  ['SALES_ORDER', 'Customer PO', 'sales'],
+  ['PURCHASE_ORDER', 'Purchase Order', 'purchase'],
+];
+
+/** Default terms for each document type. A new document starts with a copy that can be changed on it. */
+function TermsDefaults({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [tab, setTab] = useState('SALES_INVOICE');
+  let all: Record<string, unknown> = {};
+  try {
+    all = value ? (JSON.parse(value) as Record<string, unknown>) : {};
+  } catch {
+    all = {};
+  }
+  const groups = parseGroups(JSON.stringify(all[tab] ?? []));
+  const put = (type: string, g: TermsGroup[]) => onChange(JSON.stringify({ ...all, [type]: JSON.parse(groupsJson(g)) }));
+  const [, , kind] = TERM_TABS.find(([k]) => k === tab)!;
+  const others = TERM_TABS.filter(([k]) => k !== tab && parseGroups(JSON.stringify(all[k] ?? [])).length > 0);
+  return (
+    <Card title="Terms & conditions (defaults for new documents)" tour="terms-defaults">
+      <p className="mb-3 text-[13px] text-slate-600">
+        Each new document starts with these points and you can change them on that document. A tax invoice made from a customer PO (or its challan) takes the PO&apos;s terms instead. Group them as you like, e.g. Commercial and Technical; the print numbers the points under each group.
+      </p>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {TERM_TABS.map(([k, label]) => {
+          const n = parseGroups(JSON.stringify(all[k] ?? [])).reduce((a, g) => a + g.lines.filter((l) => l.trim()).length, 0);
+          return (
+            <button key={k} type="button" onClick={() => setTab(k)} className={`rounded-full border px-3 py-1 text-[13px] ${tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+              {label} <span className="text-xs text-slate-400">{n ? `(${n})` : '(none)'}</span>
+            </button>
+          );
+        })}
+      </div>
+      {tab === 'SALES_ORDER' && <p className="mb-2 text-xs text-slate-500">Usually left empty: type the customer&apos;s own terms on each customer PO.</p>}
+      <TermsEditor
+        value={groups}
+        onChange={(g) => put(tab, g)}
+        extra={
+          <>
+            {groups.length === 0 && (
+              <Button size="sm" variant="ghost" onClick={() => put(tab, SAMPLE_TERMS[kind])}>Start with a sample</Button>
+            )}
+            {others.length > 0 && (
+              <Select className="!w-auto !py-1 text-xs" value="" onChange={(e) => e.target.value && put(tab, parseGroups(JSON.stringify(all[e.target.value] ?? [])))}>
+                <option value="">Copy from…</option>
+                {others.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </Select>
+            )}
+          </>
+        }
+      />
+      <p className="mt-3 text-xs text-slate-500">Click <b>Save settings</b> at the top after changing these. Documents already made keep their own terms.</p>
+    </Card>
   );
 }
