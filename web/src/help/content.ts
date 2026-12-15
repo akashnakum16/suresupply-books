@@ -106,14 +106,36 @@ export const ARTICLES: Article[] = [
     routes: ['/settings'],
     tour: 'logo',
     body: [
-      { p: 'Printed documents show the logo, stamp and signature saved in **Settings › Branding on printed documents**. If those boxes are empty, nothing prints there.' },
+      { p: 'Printed documents show the logo, stamp and signature saved in the first card of **Settings**, **Company logo, stamp and signature**. If those boxes are empty, nothing prints there.' },
       { steps: [
-        'Open **Settings** and scroll to **Branding on printed documents**.',
+        'Open **Settings** (Settings › Company & Settings). The **Company logo, stamp and signature** card is at the top.',
         'Click **Take from my Excel workbook** and pick your v16 file. The logo, stamp and signature from your Excel invoice are saved at once.',
         'Or click **Upload** (or **Replace**) under a box to upload your own PNG or JPG, then click **Save settings** at the top.',
         'Open any invoice and click **Print / PDF** to check.',
       ] },
       { tip: 'Importing the v16 workbook now brings these pictures in automatically, unless you have already set your own.' },
+    ],
+  },
+  {
+    id: 'terms-and-attachments',
+    title: 'Terms & conditions, notes and attached files',
+    category: 'Reports and printing',
+    summary: 'Grouped terms (Commercial, Technical) on quotations, invoices and POs; what to attach where.',
+    routes: ['/settings'],
+    body: [
+      { p: '**Terms & conditions** are kept in groups, such as Commercial and Technical, with one point per line. The print numbers the points under each group.' },
+      { steps: [
+        'Set the defaults once in **Settings › Terms & conditions**: one set each for Quotation, Proforma, Tax Invoice, Customer PO and Purchase Order. **Start with a sample** fills in a starting set you can change.',
+        'Every new document of that type starts with a copy of its defaults. Change, add or remove points on the document; that changes only that document.',
+        'On a **Customer PO**, type (or paste) the customer\'s own terms. Pasting several lines makes one point per line.',
+        'A challan or tax invoice made from that Customer PO takes the PO\'s terms. A direct invoice (no PO) starts with the invoice defaults. **Reset to the defaults** on the document brings the defaults back.',
+      ] },
+      { p: '**Internal notes** on invoices, quotations, POs and bills are for you only and are not printed. On challans (no prices) the box is **Remarks** and prints on the challan.' },
+      { list: [
+        '**Attach the paper you received:** customer\'s PO on a Customer PO, vendor\'s bill on a Purchase Bill, vendor\'s challan on Material Inward and Inward Notes, the customer\'s papers on a Credit Note or Goods Return, the bill or receipt on an expense or payment.',
+        '**Documents the app prints itself** (quotation, proforma, invoice, PO, challans) show only a small **Attach a file** link, for a signed copy, LR, drawing or vendor quotation when you have one.',
+        'Attached files are saved inside the books file, so every backup keeps them.',
+      ] },
     ],
   },
   {
@@ -787,6 +809,24 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'lot-flow',
+    title: 'See lots as a flow chart: vendors to customers',
+    category: 'Goods and stock',
+    summary: 'One picture of which vendors\' lots went on which challans and invoices to which customers, with qty on every link.',
+    routes: ['/trace/flow'],
+    body: [
+      { p: 'The [Lot Flow Chart](/trace/flow) draws six columns: **vendors**, their **inward GRN / bill**, **our lots**, the **challans** (and other goods-out documents) each lot left on, the **tax invoices** made from them, and the **customers** it reached. The thicker a link, the more qty went along it.' },
+      { steps: [
+        'Open Stock › [Lot Flow Chart](/trace/flow). With nothing chosen it shows the last three months. Pick a **product** to see every vendor and lot that ever made it, or change the dates.',
+        '**Hover** any box to light up its whole path, back to the vendors and forward to the customers. Everything else fades.',
+        '**Click** a box for its details: dates, vendor series / heat no, QC results, qty received, sent, in store and rejected, the customer batch and trace code, and what it came from and went to. Every box has links to open the document, the vendor bill or the lot trace.',
+        '**Centre the chart on this** redraws it around one invoice, challan, lot, vendor or customer: only the lots involved and everywhere those lots went. That answers "which other customers got goods from the same vendor lot?" in one look.',
+        'From [Batch Trace](/trace), **See as flow chart** opens the chart centred on the invoice or lot you traced.',
+      ] },
+      { tip: 'Red links are rejected goods going back to a vendor. A dashed link from a challan straight to a customer is qty not invoiced yet. **Find in chart** highlights any lot, batch, invoice or party. Export to Excel lists every link with its qty. The chart names vendors, so keep printed copies in-house.' },
+    ],
+  },
+  {
     id: 'stock-adjustment',
     title: 'Correct stock to a physical count',
     category: 'Goods and stock',
@@ -972,7 +1012,7 @@ export const ARTICLES: Article[] = [
       { p: 'The assistant uses your own Claude API key. Claude only **drafts**. Each draft waits on the [Claude assistant](/assistant) screen until you approve, change or reject it.' },
       { h: 'Set it up once' },
       { steps: [
-        'Sign in to the Claude Console (console.anthropic.com), open **API keys** and create a key. Add some credit under Billing.',
+        'Sign in to the Claude Console (platform.claude.com), open **API keys** and create a key. Add some credit under Billing.',
         'In [Settings](/settings) › **Claude assistant**, paste the key and click **Save**, then **Test the key**.',
         'Optional: write **Notes for Claude**, such as who the director is and how you book salary or rent. Claude follows them every time.',
       ] },
@@ -991,6 +1031,37 @@ export const ARTICLES: Article[] = [
         'The key is kept on this computer, outside the books file, so it never goes into backups. It can only be changed on this computer, not from a phone.',
         'Statement lines, bill images and party names are sent to Anthropic when you ask Claude. The Settings card shows how many requests you made this month and roughly what they cost.',
       ] },
+    ],
+  },
+  {
+    id: 'claude-chat',
+    title: 'Ask Claude: the chat on every screen',
+    category: 'Everyday work',
+    summary: 'Ask questions about your books or the app, or tell Claude a task. Claude proposes drafts; you approve them.',
+    routes: ['/', '/assistant'],
+    body: [
+      { p: 'Click **Ask Claude** at the top of any screen (or press **Ctrl+J**). A chat opens on the right and stays open while you move around the app. It uses the same API key as the [Claude assistant](help:claude-assistant).' },
+      { h: 'What you can ask' },
+      { list: [
+        '**Your figures:** "Who owes us the most?", "What did we buy from Precious Enterprise this year?", "How much GST do we pay for November?". Claude looks the figures up in your books; it does not guess.',
+        '**How to do something:** "How do I send material for job work?". Claude reads this manual and gives the steps with a button to open the screen.',
+        '**Accounting and GST:** "What is ITC reversal under Rule 37?", "Why is my bank balance different from the statement?".',
+        '**This screen:** open an invoice, bill or challan and ask "Explain this" or "What is the next step?". Claude knows which document you are looking at.',
+      ] },
+      { h: 'Tasks' },
+      { steps: [
+        'Type what you need, for example "Quote Varahi Brass 50 brass bushes at ₹120" or "Make the invoice for challan DC/26-27/0012" or "Add Shree Metals as a vendor, GSTIN …".',
+        'Claude finds the customer, items and rates, and shows a card with the total. Nothing is saved yet.',
+        'Click **Approve and save draft**. The draft is saved like any draft you make yourself. **Reject** throws the card away.',
+        'Click **Open to check and post**, check the draft on the normal form, and post it yourself.',
+      ] },
+      { list: [
+        'Claude can propose drafts (any document, or the next document from an existing one) and new customers or vendors. It cannot post, cancel, delete or change anything that is already saved.',
+        'Approving goes through the same checks as the forms: your role, GST months already filed, numbering and stock rules all apply.',
+        'Roles that cannot see profit reports cannot ask Claude for them either.',
+        'Past chats are kept on this computer (the clock icon in the chat). Each question is sent to Anthropic with the figures Claude looks up; the Settings card shows the monthly cost.',
+      ] },
+      { tip: 'Be specific about who, what and when: "Varahi, 50 pcs B-12 at 120, delivery next Monday" gets a better draft than "make a quote".' },
     ],
   },
   {

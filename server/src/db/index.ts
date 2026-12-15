@@ -19,6 +19,7 @@ import { ensureUsersSchema } from '../engine/users.js';
 import { ensureAiSchema } from '../ai/schema.js';
 import { ensureTdsSchema } from '../engine/tds.js';
 import { ensureGstFilingTables } from '../engine/gstfiling.js';
+import { ensureTermsSchema } from '../engine/terms.js';
 
 export type DB = Database.Database;
 
@@ -93,6 +94,8 @@ export function migrate(db: DB) {
   ensureTdsSchema(db);
   // Idempotent: months whose GSTR-1 / 3B is filed (locks their documents).
   ensureGstFilingTables(db);
+  // Idempotent: grouped terms & conditions on documents, defaults per document type.
+  ensureTermsSchema(db);
 }
 
 /** Who made each change (the change log screen shows it). */

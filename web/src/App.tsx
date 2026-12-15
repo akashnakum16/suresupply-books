@@ -39,7 +39,9 @@ import ToursPage from './help/ToursPage';
 import { tourForPage } from './help/tours';
 import { MODULES, ROUTED_PATHS, locate, pageMatches } from './nav';
 import { SaveStatus } from './components/SaveStatus';
+import { ClaudeButton, ClaudeChat } from './components/ClaudeChat';
 import TracePage from './pages/Trace';
+import TraceFlowPage from './pages/TraceFlow';
 import DayBookPage from './pages/DayBook';
 import ChangeLogPage from './pages/ChangeLog';
 import RemindersPage from './pages/Reminders';
@@ -81,6 +83,7 @@ const PAGES: [string, ReactNode][] = [
   ['/files', <FilesPage />],
   ['/costing', <CostingPage />],
   ['/trace', <TracePage />],
+  ['/trace/flow', <TraceFlowPage />],
   ['/daybook', <DayBookPage />],
   ['/changelog', <ChangeLogPage />],
   ['/reminders', <RemindersPage />],
@@ -133,6 +136,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+S', 'Save draft (in a document)'],
   ['Ctrl+Enter', 'Save and post (in a document)'],
   ['F1', 'Help for this screen'],
+  ['Ctrl+J', 'Ask Claude (chat on any screen)'],
   ['Esc', 'Close a menu, dialog or tour'],
   ['Ctrl+/', 'Show this list'],
 ];
@@ -361,6 +365,7 @@ function Shell() {
   const nav = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
 
@@ -378,6 +383,9 @@ function Shell() {
       if ((e.ctrlKey || e.metaKey) && k === 'k') {
         e.preventDefault();
         document.getElementById('quick-search')?.focus();
+      } else if ((e.ctrlKey || e.metaKey) && k === 'j') {
+        e.preventDefault();
+        setChatOpen((o) => !o);
       } else if ((e.ctrlKey || e.metaKey) && k === '/') {
         e.preventDefault();
         setHelpOpen(true);
@@ -401,7 +409,7 @@ function Shell() {
   const monthLabel = new Date().toLocaleString('en-IN', { month: 'short' });
 
   return (
-    <div className="flex h-full">
+    <div className={cx('flex h-full', chatOpen && '2xl:pr-[440px]')}>
       {drawer && <div className="fixed inset-0 z-30 bg-slate-900/40 md:hidden" onClick={() => setDrawer(false)} />}
       <Sidebar onShortcuts={() => setHelpOpen(true)} fyLabel={fyLabel} drawer={drawer} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -418,6 +426,7 @@ function Shell() {
             )}
             <CompanySwitcher />
             <ChecksButton />
+            <ClaudeButton onClick={() => setChatOpen((o) => !o)} />
             <TourButton />
             <HelpButton />
             <NewMenu open={menuOpen} setOpen={setMenuOpen} />
@@ -439,6 +448,7 @@ function Shell() {
           </div>
         </main>
       </div>
+      <ClaudeChat open={chatOpen} onClose={() => setChatOpen(false)} />
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Keyboard shortcuts">
         <table className="w-full text-sm">
           <tbody>

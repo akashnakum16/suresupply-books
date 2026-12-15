@@ -7,6 +7,8 @@ import type { DB } from '../db/index.js';
  *  ai_suggestions: what Claude proposed (a bank line booking or a bill to enter), waiting for approval.
  *  ai_runs:        one row per request: task, model, tokens, time, error. Never the key or the prompt.
  *  ai_reviews:     the latest month-end review per month.
+ *  ai_chats:       chat panel conversations (the API messages, kept so a chat can continue).
+ *  ai_chat_actions: what Claude proposed in a chat (draft document, conversion, new party), waiting for approval.
  */
 export function ensureAiSchema(db: DB) {
   db.exec(`
@@ -44,5 +46,27 @@ export function ensureAiSchema(db: DB) {
       run_id     INTEGER REFERENCES ai_runs(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS ai_chats (
+      id         INTEGER PRIMARY KEY,
+      title      TEXT NOT NULL,
+      messages   TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS ai_chat_actions (
+      id          INTEGER PRIMARY KEY,
+      chat_id     INTEGER NOT NULL REFERENCES ai_chats(id) ON DELETE CASCADE,
+      tool_use_id TEXT NOT NULL,
+      kind        TEXT NOT NULL CHECK (kind IN ('document','convert','party')),
+      payload     TEXT NOT NULL,
+      summary     TEXT NOT NULL DEFAULT '',
+      preview     TEXT NOT NULL DEFAULT '{}',
+      status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      result      TEXT,
+      reported    INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      decided_at  TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ix_ai_chat_actions ON ai_chat_actions(chat_id);
   `);
 }

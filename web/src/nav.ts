@@ -31,7 +31,7 @@ export interface NavModule {
 export const MODULES: NavModule[] = [
   { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
   {
-    key: 'assistant', blurb: 'Claude drafts bank entries, reads vendor bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
+    key: 'assistant', blurb: 'Ask Claude anything from any screen (Ctrl+J). Claude drafts bank entries, reads bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
     label: 'Claude Assistant',
     icon: Sparkles,
     pages: [{ to: '/assistant', label: 'Monthly accounting' }],
@@ -79,13 +79,14 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'stock', blurb: 'What is in hand, lots, QC, batch trace, reorder list and adjustments.',
+    key: 'stock', blurb: 'What is in hand, lots, QC, batch trace and lot flow chart, reorder list and adjustments.',
     label: 'Stock',
     icon: Boxes,
     pages: [
       { to: '/stock', label: 'Stock & Lots' },
       { to: '/qc', label: 'Quality Check' },
       { to: '/trace', label: 'Batch Trace' },
+      { to: '/trace/flow', label: 'Lot Flow Chart' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
       { to: '/docs/ASSEMBLY', label: 'Assembly / Production' },

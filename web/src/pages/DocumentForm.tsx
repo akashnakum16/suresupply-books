@@ -1,4 +1,5 @@
-import { Attachments, flushPendingFiles } from '../components/Attachments';
+import { ATTACH_FOR, Attachments, flushPendingFiles } from '../components/Attachments';
+import { TERMS_TYPES, TermsEditor, groupsJson, parseGroups } from '../components/TermsEditor';
 import { DocHistory } from '../components/DocHistory';
 import { QuickBillButton } from '../components/QuickBill';
 import { SEND_DOC_TYPES, SendButton, SentNote } from '../components/SendDoc';
@@ -41,7 +42,17 @@ const sameUnit = (a?: string | null, b?: string | null) => !!a && !!b && a.trim(
 
 const blankLine = (): UiLine => ({ key: newKey(), item_id: null, account_id: null, description: '', hsn: '', uom: '', qty: 1, rate: 0, discount_pct: 0, gst_rate: 18, lot_no: '', direction: 1, skip_stock: 0 });
 
-function blankDoc(type: string, stateCode: string): Doc {
+/** The defaults for a new document of this type (Settings › Terms & conditions), as stored JSON. */
+function defaultTerms(settings: Record<string, string> | undefined, type: string): string | null {
+  if (!TERMS_TYPES.includes(type)) return null;
+  try {
+    return groupsJson(parseGroups(JSON.stringify((JSON.parse(settings?.terms_defaults || '{}') as Record<string, unknown>)[type] ?? [])));
+  } catch {
+    return '[]';
+  }
+}
+
+function blankDoc(type: string, stateCode: string, settings?: Record<string, string>): Doc {
   return {
     doc_type: type,
     doc_date: today(),
@@ -57,6 +68,7 @@ function blankDoc(type: string, stateCode: string): Doc {
     affects_stock: null,
     ship_to: '',
     terms: '',
+    terms_json: defaultTerms(settings, type),
     validity: '',
     transporter: '',
     vehicle_no: '',
@@ -146,7 +158,7 @@ export default function DocumentForm() {
       loadedKey.current = formKey;
     } else if (!id && settings.data && loadedKey.current !== formKey) {
       // Only once per screen: a settings refresh must not wipe a half-typed new document.
-      loadedDoc.current = blankDoc(type, companyState);
+      loadedDoc.current = blankDoc(type, companyState, settings.data);
       setDoc(loadedDoc.current);
       setLines([blankLine()]);
       setServerBase('new');
@@ -933,7 +945,7 @@ export default function DocumentForm() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Notes & delivery" className="md:col-span-2">
-          <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} /></div>
+          <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} {...(ATTACH_FOR[type] ?? { label: 'Supporting papers', hint: 'Optional.', optional: true })} /></div>
           <div className="grid grid-cols-2 gap-3">
             {billingAddresses.length > 1 && (
               <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">
@@ -965,8 +977,7 @@ export default function DocumentForm() {
               </>
             )}
             {type === 'QUOTATION' && <Field label="Validity"><Input value={doc.validity ?? ''} disabled={!editable} onChange={(e) => set('validity', e.target.value)} placeholder="30 days" /></Field>}
-            {priced && <Field label="Terms" className="col-span-2"><Input value={doc.terms ?? ''} disabled={!editable} onChange={(e) => set('terms', e.target.value)} placeholder="Payment / delivery terms" /></Field>}
-            <Field label="Internal notes" className="col-span-2">
+            <Field label={priced ? 'Internal notes (not printed)' : 'Remarks (printed on the challan)'} className="col-span-2" hint={priced ? 'For your own reference. Terms the customer or vendor should see go in Terms & conditions below.' : undefined}>
               <textarea className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50" rows={3} value={doc.notes ?? ''} disabled={!editable} onChange={(e) => set('notes', e.target.value)} />
             </Field>
           </div>
@@ -1025,6 +1036,27 @@ export default function DocumentForm() {
           </Card>
         )}
       </div>
+
+      {(TERMS_TYPES.includes(type) || !!doc.terms?.trim() || parseGroups(doc.terms_json).length > 0) && (
+        <Card
+          title="Terms & conditions"
+          tour="doc-terms"
+          actions={<span className="text-xs text-slate-500">{type === 'SALES_ORDER' ? "Type the customer's PO terms here; the challan and invoice made from this PO take them." : doc.against_id ? 'Taken from the document this was made from. Changes here apply to this document only.' : 'Starts from the defaults in Settings. Changes here apply to this document only.'}</span>}
+        >
+          <TermsEditor
+            value={parseGroups(doc.terms_json, doc.terms)}
+            readOnly={!editable}
+            onChange={(g) => setDoc((d) => (d ? { ...d, terms_json: groupsJson(g), terms: '' } : d))}
+            extra={
+              TERMS_TYPES.includes(type) ? (
+                <Button size="sm" variant="ghost" onClick={() => setDoc((d) => (d ? { ...d, terms_json: defaultTerms(settings.data, type), terms: '' } : d))}>
+                  Reset to the defaults
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
+      )}
 
       {doc.linked && doc.linked.length > 0 && (
         <Card title="Document trail">
