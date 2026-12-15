@@ -79,13 +79,14 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    key: 'stock', blurb: 'What is in hand, lots, QC, batch trace, reorder list and adjustments.',
+    key: 'stock', blurb: 'What is in hand, lots, QC, batch trace and lot flow chart, reorder list and adjustments.',
     label: 'Stock',
     icon: Boxes,
     pages: [
       { to: '/stock', label: 'Stock & Lots' },
       { to: '/qc', label: 'Quality Check' },
       { to: '/trace', label: 'Batch Trace' },
+      { to: '/trace/flow', label: 'Lot Flow Chart' },
       { to: '/reorder', label: 'Reorder Suggestions' },
       { to: '/docs/STOCK_ADJUSTMENT', label: 'Stock Adjustments' },
       { to: '/docs/ASSEMBLY', label: 'Assembly / Production' },
