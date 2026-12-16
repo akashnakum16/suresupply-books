@@ -252,7 +252,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           </Select>
         )}
       </div>
-      <Table>
+      <Table defaultSort={{ col: 0, dir: 'asc' }}>
         <thead>
           <tr><th>Code</th><th>Name</th>{!role && <th>Type</th>}<th>GSTIN</th><th>State</th><th>Billing address</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
         </thead>

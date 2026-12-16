@@ -124,7 +124,7 @@ export default function EwayBillsPage() {
       {!list.length ? (
         <Empty>No posted invoices or challans from the last 60 days are waiting for an e-way bill.</Empty>
       ) : (
-        <Table>
+        <Table sortable>
           <thead>
             <tr><th></th><th>Document</th><th>Party</th><th className="!text-right">Value</th><th>Vehicle no</th><th>Mode</th><th>Distance km</th><th>Party PIN</th><th>EWB no</th></tr>
           </thead>

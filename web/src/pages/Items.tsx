@@ -61,6 +61,9 @@ export default function Items() {
   const categories = useListValues('item_category');
   const uoms = useListValues('uom');
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  // Rows left showing after a column filter; "Tick all" ticks only those.
+  const [shownKeys, setShownKeys] = useState<string[] | null>(null);
+  const tickable = shownKeys ? rows.filter((i) => shownKeys.includes(String(i.id))) : rows;
   const bulk = async (k: Kind) => {
     const go = await ask({ title: `Mark ${picked.size} item(s) as ${KINDS.find((x) => x.kind === k)!.label.toLowerCase()}?`, body: KINDS.find((x) => x.kind === k)!.what + ' Items that still have stock in hand stay as goods.', buttons: [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Change', variant: 'primary' }] });
     if (go !== 'yes') return;
@@ -135,8 +138,8 @@ export default function Items() {
         )}
         <Link to="/lists" className="ml-auto text-xs text-brand-600 hover:underline">Edit categories and units</Link>
       </div>
-      <Table>
-        <thead><tr><th className="w-6"><input type="checkbox" aria-label="Tick all" checked={rows.length > 0 && rows.every((i) => picked.has(i.id))} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((i) => i.id)) : new Set())} /></th><th>Code</th><th>Name</th><th>Kind</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
+      <Table defaultSort={{ col: 1, dir: 'asc' }} onShownKeys={setShownKeys}>
+        <thead><tr><th className="w-6"><input type="checkbox" aria-label="Tick all" checked={tickable.length > 0 && tickable.every((i) => picked.has(i.id))} onChange={(e) => setPicked(e.target.checked ? new Set(tickable.map((i) => i.id)) : new Set())} /></th><th>Code</th><th>Name</th><th>Kind</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
         <tbody>
           {rows.map((i) => (
             <tr key={i.id} className={i.active ? '' : 'opacity-50'}>

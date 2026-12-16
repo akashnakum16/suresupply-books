@@ -183,6 +183,7 @@ function PartyBalances() {
   const T = ({ rows, title }: { rows: typeof data; title: string }) => (
     <Card title={`${title}: ₹${inr(Math.abs(rows.reduce((a, r) => a + r.balance, 0)))}`}>
       <Table>
+        <thead><tr><th>Party</th><th className="!text-right">Balance ₹</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}><td>{r.name}<div className="text-xs text-slate-400">{r.code} · last {fmtDate(r.last_entry)}</div></td><td className="num">{inr(Math.abs(r.balance))}</td></tr>

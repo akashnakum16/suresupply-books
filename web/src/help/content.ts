@@ -351,6 +351,28 @@ export const ARTICLES: Article[] = [
       ] },
     ],
   },
+  {
+    id: 'sort-filter',
+    title: 'Sort and filter any list',
+    category: 'Getting started',
+    summary: 'Excel-style drop-downs on column headings: A to Z, Z to A, and tick boxes to filter.',
+    body: [
+      { p: 'Every list and report table has a small arrow next to each column heading, like the filter button in Excel.' },
+      { steps: [
+        'Click the arrow next to a heading, for example **Code** or **Name**.',
+        'Pick **Sort A to Z** or **Sort Z to A**. Amount columns sort smallest to largest, and date columns oldest to newest.',
+        'To filter, untick the values you don\'t want, or type in **Search** to find values, then click **OK**.',
+        'A yellow bar above the table shows how many rows are hidden. Click **Clear all filters** to show everything again.',
+      ] },
+      { list: [
+        'Codes sort the way you count: V-1, V-2 … V-10, not V-1, V-10, V-2. Blank cells always go to the bottom.',
+        'The app remembers your sort for each list. Filters stay until you close the app.',
+        'Customers, vendors and items are listed by code until you choose another sort.',
+        'The heading arrow turns green when that column is sorted, and shows a funnel when it is filtered.',
+      ] },
+      { tip: 'Tables where you type, such as invoice lines and voucher lines, keep the order you entered and have no sort arrows.' },
+    ],
+  },
 
   // ───────────── Masters ─────────────
   {
