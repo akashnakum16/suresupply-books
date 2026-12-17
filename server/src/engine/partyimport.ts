@@ -26,6 +26,7 @@ export interface PartyRow {
   row: number;
   role: string;
   code: string;
+  new_code: string;
   name: string;
   gstin: string;
   pan: string;
@@ -47,6 +48,7 @@ export interface PartyRow {
 export const COLUMNS: { key: keyof Omit<PartyRow, 'row'>; label: string; width: number; help: string }[] = [
   { key: 'role', label: 'Role', width: 11, help: 'Vendor, Customer or Both. Blank = Vendor when importing on the Vendors screen, Customer on the Customers screen.' },
   { key: 'code', label: 'Code', width: 9, help: "The app's code (V-001 / C-001 or just 001). Leave blank for a new party: the next free code is given." },
+  { key: 'new_code', label: 'New code', width: 10, help: 'Only to renumber: the code this party should have from now on (V001, V-001 or 001). Code finds the party, New code changes it. A party that already holds that code moves to the next free code. Blank = keep the code.' },
   { key: 'name', label: 'Name', width: 34, help: 'Required. The firm name as you want it on bills.' },
   { key: 'gstin', label: 'GSTIN', width: 18, help: '15 characters. Checked with its check digit. Sets state and PAN by itself. In the app you can fetch the name and address from it row by row.' },
   { key: 'pan', label: 'PAN', width: 12, help: 'Only needed when there is no GSTIN.' },
@@ -179,7 +181,7 @@ export async function buildPartyTemplate(db: DB, opts: { role?: 'customer' | 've
 // ------------------------------------------------------------------ reading
 const ALIASES: Record<string, keyof Omit<PartyRow, 'row'>> = {
   role: 'role', type: 'role', 'party type': 'role',
-  code: 'code', 'vendor code': 'code', 'customer code': 'code', 'party code': 'code',
+  code: 'code', 'vendor code': 'code', 'customer code': 'code', 'party code': 'code', 'new code': 'new_code', 'new vendor code': 'new_code', 'new customer code': 'new_code',
   name: 'name', 'vendor name': 'name', 'customer name': 'name', 'party name': 'name', 'firm name': 'name',
   gstin: 'gstin', 'gst no': 'gstin', 'gst no.': 'gstin', 'gst number': 'gstin', gst: 'gstin',
   pan: 'pan', 'pan no': 'pan', state: 'state', 'state code': 'state',
@@ -233,6 +235,8 @@ export interface PreviewRow {
   name: string;
   action: RowAction;
   match?: { id: number; name: string; code: string };
+  /** Renumbering asked for by the New code column. */
+  recode?: { role: 'c' | 'v'; code: string; from: string | null };
   changes: string[];
   warnings: string[];
   errors: string[];
@@ -444,9 +448,14 @@ function planAll(db: DB, rows: PartyRow[], defaultRole: 'customer' | 'vendor') {
     c: new Set((db.prepare('SELECT customer_code AS c FROM parties WHERE customer_code IS NOT NULL').all() as { c: string }[]).map((x) => x.c)),
     v: new Set((db.prepare('SELECT vendor_code AS c FROM parties WHERE vendor_code IS NOT NULL').all() as { c: string }[]).map((x) => x.c)),
   };
+  // Codes the sheet gives out in New code are kept free for those rows.
+  for (const r of rows) {
+    const nc = parseNewCode(r.new_code);
+    if (nc) taken[nc.role ?? (defaultRole === 'customer' ? 'c' : 'v')].add(nc.code);
+  }
   // Two rows that match the same existing party are one firm twice.
   const matchedBy = new Map<number, number>();
-  return rows.map((r) => {
+  const plans = rows.map((r) => {
     const p = plan(db, all, r, defaultRole, seen, taken);
     if (p.match) {
       const prev = matchedBy.get(p.match.id);
@@ -459,6 +468,74 @@ function planAll(db: DB, rows: PartyRow[], defaultRole: 'customer' | 'vendor') {
     }
     return p;
   });
+  const moves = planRecodes(db, all, plans, defaultRole);
+  return Object.assign(plans, { moves });
+}
+
+/** "V001", "V-001", "c-12", "001" -> role (when a prefix says) and the stored code ("001"). */
+function parseNewCode(raw: string): { role: 'c' | 'v' | null; code: string } | null {
+  const t = String(raw ?? '').trim();
+  if (!t) return null;
+  const m = t.match(/^([CV])\s*-?\s*(.+)$/i);
+  const code = normCode(m ? m[2] : t);
+  return code ? { role: m ? (m[1].toUpperCase() === 'C' ? 'c' : 'v') : null, code } : null;
+}
+
+type Plan = ReturnType<typeof plan>;
+export interface Move { id: number; name: string; role: 'c' | 'v'; from: string; to: string }
+
+/**
+ * New code column: works out every renumbering at once, so codes can be swapped or shifted
+ * (Motexo V-040 -> V-002 while the party on V-002 moves on). A party that holds a wanted code and
+ * isn't renumbered itself moves to the next free code after all the codes in use.
+ */
+function planRecodes(db: DB, all: P[], plans: Plan[], defaultRole: 'customer' | 'vendor'): Move[] {
+  const col = (role: 'c' | 'v') => (role === 'c' ? 'customer_code' : 'vendor_code');
+  const wantedBy: Record<'c' | 'v', Map<string, Plan>> = { c: new Map(), v: new Map() };
+  const recoded: Record<'c' | 'v', Set<number>> = { c: new Set(), v: new Set() };
+  for (const p of plans) {
+    const nc = parseNewCode(p.out.input.new_code);
+    if (!nc || p.out.action === 'skip') continue;
+    const f = p.planned?.fields ?? {};
+    const isC = !!(p.match?.is_customer || f.is_customer);
+    const isV = !!(p.match?.is_vendor || f.is_vendor);
+    const role = nc.role ?? (isC && isV ? (defaultRole === 'customer' ? 'c' : 'v') : isC ? 'c' : 'v');
+    if ((role === 'c' && !isC) || (role === 'v' && !isV)) {
+      p.out.errors.push(`New code ${p.out.input.new_code} is a ${role === 'c' ? 'customer' : 'vendor'} code, but this party isn't a ${role === 'c' ? 'customer' : 'vendor'}`);
+      p.out.action = 'skip';
+      continue;
+    }
+    const prev = wantedBy[role].get(nc.code);
+    if (prev) {
+      p.out.errors.push(`Row ${prev.out.row} already takes new code ${role === 'c' ? 'C' : 'V'}-${nc.code}`);
+      p.out.action = 'skip';
+      continue;
+    }
+    const from = p.match ? ((p.match[col(role)] as string | null) ?? null) : ((f[col(role)] as string | undefined) ?? null);
+    if (from === nc.code) continue;
+    wantedBy[role].set(nc.code, p);
+    if (p.match) recoded[role].add(p.match.id);
+    p.out.recode = { role, code: nc.code, from };
+    p.out.changes.push(`code ${from ? `${role.toUpperCase()}-${from} ` : ''}→ ${role.toUpperCase()}-${nc.code}`);
+    if (p.match && p.out.action === 'same') p.out.action = 'update';
+  }
+  // Holders of a wanted code that aren't renumbered themselves move on.
+  const moves: Move[] = [];
+  for (const role of ['c', 'v'] as const) {
+    if (!wantedBy[role].size) continue;
+    const used = new Set<string>([...all.map((x) => x[col(role)] as string | null).filter((x): x is string => !!x), ...wantedBy[role].keys()]);
+    for (const p of plans) if (p.planned?.fields[col(role)]) used.add(String(p.planned.fields[col(role)]));
+    let next = Math.max(0, ...[...used].map((c) => (/^\d+$/.test(c) ? Number(c) : 0))) + 1;
+    for (const [code, p] of wantedBy[role]) {
+      const holder = all.find((x) => x[col(role)] === code);
+      if (!holder || holder.id === p.match?.id || recoded[role].has(holder.id)) continue;
+      const to = String(next++).padStart(3, '0');
+      moves.push({ id: holder.id, name: holder.name, role, from: code, to });
+      p.out.warnings.push(`${role.toUpperCase()}-${code} is ${holder.name}'s code now; ${holder.name} moves to ${role.toUpperCase()}-${to}`);
+    }
+  }
+  void db;
+  return moves;
 }
 
 export function summarise(rows: PreviewRow[]) {
@@ -486,6 +563,7 @@ export function applyPartyImport(db: DB, rows: PartyRow[], defaultRole: 'custome
   );
   const added: string[] = [];
   const updated: string[] = [];
+  const ids = new Map<number, number>();
   db.transaction(() => {
     for (const p of plans) {
       if (!p.planned || p.out.action === 'skip' || p.out.action === 'same') continue;
@@ -507,6 +585,7 @@ export function applyPartyImport(db: DB, rows: PartyRow[], defaultRole: 'custome
         id = Number(db.prepare(`INSERT INTO parties (${cols.join(',')}) VALUES (${cols.map((c) => '@' + c).join(',')})`).run(f).lastInsertRowid);
         added.push(p.out.name);
       }
+      ids.set(p.out.row, id);
       const a = p.planned.address;
       if (a) {
         const cur = db.prepare('SELECT id FROM party_addresses WHERE party_id = ? AND is_default_billing = 1').get(id) as { id: number } | undefined;
@@ -528,8 +607,20 @@ export function applyPartyImport(db: DB, rows: PartyRow[], defaultRole: 'custome
         db.prepare('UPDATE parties SET contact_person = ?, mobile = ?, email = ? WHERE id = ?').run(now.name, now.mobile, now.email, id);
       }
     }
+    // Renumbering: park every code that changes, then give out the new ones (so codes can swap).
+    const changes: { id: number; role: 'c' | 'v'; code: string }[] = [
+      ...plans.filter((p) => p.out.recode && ids.has(p.out.row)).map((p) => ({ id: ids.get(p.out.row)!, role: p.out.recode!.role, code: p.out.recode!.code })),
+      ...plans.moves.map((m) => ({ id: m.id, role: m.role, code: m.to })),
+    ];
+    const col = (role: 'c' | 'v') => (role === 'c' ? 'customer_code' : 'vendor_code');
+    for (const c of changes) db.prepare(`UPDATE parties SET ${col(c.role)} = ?, code = ? WHERE id = ?`).run(`~${c.role}${c.id}`, `~${c.role}${c.id}`, c.id);
+    for (const c of changes) db.prepare(`UPDATE parties SET ${col(c.role)} = ? WHERE id = ?`).run(c.code, c.id);
+    for (const id of new Set(changes.map((c) => c.id))) {
+      const p = db.prepare('SELECT customer_code, vendor_code FROM parties WHERE id = ?').get(id) as { customer_code: string | null; vendor_code: string | null };
+      db.prepare('UPDATE parties SET code = ? WHERE id = ?').run(internalCode(p.customer_code, p.vendor_code), id);
+    }
   })();
   const out = plans.map((p) => p.out);
-  audit(db, 'import', 'parties', null, { added: added.length, updated: updated.length, skipped: out.filter((r) => r.action === 'skip').length });
+  audit(db, 'import', 'parties', null, { recoded: out.filter((r) => r.recode).length, moved: plans.moves.map((m) => `${m.name} ${m.from}->${m.to}`), added: added.length, updated: updated.length, skipped: out.filter((r) => r.action === 'skip').length });
   return { added, updated, unchanged: out.filter((r) => r.action === 'same').length, skipped: out.filter((r) => r.action === 'skip'), warnings: out.filter((r) => r.warnings.length && r.action !== 'skip') };
 }

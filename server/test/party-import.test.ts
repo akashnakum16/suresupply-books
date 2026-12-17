@@ -10,7 +10,7 @@ beforeEach(() => {
 });
 const G1 = '24AAACR5055K1ZD';
 const row = (r: number, o: Partial<PartyRow>): PartyRow => ({
-  row: r, role: '', code: '', name: '', gstin: '', pan: '', state: '', line1: '', line2: '', city: '', pincode: '', contact_person: '', mobile: '',
+  row: r, role: '', code: '', new_code: '', name: '', gstin: '', pan: '', state: '', line1: '', line2: '', city: '', pincode: '', contact_person: '', mobile: '',
   email: '', payment_terms: '', vendor_type: '', credit_limit: '', notes: '', active: '', ...o,
 });
 const party = (name: string) => db.prepare('SELECT * FROM parties WHERE name = ?').get(name) as Record<string, unknown>;
@@ -91,6 +91,34 @@ describe('customers and vendors from Excel', () => {
     expect(other[0]).toMatchObject({ name: 'MNC International', mobile: '9408924572', gstin: '24ABGFM4889C1Z5.', city: 'Rajkot', code: 'V001' });
   });
 
+  it('renumbers with the New code column: swaps, shifts and moves the party in the way', () => {
+    // App order: Kamlesh V-001, Retailez V-002, Motexo V-003, MNC V-004.
+    applyPartyImport(db, ['Kamlesh', 'Retailez', 'Motexo', 'MNC'].map((n, i) => row(i + 2, { name: n })), 'vendor');
+    expect(party('Motexo').vendor_code).toBe('003');
+    const rows = [
+      row(2, { code: 'V-004', new_code: 'V001', name: 'MNC' }),
+      row(3, { code: 'V-003', new_code: 'V-002', name: 'Motexo' }),
+      row(4, { name: 'New Vendor', new_code: '010' }),
+    ];
+    const p = previewPartyImport(db, rows, 'vendor');
+    expect(p.rows[0]).toMatchObject({ action: 'update', recode: { role: 'v', code: '001', from: '004' } });
+    expect(p.rows[0].warnings.join()).toMatch(/Kamlesh moves to V-011/);
+    expect(p.rows[1].warnings.join()).toMatch(/Retailez moves to V-012/);
+    applyPartyImport(db, rows, 'vendor');
+    const codes = Object.fromEntries((db.prepare('SELECT name, vendor_code, code FROM parties').all() as { name: string; vendor_code: string; code: string }[]).map((x) => [x.name, [x.vendor_code, x.code]]));
+    expect(codes).toEqual({ Kamlesh: ['011', 'V011'], Retailez: ['012', 'V012'], Motexo: ['002', 'V002'], MNC: ['001', 'V001'], 'New Vendor': ['010', 'V010'] });
+    // Same sheet again: nothing to do.
+    expect(previewPartyImport(db, rows.map((r) => ({ ...r, code: r.new_code })), 'vendor').summary).toMatchObject({ update: 0, add: 0, same: 3 });
+  });
+
+  it('refuses two rows wanting the same new code, and a customer code on a vendor', () => {
+    applyPartyImport(db, [row(2, { name: 'A' }), row(3, { name: 'B' })], 'vendor');
+    const p = previewPartyImport(db, [row(2, { name: 'A', new_code: 'V005' }), row(3, { name: 'B', new_code: 'V-005' }), row(4, { name: 'C', role: 'Vendor', new_code: 'C-001' })], 'vendor');
+    expect(p.rows[1]).toMatchObject({ action: 'skip' });
+    expect(p.rows[1].errors[0]).toMatch(/Row 2 already takes/);
+    expect(p.rows[2].errors[0]).toMatch(/isn't a customer/);
+  });
+
   it('splits phone numbers', () => {
     expect(splitPhones('91 8390252520 ,91 8888880179')).toMatchObject({ mobile: '8390252520', others: ['8888880179'] });
     expect(splitPhones('+919824230059').mobile).toBe('9824230059');
@@ -103,7 +131,7 @@ describe('customers and vendors from Excel', () => {
     expect(t.headers['content-type']).toContain('spreadsheetml');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(t.rawPayload as unknown as ArrayBuffer);
-    wb.getWorksheet('Parties')!.addRow(['', '', 'Acme Engineering', G1]);
+    wb.getWorksheet('Parties')!.addRow(['', '', '', 'Acme Engineering', G1]);
     const file = Buffer.from(await wb.xlsx.writeBuffer());
     const boundary = '----x';
     const body = Buffer.concat([

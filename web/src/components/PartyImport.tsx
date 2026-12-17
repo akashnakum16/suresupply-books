@@ -8,7 +8,7 @@ import { toast } from './Feedback';
 
 type Role = 'customer' | 'vendor';
 export interface PartyRow {
-  row: number; role: string; code: string; name: string; gstin: string; pan: string; state: string; line1: string; line2: string; city: string; pincode: string;
+  row: number; role: string; code: string; new_code: string; name: string; gstin: string; pan: string; state: string; line1: string; line2: string; city: string; pincode: string;
   contact_person: string; mobile: string; email: string; payment_terms: string; vendor_type: string; credit_limit: string; notes: string; active: string;
 }
 interface PreviewRow {
@@ -161,6 +161,7 @@ export function PartyImport({ open, onClose, role }: { open: boolean; onClose: (
               <li>Download the template, or the template with your current {label} in it to correct them in Excel.</li>
               <li>Fill one row per firm. Only the name is needed. Blank cells keep what the app already has.</li>
               <li>Choose the file. You see every row before anything is saved, and can fetch name and address from each GSTIN.</li>
+              <li>To renumber, keep the app's code in <b>Code</b> and type the code you want in <b>New code</b>. A party already holding that code moves to the next free one.</li>
             </ol>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => void download(`/api/parties/import-template?role=${role}`).catch((e) => setErr((e as Error).message))}><Download size={14} /> Blank template</Button>
