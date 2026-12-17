@@ -73,7 +73,7 @@ export default function ReorderPage() {
       {q.data && !q.data.length ? (
         <Empty>Nothing to reorder. Every item with a reorder level or recent usage has enough stock.</Empty>
       ) : (
-        <Table>
+        <Table sortable>
           <thead>
             <tr><th></th><th>Item</th><th>Status</th><th className="!text-right">In hand</th><th className="!text-right">At vendor + on order</th><th className="!text-right">Use / day</th><th className="!text-right">Days left</th><th>Order qty</th><th>Vendor</th><th>Last bought</th></tr>
           </thead>

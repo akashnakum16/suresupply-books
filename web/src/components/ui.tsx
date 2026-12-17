@@ -2,6 +2,7 @@ import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, ty
 import { FileDown, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { locate } from '../nav';
+import { SmartTable } from './TableTools';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -196,12 +197,17 @@ export function Pill({ tone, children }: { tone: string; children: ReactNode }) 
   return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ring-1 ring-inset', PILL[tone] ?? PILL.info)}>{children}</span>;
 }
 
-export function Table({ children, className, tour }: { children: ReactNode; className?: string; tour?: string }) {
+/**
+ * Every data table. Column headers get an Excel-style drop-down (sort A to Z / Z to A,
+ * tick values to filter); see TableTools.tsx. `plain` turns that off, `defaultSort`
+ * picks the order shown before the user chooses one.
+ */
+export function Table({ children, className, tour, plain, defaultSort, sortable, onShownKeys }: { children: ReactNode; className?: string; tour?: string; plain?: boolean; defaultSort?: { col: number; dir: 'asc' | 'desc' }; sortable?: boolean; onShownKeys?: (keys: string[] | null) => void }) {
   return (
     <div className={cx('overflow-auto rounded-xl border border-line bg-white', className)} data-tour={tour}>
-      <table className="w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_td:first-child]:pl-3.5 [&_td:last-child]:pr-3.5 [&_th]:px-2.5 [&_th]:py-2.5 [&_th:first-child]:pl-3.5 [&_th:last-child]:pr-3.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600 [&_th]:whitespace-nowrap [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-[1] [&_thead]:bg-slate-50 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100 [&_tbody_tr:hover]:bg-slate-50/70 [&_.num]:tabular-nums">
+      <SmartTable plain={plain} defaultSort={defaultSort} sortable={sortable} onShownKeys={onShownKeys} tableClass="w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_td:first-child]:pl-3.5 [&_td:last-child]:pr-3.5 [&_th]:px-2.5 [&_th]:py-2.5 [&_th:first-child]:pl-3.5 [&_th:last-child]:pr-3.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-slate-600 [&_th]:whitespace-nowrap [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-[1] [&_thead]:bg-slate-50 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100 [&_tbody_tr:hover]:bg-slate-50/70 [&_.num]:tabular-nums">
         {children}
-      </table>
+      </SmartTable>
     </div>
   );
 }
