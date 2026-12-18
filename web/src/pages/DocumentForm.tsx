@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, ArrowLeft } from 'lucide-react';
 import { api, ApiError, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
-import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, statusLabel, Select, Table, Tabs } from '../components/ui';
 import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
@@ -399,7 +399,9 @@ export default function DocumentForm() {
       return true;
     } catch (e) {
       setError((e as Error).message);
-      toast(<><b>Not saved.</b> {(e as Error).message}</>, 'error');
+      const m = (e as Error).message;
+      // Posting refused after the in-progress copy was saved: the work is safe, only the post failed.
+      toast(m.startsWith('Saved as in progress') ? m : <><b>Not saved.</b> {m}</>, 'error');
       return false;
     } finally {
       setBusy(false);
@@ -432,12 +434,12 @@ export default function DocumentForm() {
                 title: 'Over the credit limit',
                 body: d.credit?.message ?? e.message,
                 buttons: [
-                  { key: 'no', label: 'Keep as draft' },
+                  { key: 'no', label: 'Keep in progress' },
                   { key: 'yes', label: 'Post anyway', variant: 'primary' },
                 ],
                 cancelKey: 'no',
               });
-              if (k !== 'yes') throw new Error('over the credit limit. You chose to keep it as a draft.');
+              if (k !== 'yes') throw new Error('over the credit limit. You chose to keep it in progress.');
               return await api.post<{ warnings: string[] }>(`/api/documents/${res.id}/post`, { confirm_credit: true });
             }
           };
@@ -447,12 +449,12 @@ export default function DocumentForm() {
           toast(text, r.warnings.length ? 'warn' : 'ok');
         } catch (e) {
           await refresh(res.id);
-          throw new Error(`Saved as a draft, but not posted: ${(e as Error).message}`);
+          throw new Error(`Saved as in progress, but not posted: ${(e as Error).message}`);
         }
       } else {
-        const text = `Draft saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It is not in the books until you post it.`;
+        const text = `Saved as in progress at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It is not in the books until you post it.`;
         setNotice(res.credit?.message ? { tone: 'warn', text: `${text} Credit limit: ${res.credit.message}` } : { tone: 'ok', text });
-        toast('Draft saved.');
+        toast('Saved as in progress.');
       }
       await refresh(res.id);
     }, andPost ? 'Posting…' : 'Saving…');
@@ -473,7 +475,7 @@ export default function DocumentForm() {
     run(async () => {
       const r = await api.post<{ id: number }>(`/api/documents/${id}/convert`, { to, date: today(), with: mergeTo === to ? mergeWith : [] });
       await qc.invalidateQueries({ queryKey: ['documents'] });
-      toast(`${meta.data?.docTypes[to]?.label ?? 'Document'} created as a draft.`);
+      toast(`${meta.data?.docTypes[to]?.label ?? 'Document'} created, in progress.`);
       guard.allowNextNavigation();
       nav(`/docs/${to}/${r.id}`);
     });
@@ -531,8 +533,8 @@ export default function DocumentForm() {
     <div className="space-y-4">
       <PageHeader
         title={doc.doc_no ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
-        badge={<Pill tone={doc.status ?? 'draft'}>{doc.status ?? 'draft'}</Pill>}
-        subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'Ctrl+S saves a draft. Ctrl+Enter posts it.' : undefined}
+        badge={<Pill tone={doc.status ?? 'draft'}>{statusLabel(doc.status)}</Pill>}
+        subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'In progress: not in the books yet. Ctrl+S saves what you have, even half filled. Ctrl+Enter posts it.' : undefined}
         actions={
           <>
             <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
@@ -544,7 +546,7 @@ export default function DocumentForm() {
             {id && doc.status === 'posted' && !!doc.party_id && SEND_DOC_TYPES.includes(type) && <SendButton id={Number(id)} disabled={busy} />}
             {doc.status === 'posted' && can('post') && <Button disabled={busy} onClick={amend}><Undo2 size={15} /> Amend</Button>}
             {doc.status === 'posted' && can('post') && <Button variant="danger" disabled={busy} onClick={cancelDoc}><Ban size={15} /> Cancel</Button>}
-            {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete draft</Button>}
+            {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
           </>
         }
       />
@@ -573,7 +575,7 @@ export default function DocumentForm() {
       {id && doc.status && doc.status !== 'draft' && <SentNote id={Number(id)} />}
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
-      {dirty && !notice && !error && <p className="text-xs text-amber-700">Unsaved changes. Press Save draft (Ctrl+S) to keep them.</p>}
+      {dirty && !notice && !error && <p className="text-xs text-amber-700">Unsaved changes. Press Save as in progress (Ctrl+S) to keep them, even if the form is not complete.</p>}
 
       {doc.status !== 'draft' && doc.status && targets.length > 0 && doc.status === 'posted' && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
@@ -1069,7 +1071,7 @@ export default function DocumentForm() {
                   <td><Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.id}`}>{d.doc_no}</Link></td>
                   <td>{fmtDate(d.doc_date)}</td>
                   <td className="num">{inr(d.total)}</td>
-                  <td><Pill tone={d.status}>{d.status}</Pill></td>
+                  <td><Pill tone={d.status}>{statusLabel(d.status)}</Pill></td>
                 </tr>
               ))}
             </tbody>
@@ -1099,7 +1101,7 @@ export default function DocumentForm() {
       {editable && (
         <div className="sticky bottom-0 z-10 -mx-7 -mb-10 flex flex-wrap items-center justify-end gap-2.5 border-t border-line bg-white px-7 py-3">
           {priced && <span className="mr-auto text-[13px] text-slate-600">Total <b className="text-base text-ink tabular-nums">₹{inr(grand)}</b></span>}
-          <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft · Ctrl+S</Button>
+          <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save as in progress · Ctrl+S</Button>
           {can('post') && <Button data-tour="doc-post" variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save and post · Ctrl+Enter</Button>}
         </div>
       )}

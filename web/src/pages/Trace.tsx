@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Network, Printer, Search } from 'lucide-react';
 import { api, fmtDate, qty } from '../api';
 import { useMeta } from '../hooks';
-import { Button, Card, Input, PageHeader, Pill, Table } from '../components/ui';
+import { Button, Card, Input, PageHeader, Pill, statusLabel, Table } from '../components/ui';
 import { QcPill } from './Stock';
 
 interface Hit {
@@ -170,7 +170,7 @@ function DocView({ id }: { id: number }) {
   return (
     <div className="space-y-4">
       <Card title={<>{label(d.doc_type)} <Link className="text-brand-600" to={`/docs/${d.doc_type}/${d.id}`}>{d.doc_no}</Link></>}>
-        <div className="text-sm text-slate-600">{fmtDate(d.doc_date)} · {d.party_name}{d.party_ref ? ` · their ref ${d.party_ref}` : ''}{d.status !== 'posted' && <> · <Pill tone={d.status}>{d.status}</Pill></>}</div>
+        <div className="text-sm text-slate-600">{fmtDate(d.doc_date)} · {d.party_name}{d.party_ref ? ` · their ref ${d.party_ref}` : ''}{d.status !== 'posted' && <> · <Pill tone={d.status}>{statusLabel(d.status)}</Pill></>}</div>
       </Card>
       {!data.lines.length && <div className="text-sm text-slate-500">This document has no stock items.</div>}
       {data.lines.map((l) => (

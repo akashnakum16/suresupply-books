@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
 import { useAccounts, useMeta, useParties } from '../hooks';
-import { Alert, Button, Card, Field, Input, PageHeader, Pill, Select, Table } from '../components/ui';
+import { Alert, Button, Card, Field, Input, PageHeader, Pill, statusLabel, Select, Table } from '../components/ui';
 import { Combo } from '../components/Combo';
 import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
@@ -283,7 +283,7 @@ export default function VoucherForm() {
           await after(res.id);
           throw e;
         }
-      } else setNotice({ tone: 'ok', text: 'Draft saved.' });
+      } else setNotice({ tone: 'ok', text: 'Saved as in progress. It is not in the books until you post it.' });
       await after(res.id);
     });
   const vLabel = `${info?.label ?? 'voucher'} ${doc?.doc_no ?? ''}`.trim();
@@ -312,12 +312,12 @@ export default function VoucherForm() {
     <div className="space-y-4">
       <PageHeader
         title={doc ? `${info.label} ${doc.doc_no}` : `New ${info.label}`}
-        badge={doc ? <Pill tone={doc.status}>{doc.status}</Pill> : undefined}
+        badge={doc ? <Pill tone={doc.status}>{statusLabel(doc.status)}</Pill> : undefined}
         subtitle={doc?.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc?.status === 'cancelled' ? 'Cancelled' : undefined}
         actions={
           <>
             <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
-            {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save draft</Button>}
+            {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save as in progress</Button>}
             {editable && can('post') && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
             {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}
             {id && <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}><Printer size={15} /> Print / PDF</Button>}

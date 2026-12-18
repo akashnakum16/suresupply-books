@@ -51,7 +51,7 @@ export function useDebouncedWrite(active: boolean, write: () => void, deps: unkn
 
 let guardSeq = 0;
 
-export function useUnsavedChanges(o: { id?: string; label: string; dirty: boolean; onSave?: () => Promise<boolean>; onDiscard?: () => void }) {
+export function useUnsavedChanges(o: { id?: string; label: string; dirty: boolean; onSave?: () => Promise<boolean>; onDiscard?: () => void; onKeep?: () => Promise<boolean> }) {
   const idRef = useRef(o.id ?? `form${++guardSeq}`);
   const bypass = useRef(false);
   const latest = useRef(o);
@@ -88,6 +88,7 @@ export function useUnsavedChanges(o: { id?: string; label: string; dirty: boolea
         buttons: [
           { key: 'stay', label: 'Stay here', variant: 'ghost' },
           { key: 'discard', label: 'Leave without saving', variant: 'danger' },
+          ...(cur.onKeep ? [{ key: 'draft', label: 'Save as in progress', variant: 'ghost' as const }] : []),
           ...(cur.onSave ? [{ key: 'save', label: 'Save and leave', variant: 'primary' as const }] : []),
         ],
         cancelKey: 'stay',
@@ -98,8 +99,8 @@ export function useUnsavedChanges(o: { id?: string; label: string; dirty: boolea
         cur.onDiscard?.();
         saveStore.setDirty(idRef.current, null);
         b.proceed();
-      } else if (choice === 'save' && cur.onSave) {
-        const ok = await cur.onSave();
+      } else if ((choice === 'save' && cur.onSave) || (choice === 'draft' && cur.onKeep)) {
+        const ok = await (choice === 'draft' ? cur.onKeep! : cur.onSave!)();
         const b2 = blockerRef.current;
         if (b2.state !== 'blocked') return;
         if (ok) {

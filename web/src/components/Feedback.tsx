@@ -118,14 +118,21 @@ function AskHost() {
 }
 
 /** Asks before throwing away unsaved edits. Resolves true when it is fine to close. */
-export async function confirmDiscard(dirty: boolean | undefined): Promise<boolean> {
+export async function confirmDiscard(dirty: boolean | undefined, onKeep?: () => Promise<boolean>): Promise<boolean> {
   if (!dirty) return true;
   const k = await ask({
     title: 'Discard your changes?',
-    body: 'You changed this form but did not save it.',
-    buttons: [{ key: 'keep', label: 'Keep editing', variant: 'ghost' }, { key: 'discard', label: 'Discard changes', variant: 'danger' }],
+    body: onKeep
+      ? 'You changed this form but did not save it. Save as in progress keeps it exactly as typed, to finish later; it is not in your masters or books until you submit it.'
+      : 'You changed this form but did not save it.',
+    buttons: [
+      { key: 'keep', label: 'Keep editing', variant: 'ghost' },
+      { key: 'discard', label: 'Discard changes', variant: 'danger' },
+      ...(onKeep ? [{ key: 'draft', label: 'Save as in progress', variant: 'primary' as const }] : []),
+    ],
     cancelKey: 'keep',
   });
+  if (k === 'draft' && onKeep) return onKeep();
   return k === 'discard';
 }
 

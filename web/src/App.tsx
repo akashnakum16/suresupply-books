@@ -133,7 +133,7 @@ const SHORTCUTS: [string, string][] = [
   ['Alt+S', 'New tax invoice'],
   ['Alt+P', 'New purchase bill'],
   ['Alt+G', 'New material inward (GRN)'],
-  ['Ctrl+S', 'Save draft (in a document)'],
+  ['Ctrl+S', 'Save as in progress (in a document)'],
   ['Ctrl+Enter', 'Save and post (in a document)'],
   ['F1', 'Help for this screen'],
   ['Ctrl+J', 'Ask Claude (chat on any screen)'],

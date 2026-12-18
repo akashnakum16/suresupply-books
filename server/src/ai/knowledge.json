@@ -441,7 +441,7 @@
    "category": "Getting started",
    "summary": "Work without the mouse.",
    "routes": [],
-   "text": "- **Ctrl+K**: search\n- **Alt+N**: New document menu\n- **Alt+S**: new tax invoice · **Alt+P**: new purchase bill · **Alt+G**: new material inward (GRN)\n- **Ctrl+S**: save draft · **Ctrl+Enter**: save and post\n- **F1**: help for this screen · **Ctrl+/**: all shortcuts\n- **Esc**: close a menu, dialog or tour"
+   "text": "- **Ctrl+K**: search\n- **Alt+N**: New document menu\n- **Alt+S**: new tax invoice · **Alt+P**: new purchase bill · **Alt+G**: new material inward (GRN)\n- **Ctrl+S**: save as in progress · **Ctrl+Enter**: save and post\n- **F1**: help for this screen · **Ctrl+/**: all shortcuts\n- **Esc**: close a menu, dialog or tour"
   },
   {
    "id": "sort-filter",
@@ -514,7 +514,7 @@
     "/customers",
     "/docs/SALES_INVOICE"
    ],
-   "text": "1. Open [Customers](/customers) and click the customer.\n2. Type the **Credit limit ₹**. Leave it blank for no limit. The box beside it shows what they owe now and how much of the limit is left.\n3. Save.\n\nWhen you post a tax invoice, the app adds the invoice total to what the customer already owes (opening balance plus posted invoices, less receipts and credit notes). If that is over the limit, it asks first. Click **Post anyway** to post, or **Keep as draft** to hold the invoice.\n\nTip: This is a warning, not a block. Saving a draft that goes over the limit also shows the warning at the top of the form."
+   "text": "1. Open [Customers](/customers) and click the customer.\n2. Type the **Credit limit ₹**. Leave it blank for no limit. The box beside it shows what they owe now and how much of the limit is left.\n3. Save.\n\nWhen you post a tax invoice, the app adds the invoice total to what the customer already owes (opening balance plus posted invoices, less receipts and credit notes). If that is over the limit, it asks first. Click **Post anyway** to post, or **Keep in progress** to hold the invoice.\n\nTip: This is a warning, not a block. Saving a draft that goes over the limit also shows the warning at the top of the form."
   },
   {
    "id": "customer-price-list",
@@ -916,13 +916,20 @@
   },
   {
    "id": "draft-post-cancel",
-   "title": "Drafts, posting, amending and cancelling",
+   "title": "In progress, posting, amending and cancelling",
    "category": "Everyday work",
-   "summary": "How a document moves from draft to the books, and how to fix one.",
+   "summary": "Save any form half filled as \"In progress\", finish it later, then post or save it for real.",
    "routes": [
-    "/docs"
+    "/docs",
+    "/parties",
+    "/customers",
+    "/vendors",
+    "/items",
+    "/accounts",
+    "/fixed-assets",
+    "/employees"
    ],
-   "text": "- **Save draft (Ctrl+S):** keeps your work without touching accounts or stock. Drafts are listed in the checks until posted.\n- **Save & post (Ctrl+Enter):** writes the accounting and stock entries. The guard rails run here.\n- **Amend:** reopens a posted document as a draft so you can correct it. Its entries are removed until you post again.\n- **Cancel:** keeps the document but reverses its entries, with your reason recorded.\n- **Delete:** only for drafts.\n\nWarning: Documents dated on or before **Books locked up to** cannot be posted, amended or cancelled. Unlock in Settings only if your CA agrees."
+   "text": "You never have to finish a form in one go, or throw it away. Every entry form can be saved half filled as **In progress** and finished later. Nothing in progress reaches your books, GST returns or stock.\n\n## Invoices, bills, challans, orders and vouchers\n\n- **Save as in progress (Ctrl+S):** keeps what you typed, even with no party, no quantity or no amount yet. The status shows **In progress**. It is not in the books.\n- **Save & post (Ctrl+Enter):** this is the submit. It checks the form is complete (party, items, quantities, amounts) and writes the accounting, GST and stock entries.\n- **Amend:** reopens a posted document so you can correct it. Its entries are removed until you post again.\n- **Cancel:** keeps the document but reverses its entries, with your reason recorded.\n- **Delete:** only for documents still in progress.\n\n## Customers, vendors, items, ledger heads, assets and employees\n\n- **Save as in progress:** keeps the form exactly as typed, even with the name or code missing. It shows in an amber **In progress** box at the top of the list.\n- **Continue:** opens it again where you left off. Fill in what is missing and press **Save** to add it to your masters. The in-progress copy is then removed.\n- Closing a form or leaving the screen with unsaved changes also offers **Save as in progress**.\n- A data entry user can keep a new customer or item in progress; an accountant or the owner then checks it and saves it.\n\nTip: The Home page lists everything in progress, forms and documents, so nothing half done is forgotten.\n\nWarning: Documents dated on or before **Books locked up to** cannot be posted, amended or cancelled. Unlock in Settings only if your CA agrees."
   },
   {
    "id": "checks",
@@ -932,7 +939,7 @@
    "routes": [
     "/"
    ],
-   "text": "The checks button and the dashboard banner run the same checks as the v16 Control Panel.\n\n- **Items at negative stock (red):** more went out than came in. Record the missing GRN or bill, or fix the dates.\n- **Draft documents not posted:** open each and post or delete it.\n- **Delivery challans not fully invoiced:** bill them from the challan.\n- **Material inward not yet billed:** enter the vendor bills.\n- **Returnable material overdue:** follow up with the vendor or adjust stock.\n\nTip: Click any check on the dashboard to jump to the records behind it."
+   "text": "The checks button and the dashboard banner run the same checks as the v16 Control Panel.\n\n- **Items at negative stock (red):** more went out than came in. Record the missing GRN or bill, or fix the dates.\n- **Documents in progress (not posted):** open each and post or delete it.\n- **Delivery challans not fully invoiced:** bill them from the challan.\n- **Material inward not yet billed:** enter the vendor bills.\n- **Returnable material overdue:** follow up with the vendor or adjust stock.\n\nTip: Click any check on the dashboard to jump to the records behind it."
   },
   {
    "id": "routine",

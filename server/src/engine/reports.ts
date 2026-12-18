@@ -162,7 +162,7 @@ export function controlChecks(db: DB) {
   const itc = itcAtRisk(db, today).summary;
   return [
     { key: 'negative_stock', label: 'Items at negative stock', count: negative, level: 'hard' },
-    { key: 'drafts', label: 'Draft documents not posted', count: drafts, level: 'soft' },
+    { key: 'drafts', label: 'Documents in progress (not posted)', count: drafts, level: 'soft' },
     { key: 'uninvoiced_challans', label: 'Delivery challans not fully invoiced', count: uninvoicedChallans, level: 'soft' },
     { key: 'unbilled_grn', label: 'Material inward not yet billed', count: unbilledGrn, level: 'soft' },
     { key: 'returns_without_credit_note', label: 'Returned goods with no credit note yet', count: returnsNoCn, level: 'soft' },
