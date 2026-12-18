@@ -39,7 +39,7 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
     fields: [['print_copies', 'Tax invoice copies', 'copies'], ['print_signature', 'Print stamp and signature on posted documents', 'yn'], ['print_mode', 'Print mode', 'print'], ['letterhead_top_cm', 'Letterhead top margin (cm)'], ['letterhead_bottom_cm', 'Letterhead bottom margin (cm)'], ['archive_root', 'Archive folder for PDFs (e.g. Z:\\SureSupply\\Archive; blank = Documents\\SureSupplyBooks\\Archive)'], ['auto_archive_pdf', 'Save PDF automatically when posting', 'yn']],
   },
   {
-    title: 'Email account for sending documents (optional)',
+    title: 'Email account: send documents, read POs and quotes (optional)',
     fields: [
       ['smtp_host', 'Mail server (SMTP), e.g. smtp.gmail.com. Blank = Send opens your own mail program instead.'],
       ['smtp_port', 'Port (587, or 465 with SSL)', 'short'],
@@ -47,6 +47,7 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
       ['smtp_user', 'Email address / user name'],
       ['smtp_pass', 'App password (for Gmail: Google Account > Security > App passwords)', 'password'],
       ['smtp_from_name', 'Sender name (blank = company name)'],
+      ['imap_host', 'Incoming mail server (IMAP) for Sales › From email. Blank = worked out from the SMTP server (smtp.gmail.com → imap.gmail.com). Read-only: nothing is deleted or marked read.'],
     ],
   },
   {
@@ -364,6 +365,7 @@ function TermsDefaults({ value, onChange }: { value: string; onChange: (v: strin
       {tab === 'SALES_ORDER' && <p className="mb-2 text-xs text-slate-500">Usually left empty: type the customer&apos;s own terms on each customer PO.</p>}
       <TermsEditor
         value={groups}
+        suggestFor={tab}
         onChange={(g) => put(tab, g)}
         extra={
           <>

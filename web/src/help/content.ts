@@ -117,6 +117,26 @@ export const ARTICLES: Article[] = [
     ],
   },
   {
+    id: 'email-po-quotes',
+    title: 'Customer POs and vendor quotations that come by email',
+    category: 'Sales',
+    summary: 'Turn an emailed PO or quotation into a draft, with the email kept on it.',
+    routes: ['/email'],
+    body: [
+      { p: 'Customers often confirm an order, and vendors send rates, only by email. **Sales › From email** turns that mail into a draft **Customer PO** or **Vendor Quotation**. The email and its attachments are saved on the draft.' },
+      { steps: [
+        'Pick **Customer PO** or **Vendor quotation**.',
+        'Drop the email: in Gmail open it, then **⋮ › Download message** and drop the .eml file. Or drop the PDF / photo of the PO, or paste the mail text.',
+        'Leave the party blank to have it found from the sender\'s email (the party\'s email or a contact\'s, or the same company domain), or pick it.',
+        'Click **Make … draft**. With a Claude key, Claude reads the mail and its PDF and fills their reference number, items, quantities, rates and the terms as short Commercial / Technical points. Without a key you type the lines; the mail text is in the notes.',
+        'Check the draft against the email, pick any item Claude could not match, and post.',
+      ] },
+      { p: '**Your mailbox:** fill the mail server, address and app password in Settings › Email account (the same ones Send by email uses). The page then lists recent mail from your customers and vendors with one-click **Customer PO** / **Vendor quote** buttons. The app only reads the inbox: nothing is deleted, moved or marked as read. Mail already brought in shows its document number.' },
+      { tip: 'Gmail: turn on 2-Step Verification, make an app password (Google Account › Security › App passwords) and check IMAP is on in Gmail settings. Outlook / Microsoft 365 mailboxes that block app passwords: drop the PDF or paste the text instead.' },
+      { p: 'A tax invoice made from the Customer PO, or a purchase order made from the Vendor Quotation, takes its terms. See [Terms & conditions](help:terms-and-attachments).' },
+    ],
+  },
+  {
     id: 'terms-and-attachments',
     title: 'Terms & conditions, notes and attached files',
     category: 'Reports and printing',
@@ -129,7 +149,10 @@ export const ARTICLES: Article[] = [
         'Every new document of that type starts with a copy of its defaults. Change, add or remove points on the document; that changes only that document.',
         'On a **Customer PO**, type (or paste) the customer\'s own terms. Pasting several lines makes one point per line.',
         'A challan or tax invoice made from that Customer PO takes the PO\'s terms. A direct invoice (no PO) starts with the invoice defaults. **Reset to the defaults** on the document brings the defaults back.',
+        'A purchase order made from a **Vendor Quotation** takes the vendor\'s terms the same way.',
       ] },
+      { p: '**Suggestions:** click **Suggestions** under any terms box (and in Settings) for ready one-line points, at most 14 words each, in Commercial and Technical. Click a line to add it to its group, or **add all**; edit it after if needed.' },
+      { p: '**Take terms from…:** on an invoice, proforma or Customer PO typed directly (not made with Create next document), the app offers the customer\'s latest quotation, PI or PO that has terms: **Use its terms** replaces yours, **Add to these** adds the points you don\'t have. A purchase order offers the vendor\'s quotations. The button lists every earlier one to pick from.' },
       { p: '**Internal notes** on invoices, quotations, POs and bills are for you only and are not printed. On challans (no prices) the box is **Remarks** and prints on the challan.' },
       { list: [
         '**Attach the paper you received:** customer\'s PO on a Customer PO, vendor\'s bill on a Purchase Bill, vendor\'s challan on Material Inward and Inward Notes, the customer\'s papers on a Credit Note or Goods Return, the bill or receipt on an expense or payment.',
@@ -632,10 +655,11 @@ export const ARTICLES: Article[] = [
     title: 'The purchase flow: PO to bill',
     category: 'Purchases',
     summary: 'Purchase Order → Material Inward (GRN) → Purchase Bill.',
-    routes: ['/docs/PURCHASE_ORDER', '/docs/GRN'],
+    routes: ['/docs/VENDOR_QUOTATION', '/docs/PURCHASE_ORDER', '/docs/GRN'],
     body: [
       { steps: [
-        '**Purchase Order:** + New › Purchase Order. Vendor, items, rates. Post and Print / PDF to send.',
+        "**Vendor Quotation (optional):** + New › Vendor Quotation, or Sales › [From email](/email) when the rates came by email. Type the vendor's quote number, items, rates and their terms. It moves no stock and no money.",
+        '**Purchase Order:** + New › Purchase Order, or open the vendor quotation and **Create next document › Purchase Order** (it takes the rates, the quote number and the terms). Vendor, items, rates. Post and Print / PDF to send.',
         "**Material Inward (GRN):** when goods arrive, open the PO and **Create next document › Material Inward (GRN)**. Enter the quantity received, the vendor's challan number and a lot number. Stock goes up now.",
         "**Purchase Bill:** when the vendor's bill arrives, open the GRN and **Create next document › Purchase Bill**. Enter the vendor's bill number and date.",
       ] },

@@ -760,7 +760,13 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
 
   const nos = srcs.map((s) => s.doc_no).join(', ');
   const partyRef =
-    src.doc_type === 'SALES_ORDER' || src.doc_type === 'DELIVERY_CHALLAN' ? src.party_ref : src.doc_type === 'OUTWARD_CHALLAN' ? null : src.doc_no;
+    src.doc_type === 'SALES_ORDER' || src.doc_type === 'DELIVERY_CHALLAN'
+      ? src.party_ref
+      : src.doc_type === 'OUTWARD_CHALLAN'
+        ? null
+        : src.doc_type === 'VENDOR_QUOTATION'
+          ? src.party_ref || src.doc_no
+          : src.doc_no;
   // A challan is often made without GST; the invoice for approved goods must carry GST.
   let gstMode: GstMode =
     (src.doc_type === 'OUTWARD_CHALLAN' && target === 'SALES_INVOICE' && src.gst_mode === 'non_gst') || (src.doc_type === 'MATERIAL_OUT' && target === 'GRN') ? 'gst' : src.gst_mode;

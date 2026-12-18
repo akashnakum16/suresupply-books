@@ -1,5 +1,6 @@
 import { ATTACH_FOR, Attachments, flushPendingFiles } from '../components/Attachments';
 import { TERMS_TYPES, TermsEditor, groupsJson, parseGroups } from '../components/TermsEditor';
+import { TermsFrom } from '../components/TermsFrom';
 import { DocHistory } from '../components/DocHistory';
 import { QuickBillButton } from '../components/QuickBill';
 import { SEND_DOC_TYPES, SendButton, SentNote } from '../components/SendDoc';
@@ -37,7 +38,7 @@ let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
 
 /** Documents whose lines can be entered in the item's purchase unit (e.g. Kg for an item stocked in Nos). */
-const PURCHASE_UNIT_TYPES = ['PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
+const PURCHASE_UNIT_TYPES = ['VENDOR_QUOTATION', 'PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
 const sameUnit = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const blankLine = (): UiLine => ({ key: newKey(), item_id: null, account_id: null, description: '', hsn: '', uom: '', qty: 1, rate: 0, discount_pct: 0, gst_rate: 18, lot_no: '', direction: 1, skip_stock: 0 });
@@ -1041,18 +1042,40 @@ export default function DocumentForm() {
         <Card
           title="Terms & conditions"
           tour="doc-terms"
-          actions={<span className="text-xs text-slate-500">{type === 'SALES_ORDER' ? "Type the customer's PO terms here; the challan and invoice made from this PO take them." : doc.against_id ? 'Taken from the document this was made from. Changes here apply to this document only.' : 'Starts from the defaults in Settings. Changes here apply to this document only.'}</span>}
+          actions={<span className="text-xs text-slate-500">{type === 'SALES_ORDER' ? "Type the customer's PO terms here; the challan and invoice made from this PO take them." : type === 'VENDOR_QUOTATION' ? "The vendor's terms. A purchase order made from this quotation takes them." : doc.against_id ? 'Taken from the document this was made from. Changes here apply to this document only.' : 'Starts from the defaults in Settings. Changes here apply to this document only.'}</span>}
         >
+          {editable && !doc.against_id && (
+            <TermsFrom
+              hint
+              docType={type}
+              partyId={doc.party_id}
+              docId={id ? Number(id) : null}
+              value={parseGroups(doc.terms_json, doc.terms)}
+              onChange={(g) => setDoc((d) => (d ? { ...d, terms_json: groupsJson(g), terms: '' } : d))}
+            />
+          )}
           <TermsEditor
             value={parseGroups(doc.terms_json, doc.terms)}
             readOnly={!editable}
+            suggestFor={TERMS_TYPES.includes(type) ? type : undefined}
             onChange={(g) => setDoc((d) => (d ? { ...d, terms_json: groupsJson(g), terms: '' } : d))}
             extra={
-              TERMS_TYPES.includes(type) ? (
-                <Button size="sm" variant="ghost" onClick={() => setDoc((d) => (d ? { ...d, terms_json: defaultTerms(settings.data, type), terms: '' } : d))}>
-                  Reset to the defaults
-                </Button>
-              ) : undefined
+              <>
+                {editable && !!doc.against_id && (
+                  <TermsFrom
+                    docType={type}
+                    partyId={doc.party_id}
+                    docId={id ? Number(id) : null}
+                    value={parseGroups(doc.terms_json, doc.terms)}
+                    onChange={(g) => setDoc((d) => (d ? { ...d, terms_json: groupsJson(g), terms: '' } : d))}
+                  />
+                )}
+                {TERMS_TYPES.includes(type) && (
+                  <Button size="sm" variant="ghost" onClick={() => setDoc((d) => (d ? { ...d, terms_json: defaultTerms(settings.data, type), terms: '' } : d))}>
+                    Reset to the defaults
+                  </Button>
+                )}
+              </>
             }
           />
         </Card>

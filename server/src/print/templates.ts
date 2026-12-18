@@ -30,6 +30,7 @@ const PRINT_TITLES: Record<string, string> = {
   CREDIT_NOTE: 'CREDIT NOTE',
   CUSTOMER_RETURN: 'GOODS RETURN NOTE',
   PURCHASE_ORDER: 'PURCHASE ORDER',
+  VENDOR_QUOTATION: 'VENDOR QUOTATION (RECEIVED)',
   GRN: 'GOODS RECEIPT NOTE',
   PURCHASE_BILL: 'PURCHASE VOUCHER',
   VENDOR_DEBIT_NOTE: 'DEBIT NOTE',
@@ -43,7 +44,7 @@ const PRINT_TITLES: Record<string, string> = {
 
 const ARCHIVE_FOLDERS: Record<string, string> = {
   SALES_INVOICE: 'Tax Invoices', PROFORMA: 'Proforma Invoices', QUOTATION: 'Quotations', SALES_ORDER: 'Customer POs',
-  DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders',
+  DELIVERY_CHALLAN: 'Delivery Challans', CREDIT_NOTE: 'Credit Notes', CUSTOMER_RETURN: 'Customer Returns', PURCHASE_ORDER: 'Purchase Orders', VENDOR_QUOTATION: 'Vendor Quotations',
   GRN: 'Material Inward', PURCHASE_BILL: 'Purchase Bills', VENDOR_DEBIT_NOTE: 'Debit Notes', MATERIAL_OUT: 'Material Out Challans',
   MATERIAL_IN: 'Material Inward', STOCK_ADJUSTMENT: 'Stock Adjustments', ASSEMBLY: 'Assembly',
   MISC_INWARD: 'Inward Notes (Non-stock)', OUTWARD_CHALLAN: 'Outward Challans',

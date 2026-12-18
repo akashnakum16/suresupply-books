@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import DocumentList from './pages/DocumentList';
 import { DocFormRoute } from './money/VoucherForm';
 import AssistantPage from './pages/Assistant';
+import { EmailInPage } from './pages/EmailIn';
 import Banking from './money/Banking';
 import Books from './money/Books';
 import GstReturns from './money/GstReturns';
@@ -91,6 +92,7 @@ const PAGES: [string, ReactNode][] = [
   ['/users', <UsersPage />],
   ['/companies', <CompaniesPage />],
   ['/assistant', <AssistantPage />],
+  ['/email', <EmailInPage />],
 ];
 for (const [p] of PAGES) ROUTED_PATHS.add(p);
 
@@ -105,6 +107,7 @@ const NEW_MENU: { group: string; items: { type: string; label: string; key?: str
     { type: 'CREDIT_NOTE', label: 'Credit Note' },
   ] },
   { group: 'Purchases', items: [
+    { type: 'VENDOR_QUOTATION', label: 'Vendor Quotation' },
     { type: 'PURCHASE_ORDER', label: 'Purchase Order' },
     { type: 'GRN', label: 'Material Inward (GRN)', key: 'Alt+G' },
     { type: 'MISC_INWARD', label: 'Inward Note (Non-stock)' },

@@ -43,6 +43,8 @@ import { registerMasterRoutes } from './routes/masters.js';
 import { registerUsers } from './routes/users.js';
 import { registerCompanies } from './routes/companies.js';
 import { registerAiRoutes } from './routes/ai.js';
+import { registerTermsMail } from './routes/termsmail.js';
+import type { MailboxFactory } from './engine/mailin.js';
 import { sdkClient, type ClientFactory } from './ai/claude.js';
 import { fileKeyStore, memoryKeyStore, type KeyStore } from './ai/keystore.js';
 import { saveAddresses, saveContacts } from './engine/addresses.js';
@@ -62,6 +64,8 @@ export interface AppOptions {
   registryDir?: string;
   /** Claude assistant: where the API key is kept, and the API client (tests pass fakes). */
   ai?: { keys?: KeyStore; client?: ClientFactory };
+  /** The mailbox for customer POs / vendor quotes by email (tests pass a fake one). */
+  mailbox?: MailboxFactory;
 }
 
 const PARTY_FIELDS = ['code', 'customer_code', 'vendor_code', 'name', 'is_customer', 'is_vendor', 'gstin', 'pan', 'state', 'state_code', 'address', 'ship_to', 'contact_person', 'mobile', 'email', 'payment_terms', 'opening_balance', 'notes', 'active', 'vendor_class', 'credit_limit'];
@@ -443,11 +447,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   registerMoneyRoutes(app, db);
-  registerAiRoutes(app, {
+  const aiCtx = {
     db,
     keys: opts.ai?.keys ?? (opts.system ? fileKeyStore(opts.system.dataDir) : memoryKeyStore()),
     client: opts.ai?.client ?? sdkClient,
-  });
+  };
+  registerAiRoutes(app, aiCtx);
+  registerTermsMail(app, aiCtx, opts.mailbox);
   registerCosting(app, db);
   registerReporting(app, db);
   registerReminders(app, db);
