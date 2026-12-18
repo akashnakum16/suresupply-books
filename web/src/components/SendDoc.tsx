@@ -30,6 +30,11 @@ interface Preview {
   whatsapp_text: string;
   recipients: Recipient[];
   smtp: boolean;
+  side: 'sales' | 'purchase';
+  /** The mailbox it goes out from (sales@ or vendors@). */
+  from: string | null;
+  /** CC preset for this side (Settings › Email account). */
+  cc: string;
   pdf_path: string | null;
   pdf_name: string | null;
   sends: SendRow[];
@@ -102,6 +107,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const pv = usePreview(id);
   const [channel, setChannel] = useState<Channel>('email');
   const [to, setTo] = useState({ email: '', whatsapp: '' });
+  const [cc, setCc] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [waText, setWaText] = useState('');
@@ -112,6 +118,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
   useEffect(() => {
     if (!p) return;
     setSubject(p.subject);
+    setCc(p.cc ?? '');
     setBody(p.body);
     setWaText(p.whatsapp_text);
     const email = p.recipients.find((r) => r.email)?.email ?? '';
@@ -127,7 +134,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
     return v ? [{ value: v, label: `${r.label}: ${v}` }] : [];
   });
 
-  const send = async () => {
+  const send = async (via: 'app' | 'mail_app' = 'app') => {
     setErr('');
     setBusy(true);
     try {
@@ -137,6 +144,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
       const r = await api.post<SendResult>(`/api/documents/${id}/send`, {
         channel,
         to: to[channel],
+        ...(channel === 'email' ? { cc, via } : {}),
         subject,
         body: channel === 'email' ? body : waText,
       });
@@ -154,7 +162,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
           'info',
           9000,
         );
-      } else toast(`Emailed to ${r.to} with the PDF attached.`);
+      } else toast(`Emailed${p?.from ? ` from ${p.from}` : ''} to ${r.to} with the PDF attached.`);
       await qc.invalidateQueries({ queryKey: ['send', id] });
       onClose();
     } catch (e) {
@@ -197,6 +205,9 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
           </Field>
           {channel === 'email' ? (
             <>
+              <Field label="CC" hint={p.side === 'purchase' ? 'Preset for vendor emails in Settings › Email account. Change it here for this email.' : 'Preset for customer emails in Settings › Email account. Change it here for this email.'}>
+                <Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="colleague@yourcompany.in" />
+              </Field>
               <Field label="Subject">
                 <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
               </Field>
@@ -205,7 +216,7 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
               </Field>
               <p className="text-xs text-slate-500">
                 {p.smtp
-                  ? 'Sent from the mail account in Settings, with the PDF attached.'
+                  ? `Sent from ${p.from ?? 'the mail account in Settings'}, with the PDF attached. "Open in mail app" fills a new mail in your own mail program (e.g. Zoho Mail desktop) instead.`
                   : 'No mail account is set up in Settings, so your mail program opens with this filled in and the PDF\'s folder is shown: attach the PDF and press send there.'}
               </p>
             </>
@@ -220,6 +231,9 @@ function SendDialog({ id, onClose }: { id: number; onClose: () => void }) {
           {!desktop() && <p className="text-xs text-amber-700">In a browser the app can't save the PDF for you. Use Print / PDF first if you need to attach it.</p>}
           <div className="flex justify-end gap-2">
             <Button onClick={onClose}>Cancel</Button>
+            {channel === 'email' && p.smtp && (
+              <Button disabled={busy || !p.sendable || !to.email.trim()} onClick={() => void send('mail_app')}>Open in mail app</Button>
+            )}
             <Button variant="primary" disabled={busy || !p.sendable || !to[channel].trim()} onClick={() => void send()}>
               {channel === 'email' ? <Mail size={15} /> : <MessageCircle size={15} />}
               {busy ? 'Sending…' : channel === 'email' ? (p.smtp ? 'Send email' : 'Open in mail program') : 'Open WhatsApp'}

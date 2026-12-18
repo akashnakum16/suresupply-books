@@ -41,13 +41,17 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Email account: send documents, read POs and quotes (optional)',
     fields: [
-      ['smtp_host', 'Mail server (SMTP), e.g. smtp.gmail.com. Blank = Send opens your own mail program instead.'],
-      ['smtp_port', 'Port (587, or 465 with SSL)', 'short'],
+      ['smtp_host', 'Outgoing mail server (SMTP), e.g. smtppro.zoho.in. Blank = Send opens your own mail program instead.'],
+      ['smtp_port', 'Port (465 with SSL, or 587)', 'short'],
       ['smtp_secure', 'SSL from the start (port 465)', 'yn'],
-      ['smtp_user', 'Email address / user name'],
-      ['smtp_pass', 'App password (for Gmail: Google Account > Security > App passwords)', 'password'],
+      ['imap_host', 'Incoming mail server (IMAP) for Sales › From email, e.g. imappro.zoho.in. Blank = worked out from the outgoing one. Read-only: nothing is deleted or marked read.'],
+      ['smtp_user', 'Sales mailbox: customer documents go out from here and customer POs are read from it (e.g. sales@…)'],
+      ['smtp_pass', 'Its app password (Zoho: My Account › Security › App Passwords)', 'password'],
+      ['purchase_mail_user', 'Vendor mailbox: POs and debit notes go out from here and vendor quotes are read from it (e.g. vendors@…). Blank = use the sales mailbox.'],
+      ['purchase_mail_pass', 'Its app password', 'password'],
       ['smtp_from_name', 'Sender name (blank = company name)'],
-      ['imap_host', 'Incoming mail server (IMAP) for Sales › From email. Blank = worked out from the SMTP server (smtp.gmail.com → imap.gmail.com). Read-only: nothing is deleted or marked read.'],
+      ['send_cc_sales', 'CC on customer emails (filled in on every send; you can change it there)'],
+      ['send_cc_purchase', 'CC on vendor emails'],
     ],
   },
   {
@@ -83,7 +87,7 @@ export default function SettingsPage() {
     loaded.current = s.data;
   }, [s.data]);
   // Only the fields shown on this page count as unsaved changes (Data & backups saves its own).
-  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'smtp_pass_clear', 'logo_data', 'stamp_data', 'signature_data', 'terms_defaults', 'invoice_declaration', ...SEND_TEMPLATES.map(([k]) => k)];
+  const shown = [...GROUPS.flatMap((g) => g.fields.map(([k]) => k)), 'smtp_pass_clear', 'purchase_mail_pass_clear', 'logo_data', 'stamp_data', 'signature_data', 'terms_defaults', 'invoice_declaration', ...SEND_TEMPLATES.map(([k]) => k)];
   const dirty = !!s.data && shown.some((k) => (form[k] ?? '') !== (s.data[k] ?? ''));
   useUnsavedChanges({ label: 'Settings', dirty, onSave: () => save() });
   useEffect(() => {
@@ -106,7 +110,7 @@ export default function SettingsPage() {
       for (const k of shown) body[k] = form[k] ?? '';
       await api.put('/api/settings', body);
       // The password is never sent back; clear what was typed so the page doesn't look unsaved.
-      setForm((f) => ({ ...f, smtp_pass: '', smtp_pass_clear: '' }));
+      setForm((f) => ({ ...f, smtp_pass: '', smtp_pass_clear: '', purchase_mail_pass: '', purchase_mail_pass_clear: '' }));
       await qc.invalidateQueries({ queryKey: ['settings'] });
       setMsg(`Settings saved at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`);
       saveStore.markSaved('Settings');
@@ -179,11 +183,11 @@ export default function SettingsPage() {
                         type="password"
                         autoComplete="new-password"
                         value={form[k] ?? ''}
-                        placeholder={form.smtp_pass_clear === 'Y' ? 'Will be removed when you save' : s.data?.smtp_pass_set === 'Y' ? 'Saved. Type a new one to change it.' : 'Not set'}
-                        onChange={(e) => setForm({ ...form, [k]: e.target.value, smtp_pass_clear: '' })}
+                        placeholder={form[`${k}_clear`] === 'Y' ? 'Will be removed when you save' : s.data?.[`${k}_set`] === 'Y' ? 'Saved. Type a new one to change it.' : 'Not set'}
+                        onChange={(e) => setForm({ ...form, [k]: e.target.value, [`${k}_clear`]: '' })}
                       />
-                      {s.data?.smtp_pass_set === 'Y' && form.smtp_pass_clear !== 'Y' && (
-                        <Button size="sm" variant="ghost" onClick={() => setForm({ ...form, [k]: '', smtp_pass_clear: 'Y' })}>Remove</Button>
+                      {s.data?.[`${k}_set`] === 'Y' && form[`${k}_clear`] !== 'Y' && (
+                        <Button size="sm" variant="ghost" onClick={() => setForm({ ...form, [k]: '', [`${k}_clear`]: 'Y' })}>Remove</Button>
                       )}
                     </div>
                   ) : (
@@ -192,6 +196,31 @@ export default function SettingsPage() {
                 </Field>
               ))}
             </div>
+            {g.title.startsWith('Email account') && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      smtp_host: 'smtppro.zoho.in',
+                      smtp_port: '465',
+                      smtp_secure: 'Y',
+                      imap_host: 'imappro.zoho.in',
+                      smtp_user: f.smtp_user || 'sales@suresupply.in',
+                      purchase_mail_user: f.purchase_mail_user || 'vendors@suresupply.in',
+                      send_cc_sales: f.send_cc_sales || 'payal.nakum@suresupply.in',
+                      send_cc_purchase: f.send_cc_purchase || 'deval.barsopia@suresupply.in, payal.nakum@suresupply.in',
+                    }))
+                  }
+                >
+                  Fill in Zoho Mail (India)
+                </Button>
+                <span className="text-xs text-slate-500">
+                  Fills the Zoho servers, sales@ and vendors@, and the CCs. Then type each mailbox&apos;s app password and Save. Free Zoho plans use smtp.zoho.in / imap.zoho.in instead; Zoho Mail › Settings › Mail Accounts shows yours. Turn on IMAP access there too.
+                </span>
+              </div>
+            )}
           </Card>
         ))}
         <PhoneAccessCard />

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { UserError } from '../engine/documents.js';
 import { TERM_SUGGESTIONS } from '../engine/termsuggest.js';
 import { termsSources } from '../engine/terms.js';
-import { inboxConfig, inboxMessage, imapMailbox, listInbox, parseEmail, pastedEmail, type InEmail, type MailboxFactory } from '../engine/mailin.js';
+import { inboxConfig, inboxMessage, imapMailbox, listInbox, parseEmail, pastedEmail, type InEmail, type MailboxFactory, type MailboxName } from '../engine/mailin.js';
 import { emailToDraft, type EmailDocType } from '../ai/emaildoc.js';
 import type { AiContext } from '../ai/claude.js';
 
@@ -20,18 +20,23 @@ export function registerTermsMail(app: FastifyInstance, ctx: AiContext, mailbox:
   });
 
   // ---- email in ----
+  const boxOf = (v: unknown): MailboxName => (v === 'purchase' ? 'purchase' : 'sales');
   app.get('/api/email/status', async () => {
-    const cfg = inboxConfig(db);
-    return { mailbox: cfg ? { host: cfg.host, user: cfg.user } : null, claude: !!ctx.keys.get() };
+    const at = (b: MailboxName) => {
+      const cfg = inboxConfig(db, b);
+      return cfg ? { host: cfg.host, user: cfg.user } : null;
+    };
+    const sales = at('sales');
+    return { mailbox: sales, mailboxes: { sales, purchase: at('purchase') }, claude: !!ctx.keys.get() };
   });
   app.get('/api/email/inbox', async (req) => {
-    const q = req.query as { days?: string; all?: string };
-    return listInbox(db, mailbox, { days: Number(q.days) || 14, all: q.all === '1' });
+    const q = req.query as { days?: string; all?: string; box?: string };
+    return listInbox(db, mailbox, { days: Number(q.days) || 14, all: q.all === '1', box: boxOf(q.box) });
   });
   app.post('/api/email/inbox/:uid/import', async (req) => {
     const uid = Number((req.params as { uid: string }).uid);
-    const b = (req.body ?? {}) as { as?: EmailDocType; party_id?: number | null; claude?: boolean };
-    const mail = await inboxMessage(db, mailbox, uid);
+    const b = (req.body ?? {}) as { as?: EmailDocType; party_id?: number | null; claude?: boolean; box?: string };
+    const mail = await inboxMessage(db, mailbox, uid, boxOf(b.box));
     return emailToDraft(ctx, mail, b.as as EmailDocType, { partyId: b.party_id ?? null, mailboxUid: uid, useClaude: b.claude !== false });
   });
   /** A dropped file (.eml, PDF or photo of the PO / quote) or pasted text. Multipart: file?, text?, subject?, as, party_id?, claude? */

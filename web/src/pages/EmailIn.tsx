@@ -10,6 +10,8 @@ import { Combo } from '../components/Combo';
 import { toast } from '../components/Feedback';
 
 type As = 'SALES_ORDER' | 'VENDOR_QUOTATION';
+type Box = 'sales' | 'purchase';
+interface Status { mailbox: { host: string; user: string } | null; mailboxes: Record<Box, { host: string; user: string } | null>; claude: boolean }
 interface Result { document_id: number; doc_type: As; read_by_claude: boolean; checks: string[] }
 interface Row {
   uid: number;
@@ -88,7 +90,7 @@ function DropCard({ claude }: { claude: boolean }) {
       >
         <Upload size={20} className="text-slate-400" />
         <div className="text-[13px] font-medium text-slate-700">Drop the email (.eml) or the PDF / photo of the {as === 'SALES_ORDER' ? 'PO' : 'quotation'} here, or click to choose</div>
-        <div className="text-xs text-slate-500">Gmail: open the mail › ⋮ › Download message (.eml). Outlook: paste the mail text below and drop its PDF.</div>
+        <div className="text-xs text-slate-500">Zoho Mail: open the mail › More actions › Export as EML (or drag the mail out of the Zoho desktop app). Gmail: ⋮ › Download message. Otherwise paste the text below and drop its PDF.</div>
         <input ref={input} type="file" multiple hidden accept=".eml,.pdf,.png,.jpg,.jpeg,.webp,message/rfc822,application/pdf,image/*" onChange={(e) => { setFiles((x) => [...x, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
       </div>
       {files.length > 0 && (
@@ -123,15 +125,16 @@ function DropCard({ claude }: { claude: boolean }) {
   );
 }
 
-function MailboxCard({ status }: { status: { mailbox: { host: string; user: string } | null; claude: boolean } }) {
+function MailboxCard({ status }: { status: Status }) {
+  const [box, setBox] = useState<Box>('sales');
   const [days, setDays] = useState('14');
   const [all, setAll] = useState(false);
   const [busyUid, setBusyUid] = useState<number | null>(null);
   const [err, setErr] = useState('');
   const open = useOpenDraft();
   const q = useQuery({
-    queryKey: ['email-inbox', days, all],
-    queryFn: () => api.get<{ configured: boolean; rows: Row[] }>(`/api/email/inbox?days=${days}${all ? '&all=1' : ''}`),
+    queryKey: ['email-inbox', box, days, all],
+    queryFn: () => api.get<{ configured: boolean; rows: Row[] }>(`/api/email/inbox?box=${box}&days=${days}${all ? '&all=1' : ''}`),
     enabled: !!status.mailbox,
     retry: false,
     staleTime: 60_000,
@@ -140,7 +143,7 @@ function MailboxCard({ status }: { status: { mailbox: { host: string; user: stri
     setErr('');
     setBusyUid(r.uid);
     try {
-      open(await api.post<Result>(`/api/email/inbox/${r.uid}/import`, { as, party_id: r.party_id }));
+      open(await api.post<Result>(`/api/email/inbox/${r.uid}/import`, { as, party_id: r.party_id, box }));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -154,7 +157,7 @@ function MailboxCard({ status }: { status: { mailbox: { host: string; user: stri
           <Inbox size={20} className="mt-0.5 shrink-0 text-slate-400" />
           <div className="space-y-1.5">
             <p>Connect the mailbox to see recent mail from your customers and vendors here and turn a PO or quotation into a draft in one click. The app only reads: nothing is deleted, moved or marked as read.</p>
-            <p>It uses the same email address and app password as <b>Send by email</b>. In <Link className="text-brand-700 underline" to="/settings">Settings</Link> › Email account, fill the mail server, address and app password. For Gmail: turn on 2-Step Verification, make an app password (Google Account › Security › App passwords) and make sure IMAP is on in Gmail settings.</p>
+            <p>It uses the same mailboxes and app passwords as <b>Send by email</b>: sales@ for customer POs, vendors@ for vendor quotations. In <Link className="text-brand-700 underline" to="/settings">Settings</Link> › Email account click <b>Fill in Zoho Mail (India)</b>, type each mailbox&apos;s app password (Zoho: My Account › Security › App Passwords) and save. Also turn on IMAP access in Zoho Mail › Settings › Mail Accounts.</p>
           </div>
         </div>
       </Card>
@@ -163,7 +166,17 @@ function MailboxCard({ status }: { status: { mailbox: { host: string; user: stri
   const rows = q.data?.rows ?? [];
   return (
     <Card
-      title={`Mailbox: ${status.mailbox.user}`}
+      title={
+        status.mailboxes.purchase ? (
+          <Tabs
+            tabs={[['sales', status.mailbox.user], ['purchase', status.mailboxes.purchase.user]] as const}
+            value={box}
+            onChange={(b) => setBox(b)}
+          />
+        ) : (
+          `Mailbox: ${status.mailbox.user}`
+        )
+      }
       tour="email-inbox"
       actions={
         <div className="flex items-center gap-2">
@@ -209,8 +222,8 @@ function MailboxCard({ status }: { status: { mailbox: { host: string; user: stri
                     </Link>
                   ) : (
                     <span className="inline-flex gap-1.5">
-                      {(r.is_customer || !r.party_id) && <Button size="sm" variant={r.is_customer ? 'primary' : 'secondary'} disabled={busyUid != null} onClick={() => void bring(r, 'SALES_ORDER')}>{busyUid === r.uid ? 'Reading…' : 'Customer PO'}</Button>}
-                      {(r.is_vendor || !r.party_id) && <Button size="sm" variant={r.is_vendor && !r.is_customer ? 'primary' : 'secondary'} disabled={busyUid != null} onClick={() => void bring(r, 'VENDOR_QUOTATION')}>{busyUid === r.uid ? 'Reading…' : 'Vendor quote'}</Button>}
+                      {(r.is_customer || !r.party_id) && <Button size="sm" variant={box === 'sales' && (r.is_customer || !r.party_id) ? 'primary' : 'secondary'} disabled={busyUid != null} onClick={() => void bring(r, 'SALES_ORDER')}>{busyUid === r.uid ? 'Reading…' : 'Customer PO'}</Button>}
+                      {(r.is_vendor || !r.party_id) && <Button size="sm" variant={box === 'purchase' && (r.is_vendor || !r.party_id) ? 'primary' : 'secondary'} disabled={busyUid != null} onClick={() => void bring(r, 'VENDOR_QUOTATION')}>{busyUid === r.uid ? 'Reading…' : 'Vendor quote'}</Button>}
                     </span>
                   )}
                 </td>
@@ -224,7 +237,7 @@ function MailboxCard({ status }: { status: { mailbox: { host: string; user: stri
 }
 
 export function EmailInPage() {
-  const status = useQuery({ queryKey: ['email-status'], queryFn: () => api.get<{ mailbox: { host: string; user: string } | null; claude: boolean }>('/api/email/status') });
+  const status = useQuery({ queryKey: ['email-status'], queryFn: () => api.get<Status>('/api/email/status') });
   return (
     <div className="space-y-4">
       <PageHeader

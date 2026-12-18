@@ -52,7 +52,7 @@ import { challanPurposes, inwardCategories } from './engine/lists.js';
 import { fyLabel } from './engine/numbering.js';
 import { assemblyLines, getBom, saveBom } from './engine/assembly.js';
 import { creditStatus, invoiceCreditWarning, saleRate, listPartyRates, savePartyRates, type PartyRate } from './engine/salesmasters.js';
-import { SECRET_SETTINGS, listSends, sendDocument, sendPreview, type SendRequest } from './engine/send.js';
+import { PASSWORD_SETTINGS, SECRET_SETTINGS, listSends, sendDocument, sendPreview, type SendRequest } from './engine/send.js';
 
 export interface AppOptions {
   db: DB;
@@ -184,23 +184,25 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const publicSettings = () => {
     const all = getSettings(db) as Record<string, string>;
     const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_SETTINGS.includes(k)));
-    return { ...rest, smtp_pass_set: all.smtp_pass ? 'Y' : 'N' };
+    return { ...rest, ...Object.fromEntries(PASSWORD_SETTINGS.map((k) => [`${k}_set`, all[k] ? 'Y' : 'N'])) };
   };
   app.get('/api/settings', async () => publicSettings());
   app.put('/api/settings', async (req) => {
     const body = { ...(req.body as Record<string, string>) };
     delete body.trace_secret;
-    delete body.smtp_pass_set;
-    // A blank mail password means "keep the saved one"; smtp_pass_clear = 'Y' forgets it.
-    if (body.smtp_pass_clear === 'Y') body.smtp_pass = '';
-    else if (!body.smtp_pass) delete body.smtp_pass;
-    delete body.smtp_pass_clear;
+    // A blank mail password means "keep the saved one"; <key>_clear = 'Y' forgets it.
+    for (const k of PASSWORD_SETTINGS) {
+      delete body[`${k}_set`];
+      if (body[`${k}_clear`] === 'Y') body[k] = '';
+      else if (!body[k]) delete body[k];
+      delete body[`${k}_clear`];
+    }
     const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     db.transaction(() => {
       for (const [k, v] of Object.entries(body)) up.run(k, v == null ? '' : String(v));
     })();
     // Images (logo, stamp, signature) are large; record only that they changed.
-    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : k === 'smtp_pass' ? (v ? '(password saved)' : '(password removed)') : v])));
+    audit(db, 'update', 'settings', null, Object.fromEntries(Object.entries(body).map(([k, v]) => [k, k.endsWith('_data') ? (v ? '(image)' : '') : k === 'gst_lookup_key' ? (v ? '(key saved)' : '') : PASSWORD_SETTINGS.includes(k) ? (v ? '(password saved)' : '(password removed)') : v])));
     return publicSettings();
   });
   app.get('/api/number-series', async () => db.prepare('SELECT * FROM number_series ORDER BY doc_type').all());

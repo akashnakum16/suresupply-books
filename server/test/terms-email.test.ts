@@ -124,6 +124,8 @@ describe('customer POs and vendor quotations from email', () => {
     expect(partyForEmail(db, 'precious.ent@gmail.com', 'vendor')?.id).toBe(vendor);
     expect(imapHostFor('smtp.gmail.com')).toBe('imap.gmail.com');
     expect(imapHostFor('smtp.office365.com')).toBe('outlook.office365.com');
+    expect(imapHostFor('smtppro.zoho.in')).toBe('imappro.zoho.in');
+    expect(imapHostFor('smtp.zoho.in')).toBe('imap.zoho.in');
   });
 
   it('Claude turns the PO email into a draft customer PO with short terms, the email kept on it', async () => {
@@ -216,9 +218,24 @@ describe('customer POs and vendor quotations from email', () => {
     expect(second.checks.join(' ')).toMatch(/already brought in/);
   });
 
+  it('reads the vendors@ mailbox with its own address and app password', async () => {
+    for (const [k, v] of Object.entries({ smtp_host: 'smtppro.zoho.in', smtp_user: 'sales@suresupply.in', smtp_pass: 's', purchase_mail_user: 'vendors@suresupply.in', purchase_mail_pass: 'v' }))
+      db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
+    const opened: string[] = [];
+    const box: MailboxFactory = async (cfg) => {
+      opened.push(`${cfg.host} ${cfg.user} ${cfg.pass}`);
+      return { list: async () => [{ uid: 3, message_id: '<q@pe>', date: '2026-12-16', from_addr: 'precious.ent@gmail.com', from_name: null, subject: 'Quote', has_files: false }], source: async () => Buffer.from(''), close: async () => {} };
+    };
+    const app = await buildApp({ db, mailbox: box });
+    expect((await app.inject({ url: '/api/email/status' })).json().mailboxes).toEqual({ sales: { host: 'imappro.zoho.in', user: 'sales@suresupply.in' }, purchase: { host: 'imappro.zoho.in', user: 'vendors@suresupply.in' } });
+    const rows = (await app.inject({ url: '/api/email/inbox?box=purchase' })).json().rows;
+    expect(opened).toEqual(['imappro.zoho.in vendors@suresupply.in v']);
+    expect(rows[0]).toMatchObject({ party_id: vendor, is_vendor: true });
+  });
+
   it('says the mailbox is not set up when there is no mail account', async () => {
     const app = await buildApp({ db });
     expect((await app.inject({ url: '/api/email/inbox' })).json()).toEqual({ configured: false, rows: [] });
-    expect((await app.inject({ url: '/api/email/status' })).json()).toEqual({ mailbox: null, claude: false });
+    expect((await app.inject({ url: '/api/email/status' })).json()).toEqual({ mailbox: null, mailboxes: { sales: null, purchase: null }, claude: false });
   });
 });

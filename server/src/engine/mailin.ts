@@ -144,7 +144,7 @@ export function imapHostFor(smtpHost: string): string {
   const h = smtpHost.trim().toLowerCase();
   if (!h) return '';
   if (h === 'smtp.office365.com' || h === 'smtp-mail.outlook.com') return 'outlook.office365.com';
-  return h.replace(/^smtp\./, 'imap.');
+  return h.replace(/^smtp(pro)?\./, 'imap$1.');
 }
 
 export interface InboxConfig {
@@ -154,11 +154,16 @@ export interface InboxConfig {
   pass: string;
 }
 
-export function inboxConfig(db: DB): InboxConfig | null {
+export type MailboxName = 'sales' | 'purchase';
+
+/** sales = the main account (sales@, customer POs); purchase = the vendor account (vendors@, vendor quotations). */
+export function inboxConfig(db: DB, box: MailboxName = 'sales'): InboxConfig | null {
   const s = getSettings(db);
   const host = (s.imap_host ?? '').trim() || imapHostFor(s.smtp_host ?? '');
-  const user = (s.smtp_user ?? '').trim();
-  const pass = s.smtp_pass ?? '';
+  const own = box === 'purchase' && (s.purchase_mail_user ?? '').trim();
+  if (box === 'purchase' && !own) return null;
+  const user = own || (s.smtp_user ?? '').trim();
+  const pass = own ? (s.purchase_mail_pass ?? '') : (s.smtp_pass ?? '');
   if (!host || !user || !pass) return null;
   return { host, port: Number(s.imap_port) || 993, user, pass };
 }
@@ -173,7 +178,7 @@ export type MailboxFactory = (cfg: InboxConfig) => Promise<Mailbox>;
 
 const friendly = (e: unknown) => {
   const m = (e as { responseText?: string; message?: string })?.responseText || (e as Error)?.message || String(e);
-  if (/auth|credential|login|password/i.test(m)) return 'The mailbox did not accept the email address and app password in Settings › Email account. For Gmail, turn on IMAP and use an app password.';
+  if (/auth|credential|login|password/i.test(m)) return 'The mailbox did not accept the email address and app password in Settings › Email account. Zoho Mail: turn on IMAP access (Zoho Mail › Settings › Mail Accounts) and use an app-specific password. Gmail: turn on IMAP and use an app password.';
   if (/ENOTFOUND|getaddrinfo/i.test(m)) return 'Could not find the incoming mail server. Check "Incoming mail server" in Settings › Email account.';
   if (/ETIMEDOUT|ECONNREFUSED|timeout/i.test(m)) return 'Could not reach the mail server. Check the internet connection.';
   return `The mailbox could not be read: ${m}`;
@@ -249,8 +254,8 @@ export interface InboxRow {
 }
 
 /** Recent inbox mail, newest first. Only mail from known customers / vendors unless `all`. */
-export async function listInbox(db: DB, open: MailboxFactory, opts: { days?: number; all?: boolean } = {}): Promise<{ configured: boolean; rows: InboxRow[] }> {
-  const cfg = inboxConfig(db);
+export async function listInbox(db: DB, open: MailboxFactory, opts: { days?: number; all?: boolean; box?: MailboxName } = {}): Promise<{ configured: boolean; rows: InboxRow[] }> {
+  const cfg = inboxConfig(db, opts.box);
   if (!cfg) return { configured: false, rows: [] };
   const box = await open(cfg);
   try {
@@ -271,8 +276,8 @@ export async function listInbox(db: DB, open: MailboxFactory, opts: { days?: num
   }
 }
 
-export async function inboxMessage(db: DB, open: MailboxFactory, uid: number): Promise<InEmail> {
-  const cfg = inboxConfig(db);
+export async function inboxMessage(db: DB, open: MailboxFactory, uid: number, which: MailboxName = 'sales'): Promise<InEmail> {
+  const cfg = inboxConfig(db, which);
   if (!cfg) throw new UserError('Set up the email account first: Settings › Email account.');
   const box = await open(cfg);
   try {
