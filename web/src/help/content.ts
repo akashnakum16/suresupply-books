@@ -383,6 +383,7 @@ export const ARTICLES: Article[] = [
     routes: ['/customers', '/vendors', '/parties'],
     body: [
       { p: '[Customers](/customers) and [Vendors](/vendors) are separate lists with their own codes (C-001…, V-001…). A firm you both buy from and sell to is one record with both roles ticked; it shows in both lists, marked "also vendor" or "also customer".' },
+      { p: 'A new customer or vendor gets the next number after the highest one. Under the code box the form also lists **Unused numbers**: numbers in the series that no party holds, for example after a party was deleted. Click one to use it. A party marked inactive keeps its number, because its old documents still show it.' },
       { steps: [
         'Open [Customers](/customers) or [Vendors](/vendors) and click **New**.',
         'Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number straight away. Then the GST portal\'s own **Search Taxpayer** page opens in a small window with the GSTIN already typed: type the characters from the picture and press **Search**. The registered name, status and address come back into the form by themselves and the window closes. This is free (it is the same public search anyone can use).',
@@ -430,7 +431,7 @@ export const ARTICLES: Article[] = [
       { steps: [
         'Open [Items & Services](/items) and click **New**, or click an item to change it.',
         'Click the kind under **What is it?**.',
-        'Enter item code, name, category, HSN or SAC, UOM and GST %.',
+        'Enter item code, name, category, HSN or SAC, UOM and GST %. Part codes are customer code (3) + RFQ number (3) + part number (2), so 00300101 is customer 003, RFQ 001, part 01. Type the customer code and the form offers the next part in each RFQ, a new RFQ and any unused numbers; click one to use it. For other codes (I-0001 and so on) it offers the next code and the gaps.',
         'For goods, set a **reorder level** to see the item on the reorder list when it runs low.',
         'Save.',
       ] },

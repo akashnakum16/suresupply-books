@@ -14,6 +14,7 @@ import { Boxes, Briefcase, Package, Wrench } from 'lucide-react';
 import { useListValues } from './Lists';
 import { cx } from '../components/ui';
 import { ask } from '../components/Feedback';
+import { ItemCodeHelp } from '../components/FreeCodes';
 
 type Kind = 'goods' | 'asset' | 'consumable' | 'service';
 const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; what: string; books: string }[] = [
@@ -168,7 +169,10 @@ export default function Items() {
       <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Item code" hint="Excel scheme: R + party code + sequence"><Input {...f('code')} autoFocus /></Field>
+          <Field label="Item code" hint="Part code: customer 3 + RFQ 3 + part 2 (00300101)">
+            <Input {...f('code')} autoFocus />
+            {!edit?.id && <ItemCodeHelp code={String(edit?.code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, code: c }))} />}
+          </Field>
           <Field label="Name" className="col-span-2"><Input {...f('name')} /></Field>
           <Field label="What is it?" className="col-span-3">
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">

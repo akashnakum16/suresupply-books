@@ -39,6 +39,7 @@ import { registerFixedAssets } from './routes/fixed-assets.js';
 import { diffRows } from './engine/auditlog.js';
 import { registerTds } from './routes/tds.js';
 import { registerLotRoutes } from './routes/lots.js';
+import { freeItemCodes, freePartyCodes, partCodePlan, readPartCode } from './engine/freecodes.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { registerUsers } from './routes/users.js';
 import { registerCompanies } from './routes/companies.js';
@@ -209,6 +210,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // ---- masters ----
   app.get('/api/parties/next-codes', async () => ({ customer: nextPartyCode(db, 'customer'), vendor: nextPartyCode(db, 'vendor') }));
+  // Gaps in the code series (deleted or never-made numbers) to offer on a new entry.
+  app.get('/api/parties/free-codes', async () => ({ customer: freePartyCodes(db, 'customer'), vendor: freePartyCodes(db, 'vendor') }));
+  app.get('/api/items/free-codes', async (req) => freeItemCodes(db, String((req.query as { q?: string }).q ?? '')));
+  // Part codes: customer (3) + RFQ (3) + part (2), e.g. 00300101.
+  app.get('/api/items/part-codes', async (req) => {
+    const q = req.query as { customer?: string; code?: string };
+    return { read: q.code ? readPartCode(db, q.code) : null, plan: q.customer ? partCodePlan(db, q.customer) : null };
+  });
   crud(app, db, 'parties', PARTY_FIELDS, (o, id) => {
     prepareParty(db, o, id);
     if (o.vendor_class != null && !['partner', 'supplier', 'casual'].includes(String(o.vendor_class))) throw new UserError('Vendor type must be partner, supplier or casual');

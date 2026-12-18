@@ -14,6 +14,7 @@ import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { AddressBook, type Address } from '../components/AddressBook';
 import { ContactsBook, type Contact } from '../components/ContactsBook';
+import { FreePartyCodes, type FreeCodes } from '../components/FreeCodes';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
@@ -159,6 +160,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       (!vclass || (p.is_vendor && (p.vendor_class ?? 'supplier') === vclass)),
   );
 
+  const free = useQuery({ queryKey: ['parties', 'free-codes'], queryFn: () => api.get<{ customer: FreeCodes; vendor: FreeCodes }>('/api/parties/free-codes') });
   const next = useQuery({ queryKey: ['parties', 'next-codes'], queryFn: () => api.get<{ customer: string; vendor: string }>('/api/parties/next-codes') });
   const setRole = (role: 'is_customer' | 'is_vendor', on: boolean) =>
     setEdit((x) => {
@@ -314,9 +316,11 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           </Field>
           <Field label="Customer code" hint="Own series: C-001, C-002…">
             <Input {...f('customer_code')} disabled={!edit?.is_customer} placeholder={edit?.is_customer ? next.data?.customer : 'Not a customer'} />
+            {!!edit?.is_customer && !edit?.id && <FreePartyCodes data={free.data?.customer} current={String(edit?.customer_code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, customer_code: c }))} />}
           </Field>
           <Field label="Vendor code" hint="Own series: V-001, V-002…">
             <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
+            {!!edit?.is_vendor && !edit?.id && <FreePartyCodes data={free.data?.vendor} current={String(edit?.vendor_code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, vendor_code: c }))} />}
           </Field>
           {!!edit?.is_vendor && (
             <Field label="Vendor type" className="col-span-3" hint={VENDOR_CLASS[edit?.vendor_class ?? 'supplier'].hint}>
