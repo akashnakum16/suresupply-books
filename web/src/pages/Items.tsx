@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Plus, Search, Trash2 } from 'lucide-react';
+import { ItemImport } from '../components/ItemImport';
+import { HsnFinder } from '../components/HsnFinder';
 import { api, type BomRow, type Item } from '../api';
 import { Combo } from '../components/Combo';
 import { useAccounts } from '../hooks';
@@ -14,6 +16,7 @@ import { Boxes, Briefcase, Package, Wrench } from 'lucide-react';
 import { useListValues } from './Lists';
 import { cx } from '../components/ui';
 import { ask } from '../components/Feedback';
+import { ItemCodeHelp } from '../components/FreeCodes';
 
 type Kind = 'goods' | 'asset' | 'consumable' | 'service';
 const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; what: string; books: string }[] = [
@@ -22,6 +25,33 @@ const KINDS: { kind: Kind; label: string; short: string; icon: typeof Package; w
   { kind: 'consumable', label: 'Consumable', short: 'Consumable', icon: Wrench, what: 'Used up in work: gloves, oil, packing, cutting tools, stationery. Not stock; an expense when bought.', books: 'Consumables & Small Tools (expense)' },
   { kind: 'service', label: 'Service', short: 'Service', icon: Boxes, what: 'Work bought or sold: job-work, machining, testing, freight. Never in stock.', books: 'Sales / purchase ledger you choose' },
 ];
+
+/**
+ * Drop-down for a list such as categories or units: pick one, type to search, or type a new one and press Add.
+ * The item keeps the text, so a value that is not in the list (older items) still shows.
+ */
+function ListPick({ listKey, rows, value, onChange, placeholder }: { listKey: string; rows: { id: number; value: string }[]; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const qc = useQueryClient();
+  const v = String(value ?? '').trim();
+  const opts = rows.map((r) => ({ value: r.id, label: r.value }));
+  const hit = opts.find((o) => o.label.toLowerCase() === v.toLowerCase());
+  if (v && !hit) opts.unshift({ value: -1, label: v });
+  return (
+    <Combo
+      options={opts}
+      value={v ? hit?.value ?? -1 : null}
+      onChange={(id) => onChange(opts.find((o) => o.value === id)?.label ?? '')}
+      onCreate={async (text) => {
+        await api.post(`/api/lists/${listKey}`, { value: text.trim() }).catch(() => undefined);
+        await qc.invalidateQueries({ queryKey: ['list', listKey] });
+        onChange(text.trim());
+        return null;
+      }}
+      manage={{ to: '/lists', label: 'Edit list' }}
+      placeholder={placeholder}
+    />
+  );
+}
 
 /** The item as edited: its fields plus its bill of materials (parts per 1 unit). */
 type EditItem = Partial<Item> & { bom?: BomRow[] };
@@ -36,6 +66,8 @@ export default function Items() {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [edit, setEdit] = useState<EditItem | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [findHsn, setFindHsn] = useState(false);
   // Opens an item with its bill of materials loaded, so the unsaved-changes check starts from both.
   const openEdit = async (i: Item) => {
     const bom = i.type === 'stock' ? await api.get<BomRow[]>(`/api/items/${i.id}/bom`).catch(() => [] as BomRow[]) : [];
@@ -76,15 +108,13 @@ export default function Items() {
       toast((e as Error).message, 'error');
     }
   };
-  const addListValue = async (key: string, value: string) => {
-    await api.post(`/api/lists/${key}`, { value }).catch(() => undefined);
-    qc.invalidateQueries({ queryKey: ['list', key] });
-  };
 
   const save = async (): Promise<boolean> => {
     setErr('');
     try {
-      const unit = String(edit!.purchase_unit ?? '').trim();
+      const typed = String(edit!.purchase_unit ?? '').trim();
+      // Bought in the stock unit itself (Nos in Nos) is the same as leaving it blank.
+      const unit = typed.toLowerCase() === String(edit!.uom ?? '').trim().toLowerCase() ? '' : typed;
       const body = {
         ...edit,
         gst_rate: Number(edit!.gst_rate),
@@ -108,6 +138,7 @@ export default function Items() {
       return false;
     }
   };
+  const sameUnit = !!String(edit?.purchase_unit ?? '').trim() && String(edit?.purchase_unit ?? '').trim().toLowerCase() === String(edit?.uom ?? '').trim().toLowerCase();
   const f = (k: keyof Item) => ({
     value: (edit?.[k] as string | number | null) ?? '',
     onChange: (e: { target: { value: string } }) => setEdit((x) => ({ ...x, [k]: e.target.value })),
@@ -115,7 +146,7 @@ export default function Items() {
 
   return (
     <div>
-      <PageHeader title="Items & Services" subtitle="Each item says what it is: goods you sell (in stock), a fixed asset, a consumable, or a service. That decides where its purchase is booked." actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus size={16} /> New item</Button>} />
+      <PageHeader title="Items & Services" subtitle="Each item says what it is: goods you sell (in stock), a fixed asset, a consumable, or a service. That decides where its purchase is booked." actions={<><Button onClick={() => setImporting(true)}><FileSpreadsheet size={16} /> Import from Excel</Button><Button variant="primary" onClick={() => setEdit({ ...blank, bom: [] })}><Plus size={16} /> New item</Button></>} />
       <div data-tour="item-kinds" className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
         <button onClick={() => setType('')} className={cx('rounded-xl border px-3 py-2 text-left text-sm', !type ? 'border-brand-500 bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300')}>
           <div className="font-medium">All</div><div className="text-xs text-slate-500">{data.length} items</div>
@@ -168,7 +199,10 @@ export default function Items() {
       <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Item code" hint="Excel scheme: R + party code + sequence"><Input {...f('code')} autoFocus /></Field>
+          <Field label="Item code" hint="Part code: customer 3 + RFQ 3 + part 2 (00300101)">
+            <Input {...f('code')} autoFocus />
+            {!edit?.id && <ItemCodeHelp code={String(edit?.code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, code: c }))} />}
+          </Field>
           <Field label="Name" className="col-span-2"><Input {...f('name')} /></Field>
           <Field label="What is it?" className="col-span-3">
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -180,14 +214,19 @@ export default function Items() {
               ))}
             </div>
           </Field>
-          <Field label="Category">
-            <Input {...f('category')} list="item-cats" onBlur={(e) => { const v = e.target.value.trim(); if (v && !(categories.data ?? []).some((c) => c.value.toLowerCase() === v.toLowerCase())) void addListValue('item_category', v); }} />
+          <Field label="Category" hint={(categories.data ?? []).length ? undefined : 'No categories yet: type one and press Add'}>
+            <ListPick listKey="item_category" rows={categories.data ?? []} value={String(edit?.category ?? '')} onChange={(v) => setEdit((x) => ({ ...x, category: v }))} placeholder="Pick or type a category" />
           </Field>
-          <datalist id="item-cats">{(categories.data ?? []).map((c) => <option key={c.id} value={c.value} />)}</datalist>
-          <Field label="HSN / SAC"><Input {...f('hsn')} /></Field>
+          <Field label="HSN / SAC">
+            <div className="flex gap-1.5">
+              <Input {...f('hsn')} placeholder="8 digits" />
+              <Button type="button" onClick={() => setFindHsn(true)} title="Search the HSN / SAC list, ask Claude or search Google"><Search size={15} /> Find</Button>
+            </div>
+          </Field>
           <Field label="UOM">
-            <Input {...f('uom')} list="uoms" onBlur={(e) => { const v = e.target.value.trim(); if (v && !(uoms.data ?? []).some((c) => c.value.toLowerCase() === v.toLowerCase())) void addListValue('uom', v); }} />
+            <ListPick listKey="uom" rows={uoms.data ?? []} value={String(edit?.uom ?? '')} onChange={(v) => setEdit((x) => ({ ...x, uom: v }))} placeholder="Nos, Kg, Mtr…" />
           </Field>
+          <datalist id="uoms">{(uoms.data ?? []).map((u) => <option key={u.id} value={u.value} />)}</datalist>
           <datalist id="uoms">{(uoms.data ?? []).map((u) => <option key={u.id} value={u.value} />)}</datalist>
           <Field label="GST %">
             <Select {...f('gst_rate')}>{[0, 0.25, 3, 5, 12, 18, 28, 40].map((g) => <option key={g} value={g}>{g}%</option>)}</Select>
@@ -198,33 +237,6 @@ export default function Items() {
               <Input type="number" step="any" value={edit?.sale_rate ? edit.sale_rate / 100 : ''} onChange={(e) => setEdit((x) => ({ ...x, sale_rate: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) }))} />
             </Field>
           )}
-          <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Fixed assets go to the Fixed Assets ledger; consumables to an expense head. Never Purchases - Goods.' : undefined}>
-            <Select value={edit?.purchase_account_id ?? ''} onChange={(e) => setEdit((x) => ({ ...x, purchase_account_id: e.target.value ? Number(e.target.value) : null }))}>
-              <option value="">{edit?.type === 'non_stock' ? 'Miscellaneous Expenses (default)' : 'Purchases - Goods (default)'}</option>
-              {(accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </Select>
-          </Field>
-          {edit?.type === 'stock' && (
-            <Field label="Batch tracing" className="col-span-2">
-              <label className="flex items-center gap-1.5 py-1.5 text-sm" title="Challans and invoices say which lots the goods come from, so each bill traces back to the vendor lots."><input type="checkbox" checked={edit?.track_lots !== 0} onChange={(e) => setEdit((x) => ({ ...x, track_lots: e.target.checked ? 1 : 0 }))} /> Pick lots on dispatch</label>
-            </Field>
-          )}
-          {edit?.type === 'stock' && (
-            <>
-              <Field label="Bought in (optional)" hint={`Leave blank when you buy in ${edit?.uom || 'the stock unit'}`}>
-                <Input {...f('purchase_unit')} list="uoms" placeholder="e.g. Kg" />
-              </Field>
-              {String(edit?.purchase_unit ?? '').trim() && (
-                <Field label={`${edit?.uom || 'Stock units'} in 1 ${String(edit?.purchase_unit).trim()}`} hint="Purchase lines in this unit are turned into stock at this rate">
-                  <Input type="number" step="any" min="0" {...f('purchase_factor')} />
-                </Field>
-              )}
-            </>
-          )}
-          <Field label="Status">
-            <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
-          </Field>
-          <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
           {edit?.type === 'stock' && (
             <Field label={`Bill of materials: parts used to make 1 ${edit?.uom || 'unit'}`} className="col-span-3" hint="Optional. An Assembly / Production entry for this item fills its parts from here.">
               <div className="space-y-1.5">
@@ -246,12 +258,52 @@ export default function Items() {
               </div>
             </Field>
           )}
+          <Field label="Purchase ledger head" className="col-span-2" hint={edit?.type === 'non_stock' ? 'Fixed assets go to the Fixed Assets ledger; consumables to an expense head. Never Purchases - Goods.' : undefined}>
+            <Select value={edit?.purchase_account_id ?? ''} onChange={(e) => setEdit((x) => ({ ...x, purchase_account_id: e.target.value ? Number(e.target.value) : null }))}>
+              <option value="">{edit?.type === 'non_stock' ? 'Miscellaneous Expenses (default)' : 'Purchases - Goods (default)'}</option>
+              {(accounts.data ?? []).filter((a) => a.kind === 'expense' || a.kind === 'asset').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Select>
+          </Field>
+          {edit?.type === 'stock' && (
+            <Field label="Batch tracing" className="col-span-2">
+              <label className="flex items-center gap-1.5 py-1.5 text-sm" title="Challans and invoices say which lots the goods come from, so each bill traces back to the vendor lots."><input type="checkbox" checked={edit?.track_lots !== 0} onChange={(e) => setEdit((x) => ({ ...x, track_lots: e.target.checked ? 1 : 0 }))} /> Pick lots on dispatch</label>
+            </Field>
+          )}
+          {edit?.type === 'stock' && (
+            <>
+              <Field label="Bought in (optional)" hint={`Leave blank when you buy in ${edit?.uom || 'the stock unit'}`}>
+                <Input {...f('purchase_unit')} list="uoms" placeholder="e.g. Kg" />
+              </Field>
+              {sameUnit ? (
+                <div className="self-end pb-2 text-xs text-slate-500">Bought in {edit?.uom}, same as the stock unit: no conversion needed.</div>
+              ) : String(edit?.purchase_unit ?? '').trim() && (
+                <Field label={`${edit?.uom || 'Stock units'} in 1 ${String(edit?.purchase_unit).trim()}`} hint="Purchase lines in this unit are turned into stock at this rate">
+                  <Input type="number" step="any" min="0" {...f('purchase_factor')} />
+                </Field>
+              )}
+            </>
+          )}
+          <Field label="Status">
+            <label className="flex items-center gap-1.5 py-1.5 text-sm"><input type="checkbox" checked={!!edit?.active} onChange={(e) => setEdit((x) => ({ ...x, active: e.target.checked ? 1 : 0 }))} /> Active</label>
+          </Field>
+          <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
           <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>
+      <ItemImport open={importing} onClose={() => setImporting(false)} />
+      <HsnFinder
+        open={findHsn}
+        onClose={() => setFindHsn(false)}
+        onPick={(code) => setEdit((x) => ({ ...x, hsn: code }))}
+        name={String(edit?.name ?? '')}
+        category={String(edit?.category ?? '')}
+        uom={String(edit?.uom ?? '')}
+        itemId={edit?.id}
+        current={String(edit?.hsn ?? '')}
+      />
       <Modal open={!!ledger} onClose={() => setLedger(null)} title={`Stock ledger: ${ledger?.code ?? ''} ${ledger?.name ?? ''}`} wide>
         {ledger && <ItemLedger itemId={ledger.id} />}
       </Modal>

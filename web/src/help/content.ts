@@ -406,6 +406,7 @@ export const ARTICLES: Article[] = [
     routes: ['/customers', '/vendors', '/parties'],
     body: [
       { p: '[Customers](/customers) and [Vendors](/vendors) are separate lists with their own codes (C-001…, V-001…). A firm you both buy from and sell to is one record with both roles ticked; it shows in both lists, marked "also vendor" or "also customer".' },
+      { p: 'A new customer or vendor gets the next number after the highest one. Under the code box the form also lists **Unused numbers**: numbers in the series that no party holds, for example after a party was deleted. Click one to use it. A party marked inactive keeps its number, because its old documents still show it.' },
       { steps: [
         'Open [Customers](/customers) or [Vendors](/vendors) and click **New**.',
         'Type the **GSTIN** and click **Fetch details**. State, PAN and type of business fill in from the number straight away. Then the GST portal\'s own **Search Taxpayer** page opens in a small window with the GSTIN already typed: type the characters from the picture and press **Search**. The registered name, status and address come back into the form by themselves and the window closes. This is free (it is the same public search anyone can use).',
@@ -453,13 +454,26 @@ export const ARTICLES: Article[] = [
       { steps: [
         'Open [Items & Services](/items) and click **New**, or click an item to change it.',
         'Click the kind under **What is it?**.',
-        'Enter item code, name, category, HSN or SAC, UOM and GST %.',
+        'Enter item code, name, category, HSN or SAC, UOM and GST %. Part codes are customer code (3) + RFQ number (3) + part number (2), so 00300101 is customer 003, RFQ 001, part 01. Type the customer code and the form offers the next part in each RFQ, a new RFQ and any unused numbers; click one to use it. For other codes (I-0001 and so on) it offers the next code and the gaps.',
         'For goods, set a **reorder level** to see the item on the reorder list when it runs low.',
         'Save.',
       ] },
       { h: 'Changing many items at once' },
       { p: 'Tick the items in the list (or the box in the header for all shown), then click **Goods**, **Fixed asset**, **Consumable** or **Service**. Goods that still have stock in hand stay as goods, so no quantity disappears from the books; adjust the stock first.' },
-      { tip: 'Categories and units come from lists you can edit in [Dropdown Lists](/lists). Typing a new one in the item form adds it to the list.' },
+      { h: 'Finding the HSN or SAC code' },
+      { p: 'Click **Find** next to HSN / SAC. The window searches the full CBIC HSN and SAC list that comes with the app, so it works offline: type what the item is (HDPE tank, SS bolt, gasket) or the first digits of a code. Codes your similar items already use are shown on top. **Ask Claude** reads the item name and suggests up to 3 codes with the reason (needs your Claude key). **Search Google** opens a Google search for the item. Click a row to fill in the code. Check the code and its GST rate with your CA.' },
+      { h: 'Many items at once from Excel' },
+      { steps: [
+        'On [Items & Services](/items) click **Import from Excel**.',
+        'Download the blank template, or the template with your current items to correct them in Excel.',
+        'Fill one row per item: item code, name, kind, category, HSN, UOM, GST %, sale rate, reorder level. Only the name is needed. Blank cells keep what the app already has. For a new part, put just the customer code (003) in Item code to start a new RFQ, or customer + RFQ (003001) for the next part in that RFQ, and the app gives the full part code (00300101). Rows with the same customer code share one new RFQ. If Excel dropped the leading zeros (300101), the app adds them back.',
+        'Optional: **Made from** is the bill of materials, the parts for 1 unit, like 03200102 x 2; 03200103 x 1. Parts can be lower down on the same sheet.',
+        'Choose the file, check the preview (New, Update, No change, Skipped with the reason), then click **Import**.',
+      ] },
+      { p: 'Items are found by item code, then by name, so importing the same sheet twice adds nothing. Opening stock is not part of this import.' },
+      { h: 'Bill of materials' },
+      { p: 'For goods you make, add each part and its quantity per 1 unit under **Bill of materials**, just below the rates. An Assembly / Production entry for the item then fills in those parts and uses up their stock. One part on its own is fine.' },
+      { tip: 'Category and UOM are drop-downs from [Dropdown Lists](/lists). Type a new one and click **Add** to add it to the list. **Bought in** is only for a different unit, such as Kg for an item kept in Nos; the same unit as the UOM needs no conversion.' },
     ],
   },
   {

@@ -39,6 +39,7 @@ import { registerFixedAssets } from './routes/fixed-assets.js';
 import { diffRows } from './engine/auditlog.js';
 import { registerTds } from './routes/tds.js';
 import { registerLotRoutes } from './routes/lots.js';
+import { freeItemCodes, freePartyCodes, partCodePlan, readPartCode } from './engine/freecodes.js';
 import { registerMasterRoutes } from './routes/masters.js';
 import { registerUsers } from './routes/users.js';
 import { registerCompanies } from './routes/companies.js';
@@ -215,6 +216,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // ---- masters ----
   app.get('/api/parties/next-codes', async () => ({ customer: nextPartyCode(db, 'customer'), vendor: nextPartyCode(db, 'vendor') }));
+  // Gaps in the code series (deleted or never-made numbers) to offer on a new entry.
+  app.get('/api/parties/free-codes', async () => ({ customer: freePartyCodes(db, 'customer'), vendor: freePartyCodes(db, 'vendor') }));
+  app.get('/api/items/free-codes', async (req) => freeItemCodes(db, String((req.query as { q?: string }).q ?? '')));
+  // Part codes: customer (3) + RFQ (3) + part (2), e.g. 00300101.
+  app.get('/api/items/part-codes', async (req) => {
+    const q = req.query as { customer?: string; code?: string };
+    return { read: q.code ? readPartCode(db, q.code) : null, plan: q.customer ? partCodePlan(db, q.customer) : null };
+  });
   crud(app, db, 'parties', PARTY_FIELDS, (o, id) => {
     prepareParty(db, o, id);
     if (o.vendor_class != null && !['partner', 'supplier', 'casual'].includes(String(o.vendor_class))) throw new UserError('Vendor type must be partner, supplier or casual');
@@ -256,11 +265,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   crud(app, db, 'items', ITEM_FIELDS, (o) => {
     // Bought in another unit: how many stock units make one purchase unit (e.g. 1 Kg = 3 Nos).
     if ('purchase_unit' in o || 'purchase_factor' in o) {
-      const unit = String(o.purchase_unit ?? '').trim();
+      let unit = String(o.purchase_unit ?? '').trim();
+      // Bought in the stock unit itself (Nos in Nos) needs no conversion: same as leaving it blank.
+      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) unit = '';
       o.purchase_unit = unit || null;
       o.purchase_factor = unit ? Number(o.purchase_factor) : null;
       if (unit && !(Number(o.purchase_factor) > 0)) throw new UserError(`Enter how many ${o.uom ?? 'stock units'} make 1 ${unit}`);
-      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) throw new UserError('The purchase unit is the same as the stock unit. Leave it blank.');
     }
   }, (id, body) => {
     // Bill of materials, sent as `bom`: [{ component_item_id, qty }] per 1 unit of this item.

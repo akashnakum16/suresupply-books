@@ -7,6 +7,7 @@
  */
 import type { DB } from '../db/index.js';
 import { UserError } from './documents.js';
+import { freePartyCodes } from './freecodes.js';
 
 const digits = (s: string) => s.replace(/^[CVcv]-?/, '');
 export const normCode = (v: unknown) => {
@@ -53,6 +54,11 @@ export function nextPartyCode(db: DB, role: 'customer' | 'vendor') {
   return String(max + 1).padStart(3, '0');
 }
 
+const gapNote = (db: DB, role: 'customer' | 'vendor') => {
+  const g = freePartyCodes(db, role, 5);
+  return g.free.length ? `, or an unused one: ${g.free.join(', ')}` : '';
+};
+
 /** Fills and checks codes on a party being saved. `o` holds the fields sent; `id` is set on edit. */
 export function prepareParty(db: DB, o: Record<string, unknown>, id?: number) {
   const before = id ? (db.prepare('SELECT * FROM parties WHERE id = ?').get(id) as Record<string, unknown> | undefined) : undefined;
@@ -70,9 +76,9 @@ export function prepareParty(db: DB, o: Record<string, unknown>, id?: number) {
   const clash = (col: string, code: string | null) =>
     code ? (db.prepare(`SELECT name FROM parties WHERE ${col} = ? AND id != ?`).get(code, id ?? -1) as { name: string } | undefined) : undefined;
   const c1 = clash('customer_code', cc);
-  if (c1) throw new UserError(`Customer code ${cc} is already used by ${c1.name}. Next free customer code: ${nextPartyCode(db, 'customer')}.`);
+  if (c1) throw new UserError(`Customer code ${cc} is already used by ${c1.name}. Next free customer code: ${nextPartyCode(db, 'customer')}${gapNote(db, 'customer')}.`);
   const c2 = clash('vendor_code', vc);
-  if (c2) throw new UserError(`Vendor code ${vc} is already used by ${c2.name}. Next free vendor code: ${nextPartyCode(db, 'vendor')}.`);
+  if (c2) throw new UserError(`Vendor code ${vc} is already used by ${c2.name}. Next free vendor code: ${nextPartyCode(db, 'vendor')}${gapNote(db, 'vendor')}.`);
   o.customer_code = cc;
   o.vendor_code = vc;
   o.code = internalCode(cc, vc);
