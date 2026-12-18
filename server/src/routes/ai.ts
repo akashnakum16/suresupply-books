@@ -12,6 +12,7 @@ import { monthEndChecks, reviewMonth, savedReview } from '../ai/monthend.js';
 import { z } from 'zod';
 import { actionChat, approveAction, chatTurn, chatView, deleteChat, listChats, rejectAction } from '../ai/chat.js';
 import { meFor } from './users.js';
+import { suggestHsnWithClaude } from '../ai/hsn.js';
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
   const db: DB = ctx.db;
@@ -48,6 +49,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
     audit(db, 'update', 'settings', null, { claude_api_key: '(key removed)' });
     return ctx.keys.status();
   });
+  // Item form › Find HSN › Ask Claude.
+  app.post('/api/ai/hsn', async (req) => suggestHsnWithClaude(ctx, (req.body ?? {}) as { name: string; category?: string; notes?: string; uom?: string }));
   app.post('/api/ai/test', async () => {
     const { data } = await askJson(ctx, {
       task: 'test',
