@@ -202,3 +202,59 @@ describe('schema', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM doc_sends').get()).toEqual({ n: 0 });
   });
 });
+
+describe('two Zoho mailboxes and preset CCs', () => {
+  const zoho = () => {
+    for (const [k, v] of Object.entries({
+      smtp_host: 'smtppro.zoho.in', smtp_port: '465', smtp_secure: 'Y', smtp_user: 'sales@suresupply.in', smtp_pass: 'sales-pass',
+      purchase_mail_user: 'vendors@suresupply.in', purchase_mail_pass: 'vendor-pass',
+      send_cc_sales: 'payal.nakum@suresupply.in', send_cc_purchase: 'deval.barsopia@suresupply.in, payal.nakum@suresupply.in',
+    })) setS(k, v);
+  };
+  async function seedPo() {
+    const v = json(await app.inject({ method: 'POST', url: '/api/parties', payload: { name: 'Precious Enterprise', is_vendor: 1, vendor_code: '052', email: 'precious@pe.in' } })).id as number;
+    return Number(db.prepare("INSERT INTO documents(doc_type,doc_no,doc_date,party_id,status,total) VALUES ('PURCHASE_ORDER','PO/26-27/0004','2026-12-05',?,'posted',50000)").run(v).lastInsertRowid);
+  }
+
+  it('customer documents go from sales@ with Payal in CC; vendor documents from vendors@ with Deval and Payal', async () => {
+    zoho();
+    const sent: { cfg: SmtpConfig; msg: MailMessage }[] = [];
+    setMailTransport((cfg) => ({ sendMail: async (msg) => { sent.push({ cfg, msg }); return {}; } }));
+    const inv = await seedInvoice();
+    savePdf(inv);
+    expect(json(await app.inject({ url: `/api/documents/${inv}/send-preview` }))).toMatchObject({ side: 'sales', from: 'sales@suresupply.in', cc: 'payal.nakum@suresupply.in' });
+    await app.inject({ method: 'POST', url: `/api/documents/${inv}/send`, payload: { channel: 'email', to: 'accounts@acme.in', subject: 'Inv', body: 'Hi' } });
+    expect(sent[0].cfg).toMatchObject({ host: 'smtppro.zoho.in', user: 'sales@suresupply.in', pass: 'sales-pass' });
+    expect(sent[0].msg).toMatchObject({ from: '"SureSupply Engineering" <sales@suresupply.in>', cc: ['payal.nakum@suresupply.in'] });
+
+    const po = await seedPo();
+    savePdf(po);
+    expect(json(await app.inject({ url: `/api/documents/${po}/send-preview` }))).toMatchObject({ side: 'purchase', from: 'vendors@suresupply.in', cc: 'deval.barsopia@suresupply.in, payal.nakum@suresupply.in' });
+    const r = json(await app.inject({ method: 'POST', url: `/api/documents/${po}/send`, payload: { channel: 'email', to: 'precious@pe.in', subject: 'PO', body: 'Hi' } }));
+    expect(r.to).toBe('precious@pe.in (cc deval.barsopia@suresupply.in, payal.nakum@suresupply.in)');
+    expect(sent[1].cfg).toMatchObject({ user: 'vendors@suresupply.in', pass: 'vendor-pass' });
+    expect(sent[1].msg.cc).toEqual(['deval.barsopia@suresupply.in', 'payal.nakum@suresupply.in']);
+
+    // The CC can be changed or emptied on the send.
+    await app.inject({ method: 'POST', url: `/api/documents/${po}/send`, payload: { channel: 'email', to: 'precious@pe.in', cc: '', subject: 'PO', body: 'Hi' } });
+    expect(sent[2].msg.cc).toBeUndefined();
+  });
+
+  it('"Open in my mail app" gives a mailto with CC, for the Zoho Mail desktop app', async () => {
+    zoho();
+    setMailTransport(() => ({ sendMail: async () => { throw new Error('should not send'); } }));
+    const po = await seedPo();
+    const r = json(await app.inject({ method: 'POST', url: `/api/documents/${po}/send`, payload: { channel: 'email', via: 'mail_app', to: 'precious@pe.in', subject: 'PO', body: 'Hi' } }));
+    expect(r.mode).toBe('mailto');
+    expect(r.link).toBe('mailto:precious@pe.in?cc=deval.barsopia@suresupply.in,payal.nakum@suresupply.in&subject=PO&body=Hi');
+  });
+
+  it('keeps both app passwords on the server', async () => {
+    const r = json(await app.inject({ method: 'PUT', url: '/api/settings', payload: { purchase_mail_user: 'vendors@suresupply.in', purchase_mail_pass: 'vp' } }));
+    expect(r.purchase_mail_pass).toBeUndefined();
+    expect(r.purchase_mail_pass_set).toBe('Y');
+    await app.inject({ method: 'PUT', url: '/api/settings', payload: { purchase_mail_pass: '' } });
+    expect(db.prepare("SELECT value FROM settings WHERE key = 'purchase_mail_pass'").get()).toEqual({ value: 'vp' });
+    expect(json(await app.inject({ method: 'PUT', url: '/api/settings', payload: { purchase_mail_pass_clear: 'Y' } })).purchase_mail_pass_set).toBe('N');
+  });
+});

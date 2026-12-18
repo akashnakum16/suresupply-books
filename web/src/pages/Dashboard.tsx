@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ArrowRight, ImageOff, FileSpreadsheet, Plus, Settings as Cog, X } from 'lucide-react';
-import { useCanOpen, useParties, useSettings } from '../hooks';
+import { useCanOpen, useMeta, useParties, useSettings } from '../hooks';
+import { draftTime } from '../safety/drafts';
 import { MODULES } from '../nav';
 import { Link } from 'react-router-dom';
 import { api, inr, inrShort, qty, fmtDate } from '../api';
@@ -107,6 +108,36 @@ function MonthBars({ data }: { data: Dash['monthly'] }) {
       <div className="mt-1.5 flex gap-2.5">
         {data.map((m) => <span key={m.month} className="flex-1 text-center text-[11px] text-slate-500">{monthLabel(m.month).slice(0, 3)}</span>)}
       </div>
+    </Card>
+  );
+}
+
+interface InProgress {
+  forms: { id: number; form: string; form_label: string; path: string; label: string; ref_id: number | null; user_name: string | null; updated_at: string }[];
+  documents: { id: number; doc_type: string; doc_no: string | null; doc_date: string; total: number; party_name: string | null }[];
+}
+
+/** Everything saved half-way: forms kept "in progress" and documents not posted yet. */
+function InProgressPanel() {
+  const meta = useMeta();
+  const { data } = useQuery({ queryKey: ['form-drafts', 'summary'], queryFn: () => api.get<InProgress>('/api/form-drafts/summary'), retry: false });
+  if (!data || (!data.forms.length && !data.documents.length)) return null;
+  const n = data.forms.length + data.documents.length;
+  return (
+    <Card title={`In progress (${n})`} actions={data.documents.length > 6 ? <Link to="/docs/ALL?status=draft" className="text-brand-600 hover:text-brand-700">All documents in progress</Link> : undefined}>
+      <p className="mb-1 text-xs text-slate-500">Saved half-way. Not in your masters, books, GST or stock until you finish and submit or post them.</p>
+      {data.forms.slice(0, 6).map((f) => (
+        <ListRow key={`f${f.id}`} to={`${f.path}?draft=${f.id}`} left={`${f.form_label}: ${f.ref_id ? `changes to ${f.label}` : f.label}`} sub={`Saved ${draftTime(f.updated_at)}${f.user_name ? ` by ${f.user_name}` : ''}`} right="Continue" tone="warn" />
+      ))}
+      {data.documents.slice(0, 6).map((d) => (
+        <ListRow
+          key={`d${d.id}`}
+          to={`/docs/${d.doc_type}/${d.id}`}
+          left={`${meta.data?.docTypes[d.doc_type]?.label ?? d.doc_type} ${d.doc_no ?? ''}`.trim()}
+          sub={`${fmtDate(d.doc_date)}${d.party_name ? ` · ${d.party_name}` : ''}`}
+          right={d.total ? `₹${inr(d.total, 0)}` : 'Continue'}
+        />
+      ))}
     </Card>
   );
 }
@@ -256,6 +287,7 @@ export default function Dashboard() {
       </section>
 
       <RemindersPanel />
+      <InProgressPanel />
 
       <section aria-label="Key numbers" data-tour="kpis" className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3.5">
         <Kpi label="Sales (taxable)" value={inrShort(data.fy.sales)} sub={`This month ${inrShort(data.month.sales)} · ${data.month.invoices} ${data.month.invoices === 1 ? 'invoice' : 'invoices'}`} to="/docs/SALES_INVOICE" />

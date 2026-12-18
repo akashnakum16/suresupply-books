@@ -7,7 +7,7 @@ import { Ban, Plus } from 'lucide-react';
 import { api, inr, inrShort, fmtDate } from '../api';
 import { useMeta } from '../hooks';
 import { MODULES } from '../nav';
-import { Button, Empty, Input, PageHeader, Pill, Select, Stat, Table } from '../components/ui';
+import { Button, Empty, Input, PageHeader, Pill, statusLabel, Select, Stat, Table } from '../components/ui';
 
 interface Row {
   id: number;
@@ -79,7 +79,7 @@ export default function DocumentList() {
         <Input className="!w-64" placeholder="Search no, party, ref" value={q} onChange={(e) => set('q', e.target.value)} />
         <Select className="!w-36" value={status} onChange={(e) => set('status', e.target.value)}>
           <option value="">All status</option>
-          <option value="draft">Draft</option>
+          <option value="draft">In progress</option>
           <option value="posted">Posted</option>
           <option value="cancelled">Cancelled</option>
         </Select>
@@ -121,17 +121,17 @@ export default function DocumentList() {
                 {priced && <td className="num">{inr(r.taxable)}</td>}
                 {priced && <td className="num">{inr(r.cgst + r.sgst + r.igst)}</td>}
                 {priced && <td className="num font-medium">{inr(r.total)}</td>}
-                <td><Pill tone={r.status}>{r.status}</Pill></td>
+                <td><Pill tone={r.status}>{statusLabel(r.status)}</Pill></td>
                 <td>
                   <RowActions
                     onView={() => navTo(`/docs/${r.doc_type}/${r.id}`)}
                     onPrint={() => window.open(`/api/documents/${r.id}/print`, '_blank')}
                     onEdit={() => navTo(`/docs/${r.doc_type}/${r.id}`)}
                     canEdit={r.status === 'draft'}
-                    editTitle="Edit draft"
+                    editTitle="Continue"
                     onDelete={() => void safely(() => deleteDraftDoc(r.id, label(r)))}
                     canDelete={r.status === 'draft'}
-                    deleteTitle="Delete draft"
+                    deleteTitle="Delete"
                     extra={
                       r.status === 'posted' ? (
                         <button type="button" title="Cancel (void) this document" aria-label="Cancel document" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600" onClick={() => void safely(() => cancelPostedDoc(r.id, label(r)))}>

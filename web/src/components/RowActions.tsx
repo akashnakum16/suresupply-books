@@ -105,16 +105,16 @@ export async function deleteMaster(kind: 'parties' | 'items' | 'accounts', row: 
 /** Asks before deleting a draft document. Resolves true when deleted. */
 export async function deleteDraftDoc(id: number, label: string) {
   const k = await ask({
-    title: `Delete draft ${label}?`,
-    body: 'Drafts have no ledger or stock entries, so nothing else changes. This cannot be undone.',
+    title: `Delete ${label}?`,
+    body: 'It is still in progress, so it has no ledger, GST or stock entries and nothing else changes. This cannot be undone.',
     buttons: [
-      { key: 'cancel', label: 'Keep draft' },
-      { key: 'del', label: 'Delete draft', variant: 'danger' },
+      { key: 'cancel', label: 'Keep it' },
+      { key: 'del', label: 'Delete', variant: 'danger' },
     ],
   });
   if (k !== 'del') return false;
   await api.del(`/api/documents/${id}`);
-  toast(`Draft ${label} deleted.`, 'info');
+  toast(`${label} deleted.`, 'info');
   return true;
 }
 
@@ -150,10 +150,10 @@ export async function cancelPostedDoc(id: number, label: string) {
 export async function confirmAmend(label: string) {
   const k = await ask({
     title: `Amend ${label}?`,
-    body: 'It reopens as a draft with the same number. Its ledger and stock entries are taken out until you post it again.',
+    body: 'It reopens as in progress with the same number. Its ledger and stock entries are taken out until you post it again.',
     buttons: [
       { key: 'no', label: 'Not now' },
-      { key: 'yes', label: 'Reopen as draft', variant: 'primary' },
+      { key: 'yes', label: 'Reopen to edit', variant: 'primary' },
     ],
     cancelKey: 'no',
   });

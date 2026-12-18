@@ -4,9 +4,11 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownToLine, ArrowUpFromLine, FileCheck2, Landmark, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { api, fmtDate, inr, today } from '../api';
+import { useEditDirty, useUnsavedChanges } from '../safety/unsaved';
+import { InProgressNote, InProgressStrip, useFormDrafts, useOpenDraftFromUrl, type FormDraft } from '../safety/drafts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
-import { toast } from '../components/Feedback';
+import { confirmDiscard, toast } from '../components/Feedback';
 import { useQuickLedger } from '../components/QuickCreate';
 import { toPaise, useAccountOptions, useBankAccounts } from './shared';
 
@@ -33,13 +35,42 @@ export default function EmployeesPage() {
   const [sel, setSel] = useState<number | null>(null);
   const [edit, setEdit] = useState<Partial<Emp> | null>(null);
   const emp = list.data?.find((e) => e.id === sel) ?? null;
-  const save = async () => {
-    if (!edit) return;
-    const r = edit.id ? await api.put<{ id: number }>(`/api/employees/${edit.id}`, edit) : await api.post<{ id: number }>('/api/employees', edit);
+  const [err, setErr] = useState('');
+  const dirty = useEditDirty(edit);
+  const drafts = useFormDrafts<Partial<Emp>>('employee');
+  const closeForm = () => {
     setEdit(null);
-    await qc.invalidateQueries({ queryKey: ['employees'] });
-    setSel(r.id);
+    setErr('');
+    drafts.detach();
   };
+  const keepDraft = async () => {
+    if (!edit) return true;
+    const ok = await drafts.keep(edit, String(edit.name ?? '').trim() || 'New employee (no name yet)', edit.id ?? null);
+    if (ok) closeForm();
+    return ok;
+  };
+  const resumeDraft = (d: FormDraft<Partial<Emp>>) => {
+    setErr('');
+    drafts.resume(d);
+    setEdit(d.data ?? { name: '', active: 1 });
+  };
+  useOpenDraftFromUrl(drafts, resumeDraft);
+  const save = async (): Promise<boolean> => {
+    if (!edit) return true;
+    setErr('');
+    try {
+      const r = edit.id ? await api.put<{ id: number }>(`/api/employees/${edit.id}`, edit) : await api.post<{ id: number }>('/api/employees', edit);
+      setEdit(null);
+      await drafts.finish();
+      await qc.invalidateQueries({ queryKey: ['employees'] });
+      setSel(r.id);
+      return true;
+    } catch (e) {
+      setErr((e as Error).message);
+      return false;
+    }
+  };
+  useUnsavedChanges({ label: edit?.name || 'New employee', dirty, onSave: save, onKeep: keepDraft });
   const totalHeld = (list.data ?? []).reduce((a, e) => a + Math.max(e.balance, 0), 0);
   const totalOwed = (list.data ?? []).reduce((a, e) => a + Math.max(-e.balance, 0), 0);
 
@@ -50,6 +81,7 @@ export default function EmployeesPage() {
         subtitle="Advances, expense vouchers and reimbursements, with a running account for each employee. Non-GST and GST spends both end up in the right expense head or purchase bill."
         actions={<Button variant="primary" onClick={() => setEdit({ name: '', active: 1 })}><Plus size={15} /> Add employee</Button>}
       />
+      <InProgressStrip drafts={drafts} onOpen={resumeDraft} />
       <div className="grid gap-3 md:grid-cols-2">
         <Card><div className="text-xs text-slate-500">Advances with employees, not yet accounted for</div><div className="text-2xl font-semibold">₹{inr(totalHeld)}</div></Card>
         <Card><div className="text-xs text-slate-500">Owed to employees (vouchers not yet reimbursed)</div><div className="text-2xl font-semibold">₹{inr(totalOwed)}</div></Card>
@@ -69,8 +101,10 @@ export default function EmployeesPage() {
         </Card>
         {emp ? <EmployeeDesk key={emp.id} emp={emp} onEdit={() => setEdit(emp)} /> : <Card><Empty>Pick an employee to record an advance, an expense voucher or a reimbursement.</Empty></Card>}
       </div>
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'Add employee'}>
+      <Modal open={!!edit} dirty={dirty} onKeep={keepDraft} onClose={closeForm} title={edit?.id ? `Edit ${edit.name}` : 'Add employee'}>
         <div className="space-y-3">
+          <InProgressNote show={!!drafts.currentId} />
+          {err && <Alert>{err}</Alert>}
           <Field label="Name"><Input autoFocus value={edit?.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Mobile"><Input value={edit?.mobile ?? ''} onChange={(e) => setEdit({ ...edit, mobile: e.target.value })} /></Field>
@@ -78,7 +112,11 @@ export default function EmployeesPage() {
           </div>
           <Field label="Bank account for reimbursements" hint="Bank, account number, IFSC or UPI ID"><Input value={edit?.bank_details ?? ''} onChange={(e) => setEdit({ ...edit, bank_details: e.target.value })} /></Field>
           {edit?.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Active</label>}
-          <div className="flex justify-end gap-2"><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={() => void save()}>Save</Button></div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={async () => (await confirmDiscard(dirty, keepDraft)) && closeForm()}>{dirty ? 'Cancel' : 'Close'}</Button>
+            <Button onClick={() => void keepDraft()} title="Keep what you typed, even if it's incomplete, and finish it later">Save as in progress</Button>
+            <Button variant="primary" onClick={() => void save()}>Save</Button>
+          </div>
         </div>
       </Modal>
     </div>

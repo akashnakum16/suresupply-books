@@ -45,6 +45,7 @@ export const MODULES: NavModule[] = [
       { to: '/docs/QUOTATION', label: 'Quotations' },
       { to: '/docs/PROFORMA', label: 'Proforma Invoices' },
       { to: '/docs/SALES_ORDER', label: 'Customer POs' },
+      { to: '/email', label: 'From email' },
       { to: '/docs/DELIVERY_CHALLAN', label: 'Delivery Challans' },
       { to: '/docs/SALES_INVOICE', label: 'Tax Invoices' },
       { to: '/docs/CREDIT_NOTE', label: 'Credit Notes' },
@@ -58,6 +59,7 @@ export const MODULES: NavModule[] = [
     icon: ShoppingCart,
     home: '/docs/PURCHASE_BILL',
     pages: [
+      { to: '/docs/VENDOR_QUOTATION', label: 'Vendor Quotations' },
       { to: '/docs/PURCHASE_ORDER', label: 'Purchase Orders' },
       { to: '/docs/GRN', label: 'Material Inward (GRN)' },
       { to: '/docs/MISC_INWARD', label: 'Inward Notes (Non-stock)' },

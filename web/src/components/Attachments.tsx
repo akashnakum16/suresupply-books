@@ -36,7 +36,7 @@ const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB
  * for the odd signed copy or drawing.
  */
 export const ATTACH_FOR: Record<string, { label: string; hint: string; optional?: boolean }> = {
-  SALES_ORDER: { label: "Customer's PO copy", hint: 'Attach the PO the customer sent (PDF or photo), so its terms and drawings stay with the order.' },
+  SALES_ORDER: { label: "Customer's PO copy", hint: 'Attach the PO the customer sent (PDF, photo or the saved email), so its terms and drawings stay with the order.' },
   GRN: { label: "Vendor's challan / bill copy", hint: 'Attach the challan or bill that came with the material.' },
   PURCHASE_BILL: { label: "Vendor's bill copy", hint: 'Attach the vendor bill. Needed for GST input credit and audit.' },
   MISC_INWARD: { label: "Vendor's challan / bill copy", hint: 'Attach the paper that came with the goods.' },
@@ -50,6 +50,7 @@ export const ATTACH_FOR: Record<string, { label: string; hint: string; optional?
   DELIVERY_CHALLAN: { label: 'Signed challan copy', hint: 'Optional: the challan signed by the receiver.', optional: true },
   OUTWARD_CHALLAN: { label: 'Signed challan copy', hint: 'Optional: the challan signed by the receiver.', optional: true },
   MATERIAL_OUT: { label: 'Signed challan copy', hint: 'Optional: the challan signed by the job worker.', optional: true },
+  VENDOR_QUOTATION: { label: "Vendor's quotation / email", hint: 'Attach the quotation the vendor sent (PDF, photo or the saved email), so its rates and terms stay with it.' },
   PURCHASE_ORDER: { label: "Vendor's quotation", hint: 'Optional: the quotation this order is placed against.', optional: true },
 };
 

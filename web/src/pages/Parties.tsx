@@ -10,10 +10,12 @@ import { useItems, useMeta } from '../hooks';
 import { Alert, Button, Field, Input, Modal, PageHeader, Pill, Select, Table } from '../components/ui';
 import { confirmDiscard, toast } from '../components/Feedback';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
+import { InProgressNote, InProgressStrip, useFormDrafts, useOpenDraftFromUrl, type FormDraft } from '../safety/drafts';
 import { PartyLedger } from './Reports';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { AddressBook, type Address } from '../components/AddressBook';
 import { ContactsBook, type Contact } from '../components/ContactsBook';
+import { FreePartyCodes, type FreeCodes } from '../components/FreeCodes';
 
 
 const blank: Partial<Party> = { customer_code: '', vendor_code: '', name: '', is_customer: 1, is_vendor: 0, gstin: '', state_code: '24', address: '', ship_to: '', contact_person: '', mobile: '', email: '', payment_terms: '', opening_balance: 0, notes: '', active: 1 };
@@ -147,7 +149,37 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
   const [ledger, setLedger] = useState<Party | null>(null);
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit) || addrDirty || ratesDirty;
-  useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save() });
+  // Half-filled parties: kept as typed ("in progress") and finished later.
+  type PartyDraft = { edit: Partial<Party>; addresses: Address[]; contacts: Contact[]; rates: RateRow[] };
+  const drafts = useFormDrafts<PartyDraft>(role ?? 'party', role ? [role, 'party'] : ['party', 'customer', 'vendor']);
+  const closeForm = () => {
+    setEdit(null);
+    setAddrDirty(false);
+    setRatesDirty(false);
+    drafts.detach();
+  };
+  const keepDraft = async () => {
+    if (!edit) return true;
+    const label = String(edit.name ?? '').trim() || (edit.is_vendor && !edit.is_customer ? 'New vendor (no name yet)' : 'New customer (no name yet)');
+    const ok = await drafts.keep({ edit, addresses, contacts, rates }, label, edit.id ?? null);
+    if (ok) closeForm();
+    return ok;
+  };
+  const resumeDraft = (d: FormDraft<PartyDraft>) => {
+    setErr('');
+    setGstNote('');
+    setGstRes(null);
+    setAddresses(d.data.addresses ?? []);
+    setContacts(d.data.contacts ?? []);
+    setRates((d.data.rates ?? []).map((x) => ({ ...x, key: ++rateKey })));
+    setAddrDirty(false);
+    setRatesDirty(false);
+    setCredit(null);
+    drafts.resume(d);
+    setEdit(d.data.edit ?? {});
+  };
+  useOpenDraftFromUrl(drafts, resumeDraft);
+  useUnsavedChanges({ label: edit?.name || 'New party', dirty, onSave: () => save(), onKeep: keepDraft });
   const { data = [] } = useQuery({ queryKey: ['parties', 'all'], queryFn: () => api.get<Party[]>('/api/parties?all=1') });
   const balances = useQuery({ queryKey: ['party-balances'], queryFn: () => api.get<{ id: number; balance: number }[]>('/api/reports/party-balances') });
   const bal = new Map((balances.data ?? []).map((b) => [b.id, b.balance]));
@@ -159,6 +191,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       (!vclass || (p.is_vendor && (p.vendor_class ?? 'supplier') === vclass)),
   );
 
+  const free = useQuery({ queryKey: ['parties', 'free-codes'], queryFn: () => api.get<{ customer: FreeCodes; vendor: FreeCodes }>('/api/parties/free-codes') });
   const next = useQuery({ queryKey: ['parties', 'next-codes'], queryFn: () => api.get<{ customer: string; vendor: string }>('/api/parties/next-codes') });
   const setRole = (role: 'is_customer' | 'is_vendor', on: boolean) =>
     setEdit((x) => {
@@ -193,6 +226,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
       setRatesDirty(false);
       const name = String(edit!.name ?? '');
       setEdit(null);
+      await drafts.finish();
       saveStore.markSaved(name);
       toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['parties'] });
@@ -252,6 +286,7 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           </Select>
         )}
       </div>
+      <InProgressStrip drafts={drafts} onOpen={resumeDraft} />
       <Table defaultSort={{ col: 0, dir: 'asc' }}>
         <thead>
           <tr><th>Code</th><th>Name</th>{!role && <th>Type</th>}<th>GSTIN</th><th>State</th><th>Billing address</th><th>Contact</th><th className="!text-right">Balance ₹</th><th></th></tr>
@@ -302,7 +337,8 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
         </div>
       </Modal>
 
-      <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
+      <Modal open={!!edit} dirty={dirty} onKeep={keepDraft} onClose={closeForm} title={edit?.id ? `Edit ${edit.name}` : 'New party'} wide>
+        <InProgressNote show={!!drafts.currentId} />
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Name" className="col-span-3"><Input {...f('name')} autoFocus /></Field>
@@ -314,9 +350,11 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           </Field>
           <Field label="Customer code" hint="Own series: C-001, C-002…">
             <Input {...f('customer_code')} disabled={!edit?.is_customer} placeholder={edit?.is_customer ? next.data?.customer : 'Not a customer'} />
+            {!!edit?.is_customer && !edit?.id && <FreePartyCodes data={free.data?.customer} current={String(edit?.customer_code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, customer_code: c }))} />}
           </Field>
           <Field label="Vendor code" hint="Own series: V-001, V-002…">
             <Input {...f('vendor_code')} disabled={!edit?.is_vendor} placeholder={edit?.is_vendor ? next.data?.vendor : 'Not a vendor'} />
+            {!!edit?.is_vendor && !edit?.id && <FreePartyCodes data={free.data?.vendor} current={String(edit?.vendor_code ?? '')} onPick={(c) => setEdit((x) => ({ ...x, vendor_code: c }))} />}
           </Field>
           {!!edit?.is_vendor && (
             <Field label="Vendor type" className="col-span-3" hint={VENDOR_CLASS[edit?.vendor_class ?? 'supplier'].hint}>
@@ -403,7 +441,8 @@ export default function Parties({ role }: { role?: 'customer' | 'vendor' }) {
           )}
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button onClick={async () => (await confirmDiscard(dirty, keepDraft)) && closeForm()}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button onClick={() => void keepDraft()} title="Keep what you typed, even if it's incomplete, and finish it later">Save as in progress</Button>
           <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>

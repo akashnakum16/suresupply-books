@@ -7,6 +7,7 @@ export type DocType =
   | 'CREDIT_NOTE'
   | 'CUSTOMER_RETURN'
   | 'PURCHASE_ORDER'
+  | 'VENDOR_QUOTATION'
   | 'GRN'
   | 'PURCHASE_BILL'
   | 'VENDOR_DEBIT_NOTE'
@@ -45,7 +46,9 @@ export const DOC_TYPES: Record<DocType, DocTypeInfo> = {
   SALES_INVOICE: { label: 'Tax Invoice', side: 'sales', party: 'customer', priced: true, gl: true, stock: -1, from: ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'OUTWARD_CHALLAN'], partyRefLabel: 'Customer PO No' },
   CREDIT_NOTE: { label: 'Credit Note (Sales Return)', side: 'sales', party: 'customer', priced: true, gl: true, stock: 0, from: ['SALES_INVOICE', 'CUSTOMER_RETURN'], partyRefLabel: 'Customer DN No' },
   CUSTOMER_RETURN: { label: 'Goods Return from Customer', side: 'sales', party: 'customer', priced: false, gl: false, stock: 1, from: ['DELIVERY_CHALLAN', 'SALES_INVOICE'], partyRefLabel: 'Customer Return Doc No' },
-  PURCHASE_ORDER: { label: 'Purchase Order', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Ref (Cust PO / RFQ)' },
+  // The vendor's offer (often only an email): rates and terms to place the PO on. No stock, no ledger.
+  VENDOR_QUOTATION: { label: 'Vendor Quotation', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: [], partyRefLabel: 'Vendor Quote No' },
+  PURCHASE_ORDER: { label: 'Purchase Order', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 0, from: ['VENDOR_QUOTATION'], partyRefLabel: 'Ref (Cust PO / RFQ)' },
   GRN: { label: 'Material Inward (GRN) - Stock Items', side: 'purchase', party: 'vendor', priced: true, gl: false, stock: 1, from: ['PURCHASE_ORDER', 'MATERIAL_OUT'], partyRefLabel: 'Vendor Challan No' },
   PURCHASE_BILL: { label: 'Purchase Bill', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 1, from: ['PURCHASE_ORDER', 'GRN', 'MISC_INWARD'], partyRefLabel: 'Vendor Bill No' },
   VENDOR_DEBIT_NOTE: { label: 'Debit Note to Vendor', side: 'purchase', party: 'vendor', priced: true, gl: true, stock: 0, from: ['PURCHASE_BILL'], partyRefLabel: 'Against Vendor Bill' },

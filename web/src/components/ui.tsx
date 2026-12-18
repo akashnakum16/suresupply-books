@@ -193,6 +193,9 @@ const PILL: Record<string, string> = {
   info: 'bg-brand-50 text-brand-700 ring-brand-100',
 };
 
+/** What a document's status is called on screen: an unposted document is "In progress". */
+export const statusLabel = (s?: string | null) => (!s || s === 'draft' ? 'In progress' : s);
+
 export function Pill({ tone, children }: { tone: string; children: ReactNode }) {
   return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ring-1 ring-inset', PILL[tone] ?? PILL.info)}>{children}</span>;
 }
@@ -218,13 +221,14 @@ export function Empty({ children }: { children: ReactNode }) {
 
 /**
  * With `dirty`, closing by Escape, the X or a click outside asks before throwing the edits away.
+ * With `onKeep` too, that question also offers "Save as in progress" (see safety/drafts.tsx).
  * Pass the same flag to useUnsavedChanges so closing the window warns too.
  */
-export function Modal({ open, onClose, title, children, wide, dirty }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; dirty?: boolean }) {
+export function Modal({ open, onClose, title, children, wide, dirty, onKeep }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; dirty?: boolean; onKeep?: () => Promise<boolean> }) {
   const tryClose = async () => {
     if (dirty) {
       const { confirmDiscard } = await import('./Feedback');
-      if (!(await confirmDiscard(dirty))) return;
+      if (!(await confirmDiscard(dirty, onKeep))) return;
     }
     onClose();
   };

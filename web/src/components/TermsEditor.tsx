@@ -1,7 +1,9 @@
 // Terms & conditions in groups (Commercial, Technical, ...), one point per line.
 // Used on quotations, proformas, customer POs, invoices and purchase orders, and in Settings for the defaults.
-import { useRef } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, Check, Lightbulb, Plus, Trash2, X } from 'lucide-react';
+import { api } from '../api';
 import { Button } from './ui';
 
 export interface TermsGroup {
@@ -9,7 +11,7 @@ export interface TermsGroup {
   lines: string[];
 }
 
-export const TERMS_TYPES = ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'SALES_INVOICE', 'PURCHASE_ORDER'];
+export const TERMS_TYPES = ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'SALES_INVOICE', 'PURCHASE_ORDER', 'VENDOR_QUOTATION'];
 export const GROUP_NAMES = ['Commercial', 'Technical', 'Payment', 'Delivery', 'Price basis', 'Warranty', 'Inspection & testing', 'Packing', 'General'];
 
 /** One point per line; leading "1." / "2)" / "-" is dropped because the print numbers the points. */
@@ -47,8 +49,77 @@ export const SAMPLE_TERMS: Record<string, TermsGroup[]> = {
   ],
 };
 
-export function TermsEditor({ value, onChange, readOnly, extra }: { value: TermsGroup[]; onChange: (g: TermsGroup[]) => void; readOnly?: boolean; extra?: React.ReactNode }) {
+type Suggestions = Record<string, Record<string, string[]>>;
+const norm = (s: string) => s.trim().toLowerCase().replace(/[.\s]+$/, '');
+
+/** Adds one suggested line to the group of that name (made if missing), filling an empty point first. */
+export function addSuggestion(value: TermsGroup[], group: string, line: string): TermsGroup[] {
+  const gi = value.findIndex((g) => norm(g.title) === norm(group));
+  if (gi < 0) return [...value, { title: group, lines: [line] }];
+  return value.map((g, i) => {
+    if (i !== gi) return g;
+    const empty = g.lines.findIndex((l) => !l.trim());
+    return { ...g, lines: empty >= 0 ? g.lines.map((l, j) => (j === empty ? line : l)) : [...g.lines, line] };
+  });
+}
+
+/** Ready one-liners (Commercial / Technical, at most 14 words) for this kind of document. Click to add. */
+function SuggestionPanel({ docType, value, onChange, onClose }: { docType: string; value: TermsGroup[]; onChange: (g: TermsGroup[]) => void; onClose: () => void }) {
+  const q = useQuery({ queryKey: ['terms-suggestions'], queryFn: () => api.get<Suggestions>('/api/terms/suggestions'), staleTime: Infinity });
+  const set = q.data?.[docType];
+  const have = new Set(value.flatMap((g) => g.lines.map(norm)));
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3" data-tour="terms-suggestions">
+      <div className="mb-2 flex items-center gap-2">
+        <Lightbulb size={15} className="text-amber-600" />
+        <span className="text-[13px] font-semibold text-slate-700">Suggested one-line terms</span>
+        <span className="text-xs text-slate-500">Click a line to add it to its group. You can edit it after.</span>
+        <button type="button" className="ml-auto p-1 text-slate-400 hover:text-slate-700" title="Close suggestions" onClick={onClose}><X size={14} /></button>
+      </div>
+      {!set && <p className="text-xs text-slate-500">{q.isLoading ? 'Loading…' : 'No suggestions for this document.'}</p>}
+      {set && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {Object.entries(set).map(([group, lines]) => (
+            <div key={group}>
+              <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+                {group}
+                <button
+                  type="button"
+                  className="text-xs font-normal text-brand-700 underline"
+                  onClick={() => onChange(lines.filter((l) => !have.has(norm(l))).reduce((v, l) => addSuggestion(v, group, l), value))}
+                >
+                  add all
+                </button>
+              </div>
+              <ul className="space-y-1">
+                {lines.map((l) => {
+                  const added = have.has(norm(l));
+                  return (
+                    <li key={l}>
+                      <button
+                        type="button"
+                        disabled={added}
+                        onClick={() => onChange(addSuggestion(value, group, l))}
+                        className={`flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-[13px] ${added ? 'text-slate-400' : 'text-slate-700 hover:bg-white hover:shadow-sm'}`}
+                      >
+                        {added ? <Check size={13} className="mt-0.5 shrink-0 text-emerald-600" /> : <Plus size={13} className="mt-0.5 shrink-0 text-brand-600" />}
+                        {l}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TermsEditor({ value, onChange, readOnly, extra, suggestFor }: { value: TermsGroup[]; onChange: (g: TermsGroup[]) => void; readOnly?: boolean; extra?: React.ReactNode; /** Document type whose ready one-liners to offer. */ suggestFor?: string }) {
   const root = useRef<HTMLDivElement>(null);
+  const [showSuggest, setShowSuggest] = useState(false);
   const setGroup = (gi: number, g: TermsGroup) => onChange(value.map((x, i) => (i === gi ? g : x)));
   const focusLine = (gi: number, li: number) =>
     requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>(`[data-line="${gi}-${li}"]`)?.focus());
@@ -153,9 +224,15 @@ export function TermsEditor({ value, onChange, readOnly, extra }: { value: Terms
         >
           <Plus size={14} /> Add group
         </Button>
+        {suggestFor && (
+          <Button size="sm" variant={showSuggest ? 'secondary' : 'ghost'} onClick={() => setShowSuggest((x) => !x)}>
+            <Lightbulb size={14} /> Suggestions
+          </Button>
+        )}
         {extra}
         <span className="text-xs text-slate-500">Enter adds the next point. Pasting several lines makes one point per line.</span>
       </div>
+      {suggestFor && showSuggest && <SuggestionPanel docType={suggestFor} value={value} onChange={onChange} onClose={() => setShowSuggest(false)} />}
     </div>
   );
 }
