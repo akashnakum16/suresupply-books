@@ -9,6 +9,7 @@ import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
+import { hsnFromOwnItems, searchHsn } from '../engine/hsn.js';
 import { applyItemImport, buildItemTemplate, previewItemImport, readItemSheet, type ItemRow } from '../engine/itemimport.js';
 import { applyPartyImport, buildPartyTemplate, previewPartyImport, readPartySheet, type PartyRow } from '../engine/partyimport.js';
 
@@ -169,6 +170,13 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   app.post('/api/parties/import', async (req) => {
     const b = req.body as { rows: PartyRow[]; role?: string };
     return applyPartyImport(db, b.rows ?? [], roleOf(b.role));
+  });
+
+  // ---- HSN / SAC finder (item form) ----
+  app.get('/api/hsn/search', async (req) => {
+    const q = req.query as { q?: string; name?: string; id?: string };
+    const text = String(q.q ?? '').trim();
+    return { results: await searchHsn(db, text), own: q.name ? hsnFromOwnItems(db, q.name, Number(q.id) || undefined) : [] };
   });
 
   // ---- items and services from an Excel sheet ----

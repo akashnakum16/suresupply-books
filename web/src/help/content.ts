@@ -436,6 +436,8 @@ export const ARTICLES: Article[] = [
       ] },
       { h: 'Changing many items at once' },
       { p: 'Tick the items in the list (or the box in the header for all shown), then click **Goods**, **Fixed asset**, **Consumable** or **Service**. Goods that still have stock in hand stay as goods, so no quantity disappears from the books; adjust the stock first.' },
+      { h: 'Finding the HSN or SAC code' },
+      { p: 'Click **Find** next to HSN / SAC. The window searches the full CBIC HSN and SAC list that comes with the app, so it works offline: type what the item is (HDPE tank, SS bolt, gasket) or the first digits of a code. Codes your similar items already use are shown on top. **Ask Claude** reads the item name and suggests up to 3 codes with the reason (needs your Claude key). **Search Google** opens a Google search for the item. Click a row to fill in the code. Check the code and its GST rate with your CA.' },
       { h: 'Many items at once from Excel' },
       { steps: [
         'On [Items & Services](/items) click **Import from Excel**.',

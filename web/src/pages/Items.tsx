@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Plus, Search, Trash2 } from 'lucide-react';
 import { ItemImport } from '../components/ItemImport';
+import { HsnFinder } from '../components/HsnFinder';
 import { api, type BomRow, type Item } from '../api';
 import { Combo } from '../components/Combo';
 import { useAccounts } from '../hooks';
@@ -65,6 +66,7 @@ export default function Items() {
   const [type, setType] = useState('');
   const [edit, setEdit] = useState<EditItem | null>(null);
   const [importing, setImporting] = useState(false);
+  const [findHsn, setFindHsn] = useState(false);
   // Opens an item with its bill of materials loaded, so the unsaved-changes check starts from both.
   const openEdit = async (i: Item) => {
     const bom = i.type === 'stock' ? await api.get<BomRow[]>(`/api/items/${i.id}/bom`).catch(() => [] as BomRow[]) : [];
@@ -211,7 +213,12 @@ export default function Items() {
           <Field label="Category" hint={(categories.data ?? []).length ? undefined : 'No categories yet: type one and press Add'}>
             <ListPick listKey="item_category" rows={categories.data ?? []} value={String(edit?.category ?? '')} onChange={(v) => setEdit((x) => ({ ...x, category: v }))} placeholder="Pick or type a category" />
           </Field>
-          <Field label="HSN / SAC"><Input {...f('hsn')} /></Field>
+          <Field label="HSN / SAC">
+            <div className="flex gap-1.5">
+              <Input {...f('hsn')} placeholder="8 digits" />
+              <Button type="button" onClick={() => setFindHsn(true)} title="Search the HSN / SAC list, ask Claude or search Google"><Search size={15} /> Find</Button>
+            </div>
+          </Field>
           <Field label="UOM">
             <ListPick listKey="uom" rows={uoms.data ?? []} value={String(edit?.uom ?? '')} onChange={(v) => setEdit((x) => ({ ...x, uom: v }))} placeholder="Nos, Kg, Mtr…" />
           </Field>
@@ -283,6 +290,16 @@ export default function Items() {
         </div>
       </Modal>
       <ItemImport open={importing} onClose={() => setImporting(false)} />
+      <HsnFinder
+        open={findHsn}
+        onClose={() => setFindHsn(false)}
+        onPick={(code) => setEdit((x) => ({ ...x, hsn: code }))}
+        name={String(edit?.name ?? '')}
+        category={String(edit?.category ?? '')}
+        uom={String(edit?.uom ?? '')}
+        itemId={edit?.id}
+        current={String(edit?.hsn ?? '')}
+      />
       <Modal open={!!ledger} onClose={() => setLedger(null)} title={`Stock ledger: ${ledger?.code ?? ''} ${ledger?.name ?? ''}`} wide>
         {ledger && <ItemLedger itemId={ledger.id} />}
       </Modal>
