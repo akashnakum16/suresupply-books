@@ -311,8 +311,10 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     const isMoney = MONEY_TYPES.includes(input.doc_type);
     const lines = (input.lines ?? [])
       .map((l, pos) => ({ ...(isMoney && input.doc_type !== 'EXPENSE' ? { ...l, qty: 1, discount_pct: 0 } : l), _pos: pos + 1 }))
+      // A half-filled line (an item with no quantity yet, an account with no amount yet) is kept while the
+      // document is in progress; posting asks for the missing figure. Only completely blank lines are dropped.
       .filter((l) =>
-        isMoney ? Number(l.rate) !== 0 && (input.doc_type === 'EXPENSE' ? Number(l.qty) !== 0 : true) : (l.item_id || l.account_id || l.description) && Number(l.qty) !== 0,
+        isMoney ? Number(l.rate) !== 0 || !!l.account_id || !!String(l.description ?? '').trim() : !!(l.item_id || l.account_id || l.description),
       );
     // Cost components point at another line by its position in the input; map that to the saved line number.
     const newNo = new Map(lines.map((l, i) => [l._pos, i + 1]));
@@ -1127,6 +1129,14 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
     assertGstOpen(db, doc);
     if (info.party !== 'none' && info.party !== 'optional' && !doc.party_id) throw new UserError('Pick a party first');
     if (!doc.lines.length) throw new UserError('Add at least one line');
+    // Lines kept half-filled while the document was in progress.
+    for (const l of doc.lines) {
+      const noFigure = info.side === 'money' ? !Number(l.rate) || (doc.doc_type === 'EXPENSE' && !Number(l.qty)) : !Number(l.qty);
+      if (noFigure) {
+        const what = l.description || (l.item_id ? 'item' : 'account');
+        throw new UserError(`Line ${l.line_no} (${what}): enter the ${info.side === 'money' ? 'amount' : 'quantity'}, or remove the line, before posting.`);
+      }
+    }
     // Credit limit (a warning, not a block): ask first, then post with confirmCredit.
     if (doc.doc_type === 'SALES_INVOICE' && doc.party_id) {
       const cs = creditStatus(db, doc.party_id, doc.total, id);

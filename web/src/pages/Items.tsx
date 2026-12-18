@@ -11,6 +11,7 @@ import { confirmDiscard, toast } from '../components/Feedback';
 import { ItemLedger } from './Stock';
 import { RowActions, deleteMaster } from '../components/RowActions';
 import { saveStore, useEditDirty, useUnsavedChanges } from '../safety/unsaved';
+import { InProgressNote, InProgressStrip, useFormDrafts, useOpenDraftFromUrl, type FormDraft } from '../safety/drafts';
 import { Link } from 'react-router-dom';
 import { Boxes, Briefcase, Package, Wrench } from 'lucide-react';
 import { useListValues } from './Lists';
@@ -76,7 +77,25 @@ export default function Items() {
   const setBom = (fn: (rows: BomRow[]) => BomRow[]) => setEdit((x) => ({ ...x, bom: fn(x?.bom ?? []) }));
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit);
-  useUnsavedChanges({ label: edit?.name || 'New item', dirty, onSave: () => save() });
+  // Half-filled items: kept as typed ("in progress") and finished later.
+  const drafts = useFormDrafts<EditItem>('item');
+  const closeForm = () => {
+    setEdit(null);
+    drafts.detach();
+  };
+  const keepDraft = async () => {
+    if (!edit) return true;
+    const ok = await drafts.keep(edit, String(edit.name ?? '').trim() || String(edit.code ?? '').trim() || 'New item (no name yet)', edit.id ?? null);
+    if (ok) closeForm();
+    return ok;
+  };
+  const resumeDraft = (d: FormDraft<EditItem>) => {
+    setErr('');
+    drafts.resume(d);
+    setEdit({ ...blank, ...d.data });
+  };
+  useOpenDraftFromUrl(drafts, resumeDraft);
+  useUnsavedChanges({ label: edit?.name || 'New item', dirty, onSave: () => save(), onKeep: keepDraft });
   const { data = [] } = useQuery({ queryKey: ['items', 'all'], queryFn: () => api.get<Item[]>('/api/items?all=1') });
   const partOptions = data.filter((i) => i.type === 'stock' && i.active && i.id !== edit?.id).map((i) => ({ value: i.id, label: i.name, sub: `${i.code} · ${i.uom}`, search: `${i.code} ${i.name}` }));
   const rows = data.filter((i) => (!q || `${i.code} ${i.name} ${i.hsn ?? ''} ${i.category ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!type || kindOfRow(i) === type));
@@ -129,6 +148,7 @@ export default function Items() {
       else await api.post('/api/items', body);
       const name = String(edit!.name ?? '');
       setEdit(null);
+      await drafts.finish();
       saveStore.markSaved(name);
       toast(`${edit!.id ? 'Saved' : 'Added'} ${name}.`);
       qc.invalidateQueries({ queryKey: ['items'] });
@@ -169,6 +189,7 @@ export default function Items() {
         )}
         <Link to="/lists" className="ml-auto text-xs text-brand-600 hover:underline">Edit categories and units</Link>
       </div>
+      <InProgressStrip drafts={drafts} onOpen={resumeDraft} />
       <Table defaultSort={{ col: 1, dir: 'asc' }} onShownKeys={setShownKeys}>
         <thead><tr><th className="w-6"><input type="checkbox" aria-label="Tick all" checked={tickable.length > 0 && tickable.every((i) => picked.has(i.id))} onChange={(e) => setPicked(e.target.checked ? new Set(tickable.map((i) => i.id)) : new Set())} /></th><th>Code</th><th>Name</th><th>Kind</th><th>Category</th><th>HSN/SAC</th><th>UOM</th><th className="!text-right">GST %</th><th>Purchase ledger</th><th className="!text-right">Reorder</th><th></th></tr></thead>
         <tbody>
@@ -196,7 +217,8 @@ export default function Items() {
         </tbody>
       </Table>
 
-      <Modal open={!!edit} dirty={dirty} onClose={() => setEdit(null)} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
+      <Modal open={!!edit} dirty={dirty} onKeep={keepDraft} onClose={closeForm} title={edit?.id ? `Edit ${edit.code}` : 'New item'} wide>
+        <InProgressNote show={!!drafts.currentId} />
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Item code" hint="Part code: customer 3 + RFQ 3 + part 2 (00300101)">
@@ -289,7 +311,8 @@ export default function Items() {
           <Field label="Notes" className="col-span-3"><Input {...f('notes')} /></Field>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={async () => (await confirmDiscard(dirty)) && setEdit(null)}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button onClick={async () => (await confirmDiscard(dirty, keepDraft)) && closeForm()}>{dirty ? 'Cancel' : 'Close'}</Button>
+          <Button onClick={() => void keepDraft()} title="Keep what you typed, even if it's incomplete, and finish it later">Save as in progress</Button>
           <Button variant="primary" onClick={() => void save()}>Save</Button>
         </div>
       </Modal>

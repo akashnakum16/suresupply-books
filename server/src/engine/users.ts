@@ -62,6 +62,9 @@ export const PERMISSIONS: Record<string, Action | 'public'> = {
   'POST /api/documents/:id/files': 'draft',
   'POST /api/files': 'draft',
   'POST /api/system/backup': 'draft',
+  // In-progress forms (half-filled masters): anyone who can type can keep one.
+  'POST /api/form-drafts': 'draft',
+  'DELETE /api/form-drafts/:id': 'draft',
   'POST /api/documents/:id/post': 'post',
   'POST /api/documents/:id/cancel': 'post',
   'POST /api/documents/:id/amend': 'post',

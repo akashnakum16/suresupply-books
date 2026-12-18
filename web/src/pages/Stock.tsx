@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, inr, qty, fmtDate } from '../api';
-import { Button, Input, Modal, PageHeader, Pill, Table, Tabs, cx } from '../components/ui';
+import { Button, Input, Modal, PageHeader, Pill, statusLabel, Table, Tabs, cx } from '../components/ui';
 import { ExportExcel } from '../components/ExportExcel';
 
 interface Summary {
@@ -111,7 +111,7 @@ function SummaryTab() {
               <td className="num">{r.on_order ? qty(r.on_order) : ''}</td>
               <td className="num">{inr(r.avg_cost)}</td>
               <td className="num">{inr(r.value)}</td>
-              <td><Pill tone={r.status}>{r.status}</Pill></td>
+              <td><Pill tone={r.status}>{statusLabel(r.status)}</Pill></td>
             </tr>
           ))}
         </tbody>

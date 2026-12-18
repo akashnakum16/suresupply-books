@@ -21,6 +21,7 @@ import { ensureTdsSchema } from '../engine/tds.js';
 import { ensureGstFilingTables } from '../engine/gstfiling.js';
 import { ensureTermsSchema } from '../engine/terms.js';
 import { ensureMailInSchema } from '../engine/mailin.js';
+import { ensureFormDraftsSchema } from '../engine/formdrafts.js';
 
 export type DB = Database.Database;
 
@@ -95,6 +96,8 @@ export function migrate(db: DB) {
   // Idempotent: grouped terms & conditions on documents, defaults per document type.
   ensureTermsSchema(db);
   ensureMailInSchema(db); // emails brought in as customer POs / vendor quotations: idempotent
+  // Idempotent: half-filled master forms kept "in progress" (no books, GST or stock).
+  ensureFormDraftsSchema(db);
 }
 
 /** Who made each change (the change log screen shows it). */

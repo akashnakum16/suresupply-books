@@ -35,6 +35,7 @@ import { registerMoneyRoutes } from './routes/money.js';
 import { registerCosting } from './routes/costing.js';
 import { registerReporting } from './routes/reporting.js';
 import { registerReminders } from './routes/reminders.js';
+import { deleteFormDraft, getFormDraft, inProgressSummary, listFormDrafts, saveFormDraft } from './engine/formdrafts.js';
 import { registerFixedAssets } from './routes/fixed-assets.js';
 import { diffRows } from './engine/auditlog.js';
 import { registerTds } from './routes/tds.js';
@@ -469,6 +470,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerCosting(app, db);
   registerReporting(app, db);
   registerReminders(app, db);
+  // ---- in-progress forms ----
+  app.get('/api/form-drafts', async (req) => listFormDrafts(db, (req.query as { form?: string }).form || undefined));
+  app.get('/api/form-drafts/summary', async () => inProgressSummary(db));
+  app.get('/api/form-drafts/:id', async (req) => getFormDraft(db, Number((req.params as { id: string }).id)));
+  app.post('/api/form-drafts', async (req) => saveFormDraft(db, req.body as never));
+  app.delete('/api/form-drafts/:id', async (req) => {
+    deleteFormDraft(db, Number((req.params as { id: string }).id));
+    return { ok: true };
+  });
   registerFixedAssets(app, db);
   registerCompanies(app, db, { dataDir: opts.system?.dataDir, registryDir: opts.registryDir ?? opts.system?.dataDir });
   registerTds(app, db);

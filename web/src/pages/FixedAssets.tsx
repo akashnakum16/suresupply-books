@@ -5,6 +5,8 @@ import { Plus } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
 import { useSettings } from '../hooks';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
+import { useEditDirty, useUnsavedChanges } from '../safety/unsaved';
+import { InProgressNote, InProgressStrip, useFormDrafts, useOpenDraftFromUrl, type FormDraft } from '../safety/drafts';
 
 type Block = 'PLANT' | 'COMPUTER' | 'FURNITURE' | 'VEHICLE' | 'BUILDING';
 interface YearRow { opening: number; addition: number; dep: number; closing: number; half: boolean }
@@ -34,13 +36,33 @@ export default function FixedAssetsPage() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [edit, setEdit] = useState<(typeof blank & { id?: number | null; line_id?: number | null; source: 'opening' | 'bill' }) | null>(null);
+  type AssetForm = NonNullable<typeof edit>;
+  const dirty = useEditDirty(edit);
+  const drafts = useFormDrafts<AssetForm>('asset');
+  const closeForm = () => {
+    setEdit(null);
+    drafts.detach();
+  };
+  const keepDraft = async () => {
+    if (!edit) return true;
+    const ok = await drafts.keep(edit, edit.name.trim() || 'New asset (no name yet)', edit.source === 'opening' ? (edit.id ?? null) : null);
+    if (ok) closeForm();
+    return ok;
+  };
+  const resumeDraft = (d: FormDraft<AssetForm>) => {
+    setErr('');
+    drafts.resume(d);
+    setEdit({ ...blank, ...d.data });
+  };
+  useOpenDraftFromUrl(drafts, resumeDraft);
+  useUnsavedChanges({ label: edit?.name || 'New asset', dirty, onSave: async () => save(), onKeep: keepDraft });
   const blocks = useQuery({ queryKey: ['fa-blocks'], queryFn: () => api.get<BlockInfo[]>('/api/fixed-assets/blocks'), staleTime: Infinity });
   const s = useQuery({ queryKey: ['fa-schedule', fy, basis], queryFn: () => api.get<Schedule>(`/api/fixed-assets/schedule?fy=${fy}&basis=${basis}`) });
   const years = Array.from({ length: 8 }, (_, i) => Number(thisFy.slice(0, 4)) + 1 - i);
   const refresh = () => qc.invalidateQueries({ queryKey: ['fa-schedule'] });
 
-  const save = async () => {
-    if (!edit) return;
+  const save = async (): Promise<boolean> => {
+    if (!edit) return true;
     setErr('');
     try {
       const body = {
@@ -52,9 +74,12 @@ export default function FixedAssetsPage() {
       else if (edit.id) await api.put(`/api/fixed-assets/${edit.id}`, body);
       else await api.post('/api/fixed-assets', body);
       setEdit(null);
+      await drafts.finish();
       refresh();
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
   const remove = async () => {
@@ -96,6 +121,7 @@ export default function FixedAssetsPage() {
           </>
         }
       />
+      <InProgressStrip drafts={drafts} onOpen={resumeDraft} what="asset register" />
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Financial year">
           <Select className="!w-36" value={fy} onChange={(e) => setFy(e.target.value)}>
@@ -160,9 +186,10 @@ export default function FixedAssetsPage() {
         Posting makes one journal dated the last day of the year: Dr Depreciation, Cr Accumulated Depreciation (shown under Fixed Assets, so the asset ledgers stay at
         cost). See the <Link className="text-brand-700 hover:underline" to="/registers">Purchase Registers</Link> for the bills behind these assets.
       </p>
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.source === 'bill' ? 'Asset from a bill' : edit?.id ? 'Opening asset' : 'Add opening asset'}>
+      <Modal open={!!edit} dirty={dirty} onKeep={keepDraft} onClose={closeForm} title={edit?.source === 'bill' ? 'Asset from a bill' : edit?.id ? 'Opening asset' : 'Add opening asset'}>
         {edit && (
           <div className="space-y-3">
+            <InProgressNote show={!!drafts.currentId} />
             {err && <Alert>{err}</Alert>}
             <Field label="Asset"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Block (Income-tax rate)">
@@ -183,7 +210,10 @@ export default function FixedAssetsPage() {
             )}
             <div className="flex justify-between">
               {edit.source === 'opening' && edit.id ? <Button variant="danger" onClick={remove}>Delete</Button> : <span />}
-              <Button variant="primary" onClick={save}>Save</Button>
+              <span className="flex gap-2">
+                <Button onClick={() => void keepDraft()} title="Keep what you typed, even if it's incomplete, and finish it later">Save as in progress</Button>
+                <Button variant="primary" onClick={() => void save()}>Save</Button>
+              </span>
             </div>
           </div>
         )}
