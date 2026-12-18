@@ -250,11 +250,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   crud(app, db, 'items', ITEM_FIELDS, (o) => {
     // Bought in another unit: how many stock units make one purchase unit (e.g. 1 Kg = 3 Nos).
     if ('purchase_unit' in o || 'purchase_factor' in o) {
-      const unit = String(o.purchase_unit ?? '').trim();
+      let unit = String(o.purchase_unit ?? '').trim();
+      // Bought in the stock unit itself (Nos in Nos) needs no conversion: same as leaving it blank.
+      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) unit = '';
       o.purchase_unit = unit || null;
       o.purchase_factor = unit ? Number(o.purchase_factor) : null;
       if (unit && !(Number(o.purchase_factor) > 0)) throw new UserError(`Enter how many ${o.uom ?? 'stock units'} make 1 ${unit}`);
-      if (unit && o.uom && unit.toLowerCase() === String(o.uom).trim().toLowerCase()) throw new UserError('The purchase unit is the same as the stock unit. Leave it blank.');
     }
   }, (id, body) => {
     // Bill of materials, sent as `bom`: [{ component_item_id, qty }] per 1 unit of this item.

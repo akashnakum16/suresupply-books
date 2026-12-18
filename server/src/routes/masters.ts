@@ -9,6 +9,7 @@ import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
+import { applyItemImport, buildItemTemplate, previewItemImport, readItemSheet, type ItemRow } from '../engine/itemimport.js';
 import { applyPartyImport, buildPartyTemplate, previewPartyImport, readPartySheet, type PartyRow } from '../engine/partyimport.js';
 
 /** How an item is used. Stored as items.type plus the purchase ledger (fixed asset vs consumable). */
@@ -169,6 +170,26 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
     const b = req.body as { rows: PartyRow[]; role?: string };
     return applyPartyImport(db, b.rows ?? [], roleOf(b.role));
   });
+
+  // ---- items and services from an Excel sheet ----
+  app.get('/api/items/import-template', async (req, reply) => {
+    const withItems = (req.query as { with?: string }).with === '1';
+    const buf = await buildItemTemplate(db, { withItems });
+    const name = `Items import${withItems ? ' (with current list)' : ''}.xlsx`;
+    return reply
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .send(buf);
+  });
+  app.post('/api/items/import/read', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose the Excel file');
+    const rows = await readItemSheet(await file.toBuffer());
+    if (!rows.length) throw new UserError('The sheet has no rows under the headings');
+    return previewItemImport(db, rows);
+  });
+  app.post('/api/items/import/preview', async (req) => previewItemImport(db, (req.body as { rows?: ItemRow[] }).rows ?? []));
+  app.post('/api/items/import', async (req) => applyItemImport(db, (req.body as { rows?: ItemRow[] }).rows ?? []));
 
   // ---- refresh masters from the v16 workbook (books that already have documents) ----
   app.post('/api/import/v16-masters', async (req) => {
