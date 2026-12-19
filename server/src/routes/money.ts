@@ -22,7 +22,7 @@ import {
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
-import { listEmployees, saveEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
+import { listEmployees, saveEmployee, deleteEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
 import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { draftGstPayment, gstr1Checks, gstr1Json, listFilings, markFiled, reopenFiling, type GstForm } from '../engine/gstfiling.js';
@@ -93,6 +93,7 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   app.get('/api/employees', async () => listEmployees(db));
   app.post('/api/employees', async (req) => ({ id: saveEmployee(db, req.body as Parameters<typeof saveEmployee>[1]) }));
   app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));
+  app.delete('/api/employees/:id', async (req) => deleteEmployee(db, Number((req.params as { id: string }).id)));
   app.get('/api/employees/:id/ledger', async (req) => employeeLedger(db, Number((req.params as { id: string }).id)));
   app.post('/api/employees/:id/link-expenses', async (req) => {
     const b = (req.body ?? {}) as { match?: string; apply?: boolean };

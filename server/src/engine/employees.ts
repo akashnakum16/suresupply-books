@@ -72,6 +72,52 @@ export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: st
   return id;
 }
 
+/** Tables that only hold details of the party itself; they go with it when it is deleted. */
+const OWN_DETAILS = new Set(['party_addresses', 'party_contacts', 'party_seq', 'party_item_rates']);
+
+/**
+ * Deletes an employee who has nothing booked against them. If any voucher, ledger line or other record
+ * names them, nothing is deleted: the answer says what was found so the screen can offer "Mark inactive".
+ * If the same party is also a customer or vendor, only the employee tag is removed.
+ */
+export function deleteEmployee(db: DB, id: number) {
+  const p = db.prepare('SELECT id, name, is_customer, is_vendor, is_employee, opening_balance FROM parties WHERE id = ?').get(id) as
+    | { id: number; name: string; is_customer: number; is_vendor: number; is_employee: number; opening_balance: number | null }
+    | undefined;
+  if (!p || !p.is_employee) throw new UserError('Employee not found');
+  const used: Record<string, number> = {};
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('parties','sqlite_sequence')").all() as { name: string }[]).map((t) => t.name);
+  for (const t of tables) {
+    if (OWN_DETAILS.has(t)) continue;
+    const cols = (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('party_id')) continue;
+    const n = (db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE party_id = ?`).get(id) as { n: number }).n;
+    if (n) used[t] = n;
+  }
+  if (Number(p.opening_balance ?? 0) !== 0) used.opening_balance = 1;
+  const entries = used.gl_entries ?? 0;
+  const vouchers = (used.documents ?? 0) + (used.document_lines ?? 0);
+  if (Object.keys(used).length) {
+    const what = entries || vouchers
+      ? `${p.name} has ${entries || vouchers} entr${(entries || vouchers) === 1 ? 'y' : 'ies'} in the books`
+      : `${p.name} is used in other records`;
+    return { deleted: false as const, name: p.name, used, message: `${what}, so they can't be deleted. Mark them inactive instead: they are hidden from the list and their past entries stay.` };
+  }
+  db.transaction(() => {
+    if (p.is_customer || p.is_vendor) {
+      db.prepare('UPDATE parties SET is_employee = 0 WHERE id = ?').run(id);
+    } else {
+      for (const t of OWN_DETAILS) {
+        const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+        if (exists) db.prepare(`DELETE FROM ${t} WHERE party_id = ?`).run(id);
+      }
+      db.prepare('DELETE FROM parties WHERE id = ?').run(id);
+    }
+    audit(db, 'delete', 'party', id, { employee: p.name, kept_as_party: !!(p.is_customer || p.is_vendor) });
+  })();
+  return { deleted: true as const, name: p.name, kept_as_party: !!(p.is_customer || p.is_vendor) };
+}
+
 export function employeeLedger(db: DB, employeeId: number) {
   const emp = systemAccount(db, 'EMPLOYEES');
   const rows = db

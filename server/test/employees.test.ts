@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { openDb, systemAccount, type DB } from '../src/db/index.js';
 import { saveDocument, postDocument } from '../src/engine/documents.js';
-import { saveEmployee, postEmployeeEntry, listEmployees, employeeLedger } from '../src/engine/employees.js';
+import { saveEmployee, deleteEmployee, postEmployeeEntry, listEmployees, employeeLedger } from '../src/engine/employees.js';
 import { partyKnockOff, knockOffDesk } from '../src/engine/knockoff.js';
 import { trialBalance } from '../src/engine/reports.js';
 import { importStatement, postTxn } from '../src/engine/bank.js';
@@ -127,5 +127,31 @@ describe('loan from an employee', () => {
     expect(employeeReceipts(db, akash, 'akash').every((r) => r.is_loan)).toBe(true);
     postEmployeeEntry(db, { kind: 'loan_repay', employee_id: akash, date: '2026-12-01', amount: 2000000, account_id: bank });
     expect(employeeLedger(db, akash).at(-1)!.loan_balance).toBe(5000000);
+  });
+});
+
+describe('delete employee', () => {
+  it('deletes an employee with no entries', () => {
+    const id = saveEmployee(db, { name: 'Added by mistake' });
+    const r = deleteEmployee(db, id);
+    expect(r.deleted).toBe(true);
+    expect(db.prepare('SELECT 1 FROM parties WHERE id = ?').get(id)).toBeUndefined();
+    expect(listEmployees(db).find((x) => x.id === id)).toBeUndefined();
+  });
+  it('refuses when they have entries, and nothing changes', () => {
+    const id = saveEmployee(db, { name: 'Bharat' });
+    postEmployeeEntry(db, { kind: 'advance', employee_id: id, date: '2026-12-01', amount: 100000, account_id: bank });
+    const r = deleteEmployee(db, id);
+    expect(r.deleted).toBe(false);
+    expect(r.message).toMatch(/inactive/);
+    expect(listEmployees(db).find((x) => x.id === id)?.balance).toBe(100000);
+    saveEmployee(db, { id, name: 'Bharat', active: 0 });
+    expect(listEmployees(db).find((x) => x.id === id)?.active).toBe(0);
+  });
+  it('a vendor who was also tagged as employee only loses the employee tag', () => {
+    db.prepare('UPDATE parties SET is_employee = 1 WHERE id = ?').run(vendor);
+    const r = deleteEmployee(db, vendor);
+    expect(r).toMatchObject({ deleted: true, kept_as_party: true });
+    expect(db.prepare('SELECT is_vendor, is_employee FROM parties WHERE id = ?').get(vendor)).toEqual({ is_vendor: 1, is_employee: 0 });
   });
 });
