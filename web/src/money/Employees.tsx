@@ -8,7 +8,7 @@ import { useEditDirty, useUnsavedChanges } from '../safety/unsaved';
 import { InProgressNote, InProgressStrip, useFormDrafts, useOpenDraftFromUrl, type FormDraft } from '../safety/drafts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Table, cx } from '../components/ui';
 import { Combo } from '../components/Combo';
-import { confirmDiscard, toast } from '../components/Feedback';
+import { ask, confirmDiscard, toast } from '../components/Feedback';
 import { useQuickLedger } from '../components/QuickCreate';
 import { toPaise, useAccountOptions, useBankAccounts } from './shared';
 
@@ -34,6 +34,9 @@ export default function EmployeesPage() {
   const list = useQuery({ queryKey: ['employees'], queryFn: () => api.get<Emp[]>('/api/employees') });
   const [sel, setSel] = useState<number | null>(null);
   const [edit, setEdit] = useState<Partial<Emp> | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+  const inactiveCount = (list.data ?? []).filter((e) => !e.active).length;
+  const shown = (list.data ?? []).filter((e) => e.active || showInactive);
   const emp = list.data?.find((e) => e.id === sel) ?? null;
   const [err, setErr] = useState('');
   const dirty = useEditDirty(edit);
@@ -71,6 +74,41 @@ export default function EmployeesPage() {
     }
   };
   useUnsavedChanges({ label: edit?.name || 'New employee', dirty, onSave: save, onKeep: keepDraft });
+  const markInactive = async (e: Emp) => {
+    await api.put(`/api/employees/${e.id}`, { name: e.name, mobile: e.mobile, email: e.email, bank_details: e.bank_details, active: 0 });
+    if (!showInactive) setSel(null);
+    await qc.invalidateQueries({ queryKey: ['employees'] });
+    toast(`${e.name} is marked inactive and hidden from the list. Tick "Show inactive" to see them again.`);
+  };
+  const remove = async (e: Emp) => {
+    const go = await ask({
+      title: `Delete ${e.name}?`,
+      body: 'This removes the employee for good. It only works if nothing has been booked in their name.',
+      buttons: [{ key: 'cancel', label: 'Cancel' }, { key: 'delete', label: 'Delete', variant: 'danger' }],
+    });
+    if (go !== 'delete') return;
+    try {
+      const r = await api.del<{ deleted: boolean; message?: string; kept_as_party?: boolean }>(`/api/employees/${e.id}`);
+      if (r.deleted) {
+        setSel(null);
+        await qc.invalidateQueries({ queryKey: ['employees'] });
+        toast(r.kept_as_party ? `${e.name} is no longer an employee. They stay in Masters as a customer or vendor.` : `${e.name} is deleted.`);
+        return;
+      }
+      if (!e.active) {
+        await ask({ title: `Can't delete ${e.name}`, body: `${r.message ?? ''} They are already inactive.`, buttons: [{ key: 'ok', label: 'OK', variant: 'primary' }] });
+        return;
+      }
+      const next = await ask({
+        title: `Can't delete ${e.name}`,
+        body: r.message,
+        buttons: [{ key: 'cancel', label: 'Cancel' }, { key: 'inactive', label: 'Mark inactive', variant: 'primary' }],
+      });
+      if (next === 'inactive') await markInactive(e);
+    } catch (x) {
+      toast((x as Error).message, 'error');
+    }
+  };
   const totalHeld = (list.data ?? []).reduce((a, e) => a + Math.max(e.balance, 0), 0);
   const totalOwed = (list.data ?? []).reduce((a, e) => a + Math.max(-e.balance, 0), 0);
 
@@ -90,16 +128,22 @@ export default function EmployeesPage() {
         <Card title="Employees" tour="emp-list">
           {!list.data?.length ? <Empty>No employees yet. Add the people who spend or receive company money.</Empty> : (
             <div className="divide-y">
-              {list.data.map((e) => (
+              {!shown.length && <div className="px-2 py-2 text-sm text-slate-500">All employees are inactive.</div>}
+              {shown.map((e) => (
                 <button key={e.id} onClick={() => setSel(e.id)} className={cx('block w-full px-2 py-2 text-left text-sm hover:bg-slate-50', sel === e.id && 'bg-brand-50', !e.active && 'opacity-50')}>
-                  <div className="font-medium">{e.name}</div>
+                  <div className="font-medium">{e.name}{!e.active && <span className="ml-1.5 text-xs font-normal text-slate-500">(inactive)</span>}</div>
                   <div className={cx('text-xs', e.balance > 0 ? 'text-amber-700' : e.balance < 0 ? 'text-red-600' : 'text-slate-500')}>{balText(e.balance)}{e.loan ? ` · Lent company ₹${inr(e.loan)}` : ''}</div>
                 </button>
               ))}
             </div>
           )}
+          {inactiveCount > 0 && (
+            <label className="mt-2 flex items-center gap-2 border-t pt-2 text-xs text-slate-600">
+              <input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); if (!e.target.checked && emp && !emp.active) setSel(null); }} /> Show inactive ({inactiveCount})
+            </label>
+          )}
         </Card>
-        {emp ? <EmployeeDesk key={emp.id} emp={emp} onEdit={() => setEdit(emp)} /> : <Card><Empty>Pick an employee to record an advance, an expense voucher or a reimbursement.</Empty></Card>}
+        {emp ? <EmployeeDesk key={emp.id} emp={emp} onEdit={() => setEdit(emp)} onDelete={() => void remove(emp)} /> : <Card><Empty>Pick an employee to record an advance, an expense voucher or a reimbursement.</Empty></Card>}
       </div>
       <Modal open={!!edit} dirty={dirty} onKeep={keepDraft} onClose={closeForm} title={edit?.id ? `Edit ${edit.name}` : 'Add employee'}>
         <div className="space-y-3">
@@ -111,7 +155,7 @@ export default function EmployeesPage() {
             <Field label="Email"><Input value={edit?.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} /></Field>
           </div>
           <Field label="Bank account for reimbursements" hint="Bank, account number, IFSC or UPI ID"><Input value={edit?.bank_details ?? ''} onChange={(e) => setEdit({ ...edit, bank_details: e.target.value })} /></Field>
-          {edit?.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Active</label>}
+          {edit?.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Active <span className="text-xs text-slate-500">(untick to hide them from the list; past entries stay)</span></label>}
           <div className="flex justify-end gap-2">
             <Button onClick={async () => (await confirmDiscard(dirty, keepDraft)) && closeForm()}>{dirty ? 'Cancel' : 'Close'}</Button>
             <Button onClick={() => void keepDraft()} title="Keep what you typed, even if it's incomplete, and finish it later">Save as in progress</Button>
@@ -123,7 +167,7 @@ export default function EmployeesPage() {
   );
 }
 
-function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
+function EmployeeDesk({ emp, onEdit, onDelete }: { emp: Emp; onEdit: () => void; onDelete: () => void }) {
   const qc = useQueryClient();
   const ledger = useQuery({ queryKey: ['employee-ledger', emp.id], queryFn: () => api.get<LedgerRow[]>(`/api/employees/${emp.id}/ledger`) });
   const [kind, setKind] = useState<Kind>('claim');
@@ -178,7 +222,7 @@ function EmployeeDesk({ emp, onEdit }: { emp: Emp; onEdit: () => void }) {
 
   return (
     <div className="space-y-4">
-      <Card title={emp.name} actions={<Button onClick={onEdit}>Edit</Button>}>
+      <Card title={emp.active ? emp.name : `${emp.name} (inactive)`} actions={<div className="flex gap-2"><Button onClick={onEdit}>Edit</Button><Button variant="danger" onClick={onDelete} title="Delete this employee. If they have entries, you can mark them inactive instead."><Trash2 size={14} /> Delete</Button></div>}>
         <div className="mb-3 text-sm text-slate-600">{balText(emp.balance)}{emp.loan ? ` · Has lent the company ₹${inr(emp.loan)}` : ''}{emp.bank_details ? ` · Pays to: ${emp.bank_details}` : ''}</div>
         <div className="mb-3 grid gap-2 md:grid-cols-5" data-tour="emp-cases">
           {CASES.map((c) => (

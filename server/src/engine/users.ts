@@ -103,6 +103,7 @@ export const PERMISSIONS: Record<string, Action | 'public'> = {
   'DELETE /api/list-values/:id': 'masters',
   'POST /api/employees': 'masters',
   'PUT /api/employees/:id': 'masters',
+  'DELETE /api/employees/:id': 'masters',
 
   // Profit reports.
   'GET /api/reports/pnl': 'profit',
