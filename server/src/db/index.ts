@@ -22,6 +22,7 @@ import { ensureGstFilingTables } from '../engine/gstfiling.js';
 import { ensureTermsSchema } from '../engine/terms.js';
 import { ensureMailInSchema } from '../engine/mailin.js';
 import { ensureFormDraftsSchema } from '../engine/formdrafts.js';
+import { ensurePrintSchema } from '../engine/printinfo.js';
 
 export type DB = Database.Database;
 
@@ -98,6 +99,8 @@ export function migrate(db: DB) {
   ensureMailInSchema(db); // emails brought in as customer POs / vendor quotations: idempotent
   // Idempotent: half-filled master forms kept "in progress" (no books, GST or stock).
   ensureFormDraftsSchema(db);
+  // Idempotent: print fields (incoterm, payment terms, SPOC...), company bank accounts and addresses.
+  ensurePrintSchema(db);
 }
 
 /** Who made each change (the change log screen shows it). */
@@ -342,6 +345,12 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   bank_name: '',
   bank_ifsc: '',
   bank_branch: '',
+  bank_branch_address: '',
+  // Our contact person printed on documents (blank = signatory, company phone and email).
+  spoc_name: '',
+  spoc_designation: '',
+  spoc_mobile: '',
+  spoc_email: '',
   signatory: '',
   designation: '',
   fy_start: '2026-04-01',

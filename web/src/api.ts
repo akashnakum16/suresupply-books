@@ -199,6 +199,8 @@ export interface DocLine {
   igst?: number;
   total?: number;
   lot_no?: string | null;
+  /** When this line is due / delivered (prints Delivery Date and Supply Month). */
+  delivery_date?: string | null;
   direction?: number;
   skip_stock?: number;
   against_line_id?: number | null;
@@ -259,6 +261,20 @@ export interface Doc {
   allow_extra?: number;
   ship_to: string | null;
   bill_to?: string | null;
+  /** Printed header fields (as in the workbook's print sheets). Blank prints the party's defaults. */
+  incoterm?: string | null;
+  payment_type?: string | null;
+  payment_terms?: string | null;
+  delivery_method?: string | null;
+  delivery_date?: string | null;
+  contact_name?: string | null;
+  contact_designation?: string | null;
+  contact_mobile?: string | null;
+  contact_email?: string | null;
+  ship_gstin?: string | null;
+  ship_state_code?: string | null;
+  /** Our bank account printed on the document (blank = the default bank). */
+  print_bank_id?: number | null;
   terms: string | null;
   /** Grouped terms as JSON text: [{ title, lines }]. '[]' = no terms; null = never set (print uses the defaults). */
   terms_json?: string | null;

@@ -17,6 +17,7 @@ import { CostPanel } from '../costing/CostPanel';
 import { Combo } from '../components/Combo';
 import { LotsCell } from '../components/LotPicker';
 import { usePartyAddresses } from '../components/AddressBook';
+import { PrintDetails } from '../components/PrintDetails';
 import { ask, toast } from '../components/Feedback';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
 import { saveStore, useDebouncedWrite, useUnsavedChanges } from '../safety/unsaved';
@@ -36,6 +37,11 @@ const PRICE_LIST_TYPES = ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'DELIVERY_CHAL
 
 let keySeq = 0;
 const newKey = () => `k${++keySeq}`;
+
+/** Ship to is our own address on these, so changing the vendor keeps it. */
+const PRINT_OWN_SHIP = ['PURCHASE_ORDER', 'VENDOR_QUOTATION', 'GRN', 'PURCHASE_BILL', 'MISC_INWARD', 'MATERIAL_IN'];
+/** Lines carry a delivery date (prints Delivery Date and Supply Month), as in the workbook. */
+const LINE_DATE_TYPES = ['QUOTATION', 'PROFORMA', 'SALES_ORDER', 'SALES_INVOICE', 'DELIVERY_CHALLAN', 'PURCHASE_ORDER', 'VENDOR_QUOTATION'];
 
 /** Documents whose lines can be entered in the item's purchase unit (e.g. Kg for an item stocked in Nos). */
 const PURCHASE_UNIT_TYPES = ['VENDOR_QUOTATION', 'PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'VENDOR_DEBIT_NOTE'];
@@ -279,7 +285,21 @@ export default function DocumentForm() {
     const book = (pid && addressBook.data?.[pid]) || [];
     const ship = book.find((a) => a.is_default_shipping);
     const bill = book.find((a) => a.is_default_billing);
-    setDoc((d) => (d ? { ...d, party_id: pid, place_of_supply: p?.state_code || companyState, bill_to: '', ship_to: (ship && ship.id !== bill?.id ? ship.text : '') || p?.ship_to || '' } : d));
+    setDoc((d) =>
+      d
+        ? {
+            ...d,
+            party_id: pid,
+            place_of_supply: p?.state_code || companyState,
+            bill_to: '',
+            // Purchase orders ship to our own address, not the vendor's.
+            ship_to: PRINT_OWN_SHIP.includes(d.doc_type) ? d.ship_to : (ship && ship.id !== bill?.id ? ship.text : '') || p?.ship_to || '',
+            // A new party: its own contact (blank prints its primary contact) and its usual payment terms.
+            contact_name: '', contact_designation: '', contact_mobile: '', contact_email: '', ship_gstin: '', ship_state_code: '',
+            payment_terms: p?.payment_terms || d.payment_terms || '',
+          }
+        : d,
+    );
   };
   const pickItem = (key: string, iid: number | null) => {
     const it = items.data?.find((x) => x.id === iid);
@@ -797,6 +817,7 @@ export default function DocumentForm() {
                 {type === 'STOCK_ADJUSTMENT' && <th className="w-24">In / Out</th>}
                 <th className="w-28 !text-right">Qty</th>
                 <th className="w-16">UOM</th>
+                {LINE_DATE_TYPES.includes(type) && <th className="w-36">Delivery date</th>}
                 {(priced || type === 'STOCK_ADJUSTMENT') && <th className="w-28 !text-right">{fxCur ? `Rate ${fxCur}` : 'Rate ₹'}</th>}
                 {priced && <th className="w-16 !text-right">Disc %</th>}
                 {priced && <th className="w-16 !text-right">GST %</th>}
@@ -894,6 +915,9 @@ export default function DocumentForm() {
                         );
                       })()}
                     </td>
+                    {LINE_DATE_TYPES.includes(type) && (
+                      <td><Input type="date" value={l.delivery_date ?? ''} disabled={!editable} title="Blank prints the document's delivery date" onChange={(e) => setLine(l.key, { delivery_date: e.target.value || null })} /></td>
+                    )}
                     {(priced || type === 'STOCK_ADJUSTMENT') && (
                       <td>
                         {fxCur ? (
@@ -947,30 +971,12 @@ export default function DocumentForm() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card title="Notes & delivery" className="md:col-span-2">
+        <Card title="Addresses, contact, delivery & notes" className="md:col-span-2">
           <div className="mb-3"><Attachments docId={id && id !== 'new' ? Number(id) : null} {...(ATTACH_FOR[type] ?? { label: 'Supporting papers', hint: 'Optional.', optional: true })} /></div>
           <div className="grid grid-cols-2 gap-3">
-            {billingAddresses.length > 1 && (
-              <Field label="Bill to (from the address book)" className="col-span-2" hint="Blank prints the default billing address">
-                <Select value={doc.bill_to ?? ''} disabled={!editable} onChange={(e) => set('bill_to', e.target.value)}>
-                  <option value="">Default: {billingAddresses.find((a) => a.is_default_billing)?.text ?? billingAddresses[0].text}</option>
-                  {billingAddresses.filter((a) => !a.is_default_billing).map((a) => <option key={a.id} value={a.text}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
-                </Select>
-              </Field>
-            )}
-            {((info.side === 'sales' && priced) || type === 'OUTWARD_CHALLAN' || type === 'DELIVERY_CHALLAN') && (
-              <Field label="Ship to" className="col-span-2" hint={shippingAddresses.length ? 'Pick from the address book or type a one-off address' : 'Add delivery sites in the party\'s address book to pick them here'}>
-                <div className="space-y-1.5">
-                  {shippingAddresses.length > 0 && editable && (
-                    <Select value={shippingAddresses.find((a) => a.text === doc.ship_to)?.id ?? ''} onChange={(e) => set('ship_to', shippingAddresses.find((a) => a.id === Number(e.target.value))?.text ?? '')}>
-                      <option value="">{doc.ship_to ? 'Typed address (below)' : 'Same as billing address'}</option>
-                      {shippingAddresses.map((a) => <option key={a.id} value={a.id}>{a.label ? `${a.label}: ` : ''}{a.text}</option>)}
-                    </Select>
-                  )}
-                  <Input value={doc.ship_to ?? ''} disabled={!editable} onChange={(e) => set('ship_to', e.target.value)} placeholder="Leave blank when it is the billing address" />
-                </div>
-              </Field>
-            )}
+            <div className="col-span-2">
+              <PrintDetails doc={doc} set={set} editable={editable} type={type} side={info.side} partyAddresses={partyAddresses} partyTerms={parties.data?.find((p) => p.id === doc.party_id)?.payment_terms ?? null} />
+            </div>
             {(type === 'SALES_INVOICE' || type === 'DELIVERY_CHALLAN' || type === 'MATERIAL_OUT' || type === 'OUTWARD_CHALLAN') && (
               <>
                 <Field label="Transporter"><Input value={doc.transporter ?? ''} disabled={!editable} onChange={(e) => set('transporter', e.target.value)} /></Field>

@@ -68,6 +68,8 @@ export interface LineIn {
   entered_unit?: string | null;
   /** Paise per purchase unit. */
   entered_rate?: number | null;
+  /** YYYY-MM-DD: when this line is due / was delivered (prints Delivery Date and Supply Month). */
+  delivery_date?: string | null;
 }
 
 /** Documents on which a line can be entered in the item's purchase unit. Stock is always kept in the item's uom. */
@@ -110,6 +112,20 @@ export interface DocIn {
   ship_to?: string | null;
   /** Billing address picked from the party's address book (blank = the party's default). */
   bill_to?: string | null;
+  /** Printed header fields (engine/printinfo.ts). */
+  incoterm?: string | null;
+  payment_type?: string | null;
+  payment_terms?: string | null;
+  delivery_method?: string | null;
+  delivery_date?: string | null;
+  contact_name?: string | null;
+  contact_designation?: string | null;
+  contact_mobile?: string | null;
+  contact_email?: string | null;
+  ship_gstin?: string | null;
+  ship_state_code?: string | null;
+  /** Our bank account printed on the document (company_banks.id); blank = the default bank. */
+  print_bank_id?: number | null;
   terms?: string | null;
   /** Grouped terms: [{ title, lines }] or its JSON text. Given, it replaces `terms` with the same points as text. */
   terms_json?: string | { title: string; lines: string[] }[] | null;
@@ -158,6 +174,18 @@ export interface DocRow {
   extra: string | null;
   ship_to: string | null;
   bill_to: string | null;
+  incoterm?: string | null;
+  payment_type?: string | null;
+  payment_terms?: string | null;
+  delivery_method?: string | null;
+  delivery_date?: string | null;
+  contact_name?: string | null;
+  contact_designation?: string | null;
+  contact_mobile?: string | null;
+  contact_email?: string | null;
+  ship_gstin?: string | null;
+  ship_state_code?: string | null;
+  print_bank_id?: number | null;
   terms: string | null;
   terms_json?: string | null;
   validity: string | null;
@@ -218,6 +246,7 @@ export interface LineRow {
   entered_qty: number | null;
   entered_unit: string | null;
   entered_rate: number | null;
+  delivery_date?: string | null;
 }
 
 interface ItemRow {
@@ -265,6 +294,54 @@ function purchaseUnitEntry(it: ItemRow | undefined, l: LineIn, docType: DocType,
     factor,
     qty: Number(fromEntered ? l.entered_qty : l.qty),
     rate: Math.round(Number(fromEntered && l.entered_rate != null ? l.entered_rate : l.rate) * 100) / 100,
+  };
+}
+
+const isoDate = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const txt = (v: unknown) => {
+  const t = String(v ?? '').trim();
+  return t ? t : null;
+};
+
+/** The printed header fields of a document as saved. */
+function printFields(input: DocIn) {
+  const gstin = txt(input.ship_gstin)?.toUpperCase() ?? null;
+  if (gstin && !/^\d{2}[A-Z0-9]{13}$/.test(gstin)) throw new UserError(`Ship-to GSTIN "${gstin}" should be 15 characters`);
+  const email = txt(input.contact_email);
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new UserError(`The contact email ${email} doesn't look right`);
+  return {
+    incoterm: txt(input.incoterm),
+    payment_type: txt(input.payment_type),
+    payment_terms: txt(input.payment_terms),
+    delivery_method: txt(input.delivery_method),
+    delivery_date: isoDate(input.delivery_date),
+    contact_name: txt(input.contact_name),
+    contact_designation: txt(input.contact_designation),
+    contact_mobile: txt(input.contact_mobile),
+    contact_email: email,
+    ship_gstin: gstin,
+    ship_state_code: txt(input.ship_state_code) ?? (gstin ? gstin.slice(0, 2) : null),
+    print_bank_id: input.print_bank_id ? Number(input.print_bank_id) : null,
+  };
+}
+
+/** Header print fields a converted document takes from its source (quotation -> PI -> invoice, PO -> bill). */
+function carryPrintFields(src: DocRow, target: DocType): Partial<DocIn> {
+  const same = DOC_TYPES[src.doc_type].side === DOC_TYPES[target].side;
+  if (!same) return {};
+  return {
+    incoterm: src.incoterm ?? null,
+    payment_type: src.payment_type ?? null,
+    payment_terms: src.payment_terms ?? null,
+    delivery_method: src.delivery_method ?? null,
+    delivery_date: src.delivery_date ?? null,
+    contact_name: src.contact_name ?? null,
+    contact_designation: src.contact_designation ?? null,
+    contact_mobile: src.contact_mobile ?? null,
+    contact_email: src.contact_email ?? null,
+    ship_gstin: src.ship_gstin ?? null,
+    ship_state_code: src.ship_state_code ?? null,
+    print_bank_id: src.print_bank_id ?? null,
   };
 }
 
@@ -416,6 +493,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
       allow_extra: b(input.allow_extra),
       ship_to: input.ship_to ?? null,
       bill_to: input.bill_to ?? null,
+      ...printFields(input),
       terms: termGroups ? termsText(termGroups) || null : (input.terms ?? null),
       terms_json: termGroups ? JSON.stringify(termGroups) : null,
       validity: input.validity ?? null,
@@ -460,8 +538,8 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
     }
 
     const insL = db.prepare(`INSERT INTO document_lines
-      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,fc_rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate)
-      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@fc_rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate)`);
+      (document_id,line_no,item_id,account_id,description,hsn,uom,qty,rate,fc_rate,discount_pct,taxable,gst_rate,cgst,sgst,igst,total,lot_no,direction,skip_stock,against_line_id,party_id,component_of,breakup,vendor_series,batch_no,trace_code,entered_qty,entered_unit,entered_rate,delivery_date)
+      VALUES (@document_id,@line_no,@item_id,@account_id,@description,@hsn,@uom,@qty,@rate,@fc_rate,@discount_pct,@taxable,@gst_rate,@cgst,@sgst,@igst,@total,@lot_no,@direction,@skip_stock,@against_line_id,@party_id,@component_of,@breakup,@vendor_series,@batch_no,@trace_code,@entered_qty,@entered_unit,@entered_rate,@delivery_date)`);
     computed.forEach((l, i) => {
       const res = insL.run({
         document_id: docId,
@@ -494,6 +572,7 @@ export function saveDocument(db: DB, input: DocIn, id?: number): number {
         entered_qty: l.entered_qty,
         entered_unit: l.entered_unit,
         entered_rate: l.entered_rate,
+        delivery_date: isoDate(l.delivery_date),
       });
       if (l.lots?.length) saveLineLots(db, Number(res.lastInsertRowid), l.lots);
     });
@@ -801,7 +880,10 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
     fx_rate: src.fx_rate,
     itc_eligible: src.itc_eligible,
     ship_to: src.ship_to,
-    bill_to: src.bill_to,
+    // On a purchase order the bill-to is our own address; the vendor's bill or GRN prints the vendor's address there.
+    bill_to: (src.doc_type === 'PURCHASE_ORDER' || src.doc_type === 'VENDOR_QUOTATION') && target !== 'PURCHASE_ORDER' ? null : src.bill_to,
+    // Payment terms, incoterm, contact person, ship-to GSTIN and the bank follow the document chain.
+    ...carryPrintFields(src, target),
     // Customer PO terms follow the goods: PO -> challan -> invoice. A source without grouped terms
     // gives the target its own defaults (old documents only had a text box).
     ...(TERMS_CARRY.includes(target)
@@ -876,6 +958,7 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
     trace_code: target === 'SALES_INVOICE' ? l.trace_code : null,
     breakup: l.breakup ? (JSON.parse(l.breakup) as { head: string; amount: number }[]) : null,
     ...carryEntered(l, qty),
+    delivery_date: l.delivery_date ?? null,
     skip_stock:
       (T === 'GRN' && target === 'PURCHASE_BILL') || ((T === 'DELIVERY_CHALLAN' || T === 'OUTWARD_CHALLAN') && target === 'SALES_INVOICE') ? 1 : 0,
     against_line_id: l.id,

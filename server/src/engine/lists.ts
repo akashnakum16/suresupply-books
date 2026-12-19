@@ -10,7 +10,7 @@ import type { DB } from '../db/index.js';
 import { CHALLAN_PURPOSES, INWARD_CATEGORIES, PAY_MODES } from './doctypes.js';
 import { UserError } from './documents.js';
 
-export const LIST_KEYS = ['item_category', 'uom', 'pay_mode', 'address_label', 'inward_category', 'challan_purpose', 'cost_head'] as const;
+export const LIST_KEYS = ['item_category', 'uom', 'pay_mode', 'address_label', 'inward_category', 'challan_purpose', 'cost_head', 'incoterm', 'payment_type', 'delivery_method'] as const;
 export type ListKey = (typeof LIST_KEYS)[number];
 
 export const LIST_INFO: Record<ListKey, { label: string; help: string }> = {
@@ -20,6 +20,9 @@ export const LIST_INFO: Record<ListKey, { label: string; help: string }> = {
   address_label: { label: 'Address labels', help: 'Names for addresses in a party\'s address book, e.g. Head office, Factory, Site.' },
   inward_category: { label: 'Inward note categories', help: 'What non-stock goods coming in are. Each one says which ledger the bill should go to.' },
   challan_purpose: { label: 'Outward challan purposes', help: 'Why goods go out without a sale. Each one says if they come back, and when.' },
+  incoterm: { label: 'Incoterms / delivery basis', help: 'Printed as Incoterm/Delivery on quotations, proforma invoices, invoices and purchase orders.' },
+  payment_type: { label: 'Payment types', help: 'Printed as Payment Type on documents: Advance, Credit, Bank Transfer…' },
+  delivery_method: { label: 'Delivery methods', help: 'How goods travel: By road, Courier, Hand delivery… Printed as Delivery Method.' },
   cost_head: { label: 'Cost heads (price build-up)', help: 'Parts a selling price is built from: RM cost, process charge, jigs & fixtures, logistics… Used in the price build-up on quotations and invoices.' },
 };
 
@@ -30,6 +33,9 @@ const DEFAULTS: Record<ListKey, { value: string; extra?: Record<string, unknown>
   address_label: ['Head office', 'Factory', 'Warehouse', 'Site', 'Branch'].map((value) => ({ value })),
   inward_category: INWARD_CATEGORIES.map((c) => ({ value: c.name, extra: { account: c.account, meaning: c.meaning } })),
   challan_purpose: CHALLAN_PURPOSES.map((c) => ({ value: c.name, extra: { returnExpected: c.returnExpected, days: c.days, invoiceLater: c.invoiceLater, meaning: c.meaning } })),
+  incoterm: ['EXW - Ex Works', 'FCA - Free Carrier', 'FOR - Destination', 'FOR - Origin', 'DAP - Delivered at Place', 'DDP - Delivered Duty Paid', 'CIF - Cost, Insurance & Freight', 'FOB - Free on Board', 'Door Delivery', 'Self Pickup'].map((value) => ({ value })),
+  payment_type: ['Advance', 'Credit', 'Against Delivery', 'Part Advance / Part Credit', 'Bank Transfer', 'Letter of Credit', 'PDC (Post-dated Cheque)', 'RTGS / NEFT', 'Cash'].map((value) => ({ value })),
+  delivery_method: ['By road (transporter)', 'Own vehicle', 'Courier', 'Hand delivery', 'Customer pickup'].map((value) => ({ value })),
   cost_head: ['RM cost', 'Process charge', 'Jigs & fixture cost', 'Logistics cost', 'Packing', 'Inspection / QC', 'Overheads', 'Margin'].map((value) => ({ value })),
 };
 

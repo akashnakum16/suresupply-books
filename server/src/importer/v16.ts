@@ -16,6 +16,7 @@ import type { DocType } from '../engine/doctypes.js';
 import { stockSummary } from '../engine/stock.js';
 import { STATES } from '../engine/tax.js';
 import { importMoney } from './v16money.js';
+import { importCompanyPrintInfo } from '../engine/printinfo.js';
 
 type Row = Record<string, unknown>;
 
@@ -138,11 +139,22 @@ export async function importV16(db: DB, buf: Buffer | ArrayBuffer, opts: { post?
     ['Company Name', 'company_name'], ['Address Line 1', 'address1'], ['Address Line 2', 'address2'], ['GSTIN', 'gstin'],
     ['State', 'state'], ['State Code', 'state_code'], ['Phone', 'phone'], ['Email', 'email'], ['Account Name', 'bank_account_name'],
     ['Account Number', 'bank_account_no'], ['Bank Name', 'bank_name'], ['IFSC Code', 'bank_ifsc'], ['Branch Name', 'bank_branch'],
+    ['Branch Address', 'bank_branch_address'], ['SCM Mobile', 'spoc_mobile'], ['SCM Email', 'spoc_email'],
     ['Signatory Name', 'signatory'], ['Designation', 'designation'], ['Allow Negative Stock (Y/N)', 'allow_negative_stock'],
     ['Document Archive Root Folder', 'archive_root'], ['Letterhead — Top Margin (cm)', 'letterhead_top_cm'],
     ['Letterhead — Bottom Margin (cm)', 'letterhead_bottom_cm'],
   ];
   for (const [label, k] of settingKeys) if (sm[label] !== undefined && sm[label] !== null) setSetting.run(k, str(sm[label]));
+  // Our bank (as a company bank account) and ship-to locations SS01, SS02… (as our addresses for POs).
+  const locations: { code: string; label: string; address: string; gstin: string; state: string }[] = [];
+  wb.getWorksheet('Settings')?.eachRow((row) => {
+    const code = str(cellValue(row.getCell(1).value));
+    if (!/^[A-Z]{1,4}\d{1,3}$/i.test(code)) return;
+    const c = (i: number) => str(cellValue(row.getCell(i).value));
+    locations.push({ code, label: c(2), address: c(3), gstin: c(4), state: c(5) });
+  });
+  const addrs = importCompanyPrintInfo(db, locations);
+  if (addrs) count('company addresses', addrs);
   const fy = iso(sm['FY Start Date']);
   if (fy) setSetting.run('fy_start', fy);
   const lock = iso(sm['Books Locked Up To (date)']);
