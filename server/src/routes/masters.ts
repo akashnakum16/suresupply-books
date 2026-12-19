@@ -5,6 +5,7 @@ import { audit, systemAccount } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
 import { allAddresses, listAddresses, listContacts, mergeParties } from '../engine/addresses.js';
+import { listCompanyAddresses, listCompanyBanks, saveCompanyAddresses, saveCompanyBanks } from '../engine/printinfo.js';
 import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
 import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
@@ -44,6 +45,12 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
     audit(db, 'delete', 'option_list', id, row);
     return { ok: true };
   });
+
+  // ---- our own bank accounts and addresses printed on documents ----
+  app.get('/api/company/banks', async (req) => listCompanyBanks(db, (req.query as { all?: string }).all === '1'));
+  app.put('/api/company/banks', async (req) => saveCompanyBanks(db, ((req.body ?? {}) as { banks?: never[] }).banks ?? []));
+  app.get('/api/company/addresses', async (req) => listCompanyAddresses(db, (req.query as { all?: string }).all === '1'));
+  app.put('/api/company/addresses', async (req) => saveCompanyAddresses(db, ((req.body ?? {}) as { addresses?: never[] }).addresses ?? []));
 
   // ---- address book ----
   app.get('/api/party-addresses', async () => allAddresses(db));

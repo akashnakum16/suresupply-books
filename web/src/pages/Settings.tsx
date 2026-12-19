@@ -8,6 +8,7 @@ import { saveStore, useUnsavedChanges } from '../safety/unsaved';
 import DataSafety from './DataSafety';
 import { PhoneAccessCard } from '../components/PhoneAccess';
 import { ClaudeSettingsCard } from './Assistant';
+import { BankAccountsCard, OurAddressesCard } from '../components/CompanyPrintInfo';
 import { SAMPLE_TERMS, TermsEditor, groupsJson, parseGroups, type TermsGroup } from '../components/TermsEditor';
 
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
@@ -19,11 +20,17 @@ const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
     title: 'Exports (LUT)',
     fields: [['lut_no', 'LUT / bond ARN number (printed on exports without payment of IGST)'], ['lut_date', 'LUT dated', 'date']],
   },
-  {
-    title: 'Bank details (printed on invoices)',
-    fields: [['bank_account_name', 'Account name'], ['bank_account_no', 'Account number'], ['bank_name', 'Bank'], ['bank_ifsc', 'IFSC'], ['bank_branch', 'Branch']],
-  },
   { title: 'Signatory', fields: [['signatory', 'Name'], ['designation', 'Designation']] },
+  {
+    title: 'Our SPOC (contact person printed on documents)',
+    fields: [
+      ['spoc_label', 'Heading on the print, e.g. Abelia (SureSupply) SPOC (blank = Our SPOC)'],
+      ['spoc_name', 'Name (blank = signatory)', 'short'],
+      ['spoc_designation', 'Designation (blank = signatory\'s)', 'short'],
+      ['spoc_mobile', 'Mobile (blank = company phone)', 'short'],
+      ['spoc_email', 'Email (blank = company email)', 'short'],
+    ],
+  },
   {
     title: 'Control rules',
     fields: [
@@ -146,6 +153,10 @@ export default function SettingsPage() {
         </div>
         <p className="mt-3 text-xs text-slate-500">Click <b>Save settings</b> at the top after changing these, then open any document and click Print / PDF to check.</p>
       </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <BankAccountsCard />
+        <OurAddressesCard />
+      </div>
       <TermsDefaults value={form.terms_defaults ?? ''} onChange={(v) => setForm((f) => ({ ...f, terms_defaults: v }))} />
       <div className="grid gap-4 lg:grid-cols-2">
         {GROUPS.map((g) => (
