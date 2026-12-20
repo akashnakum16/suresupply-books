@@ -40,6 +40,8 @@ describe('opening books made by older versions', () => {
       expect(db.pragma('user_version', { simple: true })).toBe(6);
       const cols = (db.prepare('PRAGMA table_info(audit_log)').all() as { name: string }[]).map((c) => c.name);
       expect(cols).toContain('user_name');
+      const pcols = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
+      expect(pcols).toEqual(expect.arrayContaining(['is_director', 'bank_match']));
       expect(totals(db)).toEqual(before);
       expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
       expect(db.pragma('foreign_key_check')).toEqual([]);
@@ -57,7 +59,7 @@ describe('opening books made by older versions', () => {
     const { dir } = copyFixture('books-v0.2.1.db');
     const s = await start({ dataDir: dir, port: 0, webDir: join(dir, 'no-web') });
     try {
-      for (const url of ['/api/dashboard', '/api/documents?doc_type=SALES_INVOICE', '/api/reports/trial-balance', '/api/stock/summary', '/api/audit-log']) {
+      for (const url of ['/api/dashboard', '/api/documents?doc_type=SALES_INVOICE', '/api/reports/trial-balance', '/api/stock/summary', '/api/audit-log', '/api/director', '/api/directors', '/api/directors/unassigned/ledger']) {
         const r = await s.app.inject({ url });
         expect(r.statusCode, url).toBeLessThan(500);
       }

@@ -10,6 +10,7 @@ import { audit, systemAccount } from '../db/index.js';
 import { UserError, saveDocument, postDocument, type DocIn } from './documents.js';
 import { openBills } from './allocations.js';
 import { pdfRows } from './pdfstatement.js';
+import { directorInNarration } from './director.js';
 
 export interface StatementRow {
   date: string; // YYYY-MM-DD
@@ -406,6 +407,17 @@ export function suggest(db: DB, t: BankTxn): Suggestion | null {
     if (r.party_id && (r.action === 'RECEIPT' || r.action === 'PAYMENT')) s.allocations = fitBills(db, r.party_id, inflow ? 'receivable' : 'payable', amount);
     return s;
   }
+  // A director named in the narration: their own money in, or the company paying them back.
+  const dir = directorInNarration(db, t.narration);
+  if (dir) {
+    return {
+      action: inflow ? 'RECEIPT' : 'PAYMENT',
+      account_id: systemAccount(db, 'DIRECTOR_LOAN'),
+      party_id: dir.id,
+      reason: `${dir.name} (director) named in narration`,
+      confidence: 'medium',
+    };
+  }
   // Party named in the narration.
   const parties = db.prepare('SELECT id, name, is_customer, is_vendor FROM parties WHERE active = 1').all() as { id: number; name: string; is_customer: number; is_vendor: number }[];
   const nar = t.narration.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -535,6 +547,10 @@ export function postTxn(db: DB, txnId: number, input: PostTxnInput) {
         lines: [{ qty: 1, rate: amount + tds, account_id: input.account_id ?? null, party_id: input.account_id ? input.party_id ?? null : null, description: input.description ?? null }],
       };
       if (input.account_id && (input.account_id === systemAccount(db, 'EMPLOYEES') || input.account_id === systemAccount(db, 'EMP_LOANS')) && !input.party_id) throw new UserError('Pick the employee');
+      if (input.account_id && input.account_id === systemAccount(db, 'DIRECTOR_LOAN')) {
+        if (input.party_id && !(db.prepare('SELECT 1 FROM parties WHERE id = ? AND is_director = 1').get(input.party_id))) throw new UserError('Pick the director');
+        if (!input.party_id && (db.prepare('SELECT COUNT(*) AS n FROM parties WHERE is_director = 1').get() as { n: number }).n) throw new UserError('Pick the director');
+      }
       if (!input.account_id && !input.party_id) throw new UserError('Pick a party or a ledger');
     } else if (input.action === 'EXPENSE') {
       if (!input.account_id) throw new UserError('Pick the expense head');

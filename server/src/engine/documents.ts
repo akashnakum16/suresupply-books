@@ -1836,7 +1836,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
       for (const l of doc.lines) {
         const pid = l.party_id ?? (l.account_id ? null : doc.party_id);
         const account = l.account_id ?? partyAccount(db, pid, inflow ? 'DEBTORS' : 'CREDITORS');
-        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES') || account === acc('EMP_LOANS');
+        const isParty = account === acc('DEBTORS') || account === acc('CREDITORS') || account === acc('EMPLOYEES') || account === acc('EMP_LOANS') || account === acc('DIRECTOR_LOAN') || account === acc('CAPITAL');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           inflow
@@ -1849,7 +1849,9 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     case 'EXPENSE': {
       const itc = doc.itc_eligible === 1 && (doc.gst_mode === 'gst' || doc.gst_mode === 'rcm');
       // Paid now: straight from bank / cash. Unpaid: owed to the payee.
-      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, party_id: doc.bank_account_id === acc('EMPLOYEES') ? pid : null, debit: 0, credit: doc.total, narration: nar });
+      // Paid by an employee or a director personally: it goes on their own account.
+      const ownAccount = doc.bank_account_id === acc('EMPLOYEES') || (doc.bank_account_id === acc('DIRECTOR_LOAN') && !!pid && !!(db.prepare('SELECT is_director FROM parties WHERE id = ?').get(pid) as { is_director: number } | undefined)?.is_director);
+      if (doc.bank_account_id) out.push({ account_id: doc.bank_account_id, party_id: ownAccount ? pid : null, debit: 0, credit: doc.total, narration: nar });
       else {
         // Unpaid: an employee's claim goes to their own account; anyone else is a creditor.
         const toEmployee = pid && (db.prepare('SELECT is_employee FROM parties WHERE id = ?').get(pid) as { is_employee: number } | undefined)?.is_employee;
@@ -1885,7 +1887,7 @@ function buildGl(db: DB, doc: NonNullable<ReturnType<typeof getDocument>>): GlLi
     }
     case 'JOURNAL': {
       for (const l of doc.lines) {
-        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES') || l.account_id === acc('EMP_LOANS');
+        const isParty = l.account_id === acc('DEBTORS') || l.account_id === acc('CREDITORS') || l.account_id === acc('EMPLOYEES') || l.account_id === acc('EMP_LOANS') || l.account_id === acc('DIRECTOR_LOAN') || l.account_id === acc('CAPITAL');
         const n = l.description ? `${nar} - ${l.description}` : nar;
         out.push(
           (l.direction ?? 1) >= 0

@@ -28,7 +28,7 @@ import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
 import { draftGstPayment, gstr1Checks, gstr1Json, listFilings, markFiled, reopenFiling, type GstForm } from '../engine/gstfiling.js';
 import { itcAtRisk } from '../engine/itc180.js';
 import { bankCheck, fixDuplicates, repostTxn } from '../engine/bankcheck.js';
-import { directorSummary, postDirectorEntry, type DirectorEntry } from '../engine/director.js';
+import { directorSummary, postDirectorEntry, listDirectors, saveDirector, deleteDirector, directorLedger, assignUnassigned, type DirectorEntry } from '../engine/director.js';
 import { listValues } from '../engine/lists.js';
 import { PAY_MODES } from '../engine/doctypes.js';
 import { renderAccountLedger, renderPartyStatement, renderStockLedger, renderStoredReport, storeReport } from '../print/statements.js';
@@ -90,6 +90,16 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   // ---- director's money ----
   app.get('/api/director', async () => directorSummary(db));
   app.post('/api/director/entry', async (req) => postDirectorEntry(db, req.body as DirectorEntry));
+  app.get('/api/directors', async () => listDirectors(db));
+  app.post('/api/directors', async (req) => ({ id: saveDirector(db, req.body as Parameters<typeof saveDirector>[1]) }));
+  app.put('/api/directors/:id', async (req) => ({ id: saveDirector(db, { ...(req.body as Parameters<typeof saveDirector>[1]), id: Number((req.params as { id: string }).id) }) }));
+  app.delete('/api/directors/:id', async (req) => deleteDirector(db, Number((req.params as { id: string }).id)));
+  // :id = a director, or "unassigned" for Director Loan entries not yet in anyone's name.
+  app.get('/api/directors/:id/ledger', async (req) => {
+    const id = (req.params as { id: string }).id;
+    return directorLedger(db, id === 'unassigned' ? null : Number(id));
+  });
+  app.post('/api/directors/:id/assign-unassigned', async (req) => assignUnassigned(db, Number((req.params as { id: string }).id)));
   app.get('/api/employees', async () => listEmployees(db));
   app.post('/api/employees', async (req) => ({ id: saveEmployee(db, req.body as Parameters<typeof saveEmployee>[1]) }));
   app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));

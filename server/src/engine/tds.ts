@@ -196,7 +196,7 @@ function allDeductions(db: DB): TdsDeductedRow[] {
         ORDER BY d.doc_date, d.id, l.line_no`,
     )
     .all(tdsAcc) as { id: number; doc_date: string; doc_no: string; tds_section: string | null; tds: number }[];
-  const partyAccs = ['DEBTORS', 'CREDITORS', 'EMPLOYEES', 'EMP_LOANS'].map((t) => systemAccount(db, t));
+  const partyAccs = ['DEBTORS', 'CREDITORS', 'EMPLOYEES', 'EMP_LOANS', 'DIRECTOR_LOAN'].map((t) => systemAccount(db, t));
   const docLines = db.prepare('SELECT account_id, party_id, direction, taxable FROM document_lines WHERE document_id = ? ORDER BY line_no');
   for (const j of jLines) {
     const lines = docLines.all(j.id) as { account_id: number | null; party_id: number | null; direction: number; taxable: number }[];

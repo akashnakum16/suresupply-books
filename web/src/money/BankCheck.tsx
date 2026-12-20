@@ -51,6 +51,8 @@ export function BankCheck({ bank, onRepost }: { bank: number; onRepost: () => vo
   const [busy, setBusy] = useState(false);
   const accounts = useAccounts();
   const directorLoan = accounts.data?.find((a) => a.system_tag === 'DIRECTOR_LOAN')?.id;
+  const directors = useQuery({ queryKey: ['directors'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/directors') });
+  const activeDirectors = (directors.data ?? []).filter((d) => d.active);
   if (isLoading || !data) return null;
   const refresh = () => Promise.all(['bank-check', 'bank-txns', 'bank-accounts', 'brs', 'documents'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
@@ -83,12 +85,13 @@ export function BankCheck({ bank, onRepost }: { bank: number; onRepost: () => vo
     const k = await ask({
       title: `Book ₹${inr(c.amount)} as a loan from the director?`,
       body: `${c.doc_no} (transfer from ${c.cash_name}) is cancelled, and the same bank line is posted as a receipt to the Director Loan Account. ${c.cash_name} goes back up by ₹${inr(c.amount)}. If shares were allotted for this money, use Share Capital instead from All lines › Change.`,
-      buttons: [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Book as director loan', variant: 'primary' }],
+      buttons: [{ key: 'no', label: 'Cancel' }, ...(activeDirectors.length ? activeDirectors.map((d) => ({ key: `d${d.id}`, label: `Loan from ${d.name}`, variant: 'primary' as const })) : [{ key: 'yes', label: 'Book as director loan', variant: 'primary' as const }])],
     });
-    if (k !== 'yes') return;
+    if (!k || k === 'no') return;
+    const directorId = k.startsWith('d') ? Number(k.slice(1)) : null;
     setBusy(true);
     try {
-      await api.post(`/api/bank/txns/${c.txn_id}/repost`, { action: 'RECEIPT', account_id: directorLoan });
+      await api.post(`/api/bank/txns/${c.txn_id}/repost`, { action: 'RECEIPT', account_id: directorLoan, party_id: directorId });
       toast(`Booked ₹${inr(c.amount)} as a loan from the director.`);
       await refresh();
     } catch (e) {

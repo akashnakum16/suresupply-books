@@ -1251,6 +1251,8 @@ export const ARTICLES: Article[] = [
         '**Company paid the director back:** Director Loan Account Dr, Bank Cr.',
         '**Loan turned into shares** after the board allots shares and PAS-3 is filed: Director Loan Account Dr, Share Capital Cr.',
       ] },
+      { p: '**Several directors.** Press **Add director** for each one (name as on the MCA record). Each director has their own account inside the Director Loan Account, with a statement and running balance; the balance sheet shows the total. Pick a director in the list to post their entries. **Name on bank statement** (e.g. VINODRAY) lets [Banking](/banking) suggest the right director for a deposit or repayment; in Banking pick the director under **Director / owner put money in**.' },
+      { p: '**Older books:** the opening balance and entries made before directors could be added are shown as **Not in anyone\'s name**. Pick the director and press **Move** to put all of them in that director\'s account in one go. A director with entries can\'t be deleted; mark them inactive instead.' },
       { warn: 'Don\'t open a "Director\'s cash" account and book the director\'s money as a transfer from it. The company never had that cash, so the account goes negative. Already done it? Open [Banking](/banking) › Bank check and click **Book as director loan**.' },
       { list: [
         'Loan or capital? In a private limited company, money is share capital only once shares are allotted. Until then it is a loan.',
