@@ -488,7 +488,9 @@ export function runTool(db: DB, st: TurnState, name: string, input: Record<strin
       if (!has(st.caller, 'profit')) return 'This person\'s role cannot run queries on the books. Use the other tools.';
       const sql = String(input.sql ?? '').trim().replace(/;\s*$/, '');
       if (!/^(select|with)\b/i.test(sql) || sql.includes(';')) return 'Only one SELECT statement is allowed.';
-      if (/\b(users|user_sessions|ai_\w+|pin_hash|pin_salt)\b/i.test(sql)) return 'Those tables are not open to the chat.';
+      // Passwords, sign-in secrets and stored files never leave the PC: settings holds the mail app passwords,
+      // lan_auth the phone-access secret, users/user_sessions the PIN hashes and session tokens.
+      if (/(users|user_sessions|ai_\w+|pin_hash|pin_salt|settings|lan_auth|sqlite_\w+|_pass|secret|token)/i.test(sql)) return 'Those tables are not open to Claude. Company details come from the other tools.';
       let stmt;
       try {
         stmt = db.prepare(sql);

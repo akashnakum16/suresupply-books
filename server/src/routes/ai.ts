@@ -200,6 +200,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
       .all(),
   }));
   app.post('/api/ai/findings/:id/approve', async (req) => approveFinding(db, id(req), { actions: meFor(db, req).actions }));
+  // What Claude Desktop did through the connector: tool names and times only.
+  app.get('/api/ai/desktop-activity', async () =>
+    (db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'claude_desktop' ORDER BY id DESC LIMIT 15`).all() as { at: string; detail: string }[]).map((r) => ({ at: r.at, tool: (JSON.parse(r.detail || '{}') as { tool?: string }).tool ?? '' })),
+  );
   app.post('/api/ai/uploads/:id/approve-all', async (req) => {
     const caller = { actions: meFor(db, req).actions };
     return approveUploadAll(db, id(req), (fid) => approveFinding(db, fid, caller));

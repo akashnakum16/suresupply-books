@@ -9,7 +9,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { DB } from '../db/index.js';
-import { getSettings } from '../db/index.js';
+import { audit, getSettings } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { isLocalRequest } from '../lan.js';
 import { toLines, words } from '../engine/pdfstatement.js';
@@ -234,11 +234,18 @@ export function registerMcp(app: FastifyInstance, db: DB, opts: { token?: string
     const token = opts.token;
     const given = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
     if (!token || !isLocalRequest(req) || !same(given, token)) return reply.code(401).send({ error: 'Not allowed' });
+    // Only the connector on this computer talks to /mcp. A web page in a browser always sends an Origin, and a
+    // DNS-rebinding page sends its own host name: both are refused even if they somehow had the token.
+    if (req.headers.origin) return reply.code(403).send({ error: 'Not allowed from a browser' });
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(req.headers.host ?? ''))) return reply.code(403).send({ error: 'Not allowed' });
+    if (getSettings(db).claude_desktop === 'N') return reply.code(403).send({ error: 'Claude Desktop is switched off in Settings › Claude.' });
     const body = req.body as RpcRequest | RpcRequest[];
     if (Array.isArray(body)) return reply.code(400).send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batches are not supported' } });
     if (!body || body.jsonrpc !== '2.0' || typeof body.method !== 'string') return reply.code(400).send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } });
     // Notifications and responses get no answer.
     if (body.id === undefined || body.id === null) return reply.code(202).send();
+    // Every tool Claude Desktop uses is written to the change log (the tool name only, not what it read).
+    if (body.method === 'tools/call') audit(db, 'claude_desktop', 'connector', null, { tool: String((body.params as { name?: unknown } | undefined)?.name ?? '') });
     return reply.header('content-type', 'application/json').send(await handleRpc(db, body, opts.version));
   });
   app.get('/mcp', async (_req, reply) => reply.code(405).header('allow', 'POST').send());

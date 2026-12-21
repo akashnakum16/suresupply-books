@@ -232,6 +232,25 @@ describe('filed GSTR-1', () => {
 });
 
 describe('Claude Desktop connector (MCP)', () => {
+  it('refuses browsers, other host names and a switched-off connector, logs tool use, and never shows secrets', async () => {
+    const a = await app();
+    const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    expect((await a.inject({ method: 'POST', url: '/mcp', payload: ping, headers: { ...auth, origin: 'https://evil.example' } })).statusCode).toBe(403);
+    expect((await a.inject({ method: 'POST', url: '/mcp', payload: ping, headers: { ...auth, host: 'evil.example:4100' } })).statusCode).toBe(403);
+    expect((await a.inject({ method: 'POST', url: '/mcp', payload: ping, headers: { ...auth, host: '127.0.0.1:4100' } })).statusCode).toBe(200);
+    db.prepare("INSERT INTO settings(key,value) VALUES ('smtp_pass','hunter2') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+    for (const sql of ['SELECT value FROM settings', 'select * from "SETTINGS"', 'SELECT * FROM lan_auth', 'SELECT name FROM sqlite_master']) {
+      const r = await call(a, 'query_books', { sql });
+      expect(r.text).not.toContain('hunter2');
+      expect(r.text).toMatch(/not open/);
+    }
+    expect(db.prepare(`SELECT detail FROM audit_log WHERE action = 'claude_desktop' ORDER BY id DESC LIMIT 1`).get()).toEqual({ detail: JSON.stringify({ tool: 'query_books' }) });
+    db.prepare("INSERT INTO settings(key,value) VALUES ('claude_desktop','N') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+    const off = await a.inject({ method: 'POST', url: '/mcp', payload: ping, headers: auth });
+    expect(off.statusCode).toBe(403);
+    expect(off.json().error).toMatch(/switched off/);
+  });
   it('only answers this computer with the token', async () => {
     const a = await app();
     expect((await rpc(a, 'initialize', {}, 'b'.repeat(64))).statusCode).toBe(401);

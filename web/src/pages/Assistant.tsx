@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle, AlertTriangle, Sparkles, Upload, ExternalLink } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
-import { useAccounts, useParties } from '../hooks';
+import { useAccounts, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { Combo } from '../components/Combo';
 import { UploadBox, useUploads } from '../components/UploadBox';
@@ -720,6 +720,7 @@ export function ClaudeDesktopCard() {
             <li>Quit Claude Desktop fully (right-click its icon by the clock › Quit) and open it again. "suresupply-books" appears under connectors.</li>
             <li>Keep SureSupply Books open, and ask Claude: "Sort my SureSupply uploads" or "Who owes us money?"</li>
           </ol>
+          <DesktopSafety />
           {res && res.written.length > 0 && <Alert tone="ok">Added to Claude Desktop's settings ({res.written.join(', ')}). Restart Claude Desktop now.</Alert>}
           {res?.errors.map((e, i) => <Alert key={i}>{e}</Alert>)}
           {err && <Alert>{err}</Alert>}
@@ -733,6 +734,46 @@ export function ClaudeDesktopCard() {
         </div>
       )}
     </Card>
+  );
+}
+
+/** On / off switch for the connector, what it can and cannot do, and its recent use. */
+function DesktopSafety() {
+  const qc = useQueryClient();
+  const settings = useSettings();
+  const on = settings.data?.claude_desktop !== 'N';
+  const activity = useQuery({ queryKey: ['desktop-activity'], queryFn: () => api.get<{ at: string; tool: string }[]>('/api/ai/desktop-activity') });
+  const [err, setErr] = useState('');
+  const toggle = async () => {
+    setErr('');
+    try {
+      await api.put('/api/settings', { claude_desktop: on ? 'N' : 'Y' });
+      void qc.invalidateQueries({ queryKey: ['settings'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 text-[13px] text-slate-600">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <span className="font-semibold text-slate-800">Claude Desktop may use the books</span>
+        {on ? <Pill tone="ok">on</Pill> : <Pill tone="soft">off</Pill>}
+        <Button size="sm" onClick={() => void toggle()}>{on ? 'Switch off' : 'Switch on'}</Button>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <ul className="list-disc space-y-0.5 pl-5">
+        <li>Only Claude Desktop on this computer can connect, with its own secret key. Phones, other computers and web pages are refused.</li>
+        <li>It can read the books and make drafts and suggestions. It cannot post, delete, change settings or send email.</li>
+        <li>Mail passwords, PINs and sign-in secrets are never shown to it.</li>
+        <li>What it reads goes to Anthropic under your Claude plan, like anything you type in Claude.</li>
+      </ul>
+      {(activity.data?.length ?? 0) > 0 && (
+        <details className="mt-2 text-[12px]">
+          <summary className="cursor-pointer">Recent use ({activity.data!.length})</summary>
+          <ul className="mt-1 space-y-0.5">{activity.data!.map((a, i) => <li key={i}>{a.at} UTC · {a.tool}</li>)}</ul>
+        </details>
+      )}
+    </div>
   );
 }
 
