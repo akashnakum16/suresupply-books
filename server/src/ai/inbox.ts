@@ -32,6 +32,7 @@ import { readBill } from './bills.js';
 import { bookkeepingRules } from './rules.js';
 import { ensureInboxSchema } from './schema.js';
 import { approvePackFinding, importPack, isPackWorkbook } from './pack.js';
+import { markUnchecked, uncheckedCount } from './checks.js';
 
 export type UploadKind = 'bank' | 'bill' | 'gstr2b' | 'gstr1' | 'gstr3b' | 'ca_data' | 'gst_challan' | 'gst_ledger' | 'v16' | 'accounts_pack' | 'unknown';
 export const UPLOAD_KINDS: UploadKind[] = ['bank', 'bill', 'gstr2b', 'gstr1', 'gstr3b', 'ca_data', 'gst_challan', 'gst_ledger', 'v16', 'accounts_pack', 'unknown'];
@@ -716,6 +717,7 @@ export function approveFinding(db: DB, id: number, caller: { actions: readonly s
       const gap = e.total - saved.total;
       if (gap !== 0 && Math.abs(gap) <= 500) docId = saveDocument(db, { ...doc, round_off: gap }, docId);
       close(docId);
+      markUnchecked(db, docId, 'gstr2b');
       audit(db, 'ai_approve', 'documents', docId, { finding: id, from: 'GSTR-2B' });
       return { document_id: docId, link: `/docs/${docType}/${docId}`, message: 'Draft saved. Open it, attach the bill and post it.' };
     })();
@@ -755,7 +757,9 @@ export function pendingCounts(db: DB) {
   const bills = n(`SELECT COUNT(*) AS n FROM ai_suggestions WHERE kind = 'bill' AND status = 'pending'`);
   const findings = n(`SELECT COUNT(*) AS n FROM ai_findings WHERE status = 'pending'`);
   const chat = n(`SELECT COUNT(*) AS n FROM ai_chat_actions WHERE status = 'pending'`);
-  return { bank, bills, findings, chat, total: bank + bills + findings + chat };
+  // Entries already saved by Claude that a person has not verified yet (shown apart from approvals).
+  const unchecked = uncheckedCount(db);
+  return { bank, bills, findings, chat, total: bank + bills + findings + chat, unchecked };
 }
 
 export const rulesForPrompt = bookkeepingRules;

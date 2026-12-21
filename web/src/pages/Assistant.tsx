@@ -5,10 +5,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle, AlertTriangle, Sparkles, Upload, ExternalLink } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
-import { useAccounts, useParties } from '../hooks';
+import { useAccounts, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { Combo } from '../components/Combo';
 import { UploadBox, useUploads } from '../components/UploadBox';
+import { useVerify } from '../components/ClaudeCheck';
 
 interface AiSettings {
   key: { saved: boolean; last4: string | null; encrypted: boolean };
@@ -48,8 +49,8 @@ const rupees = (r: number) => r.toLocaleString('en-IN', { minimumFractionDigits:
 export default function AssistantPage() {
   const s = useAiSettings();
   const [params, setParams] = useSearchParams();
-  type T = 'approvals' | 'upload' | 'bank' | 'bills' | 'month';
-  const tab = ((['approvals', 'upload', 'bank', 'bills', 'month'] as const).find((t) => t === params.get('tab')) ?? 'approvals') as T;
+  type T = 'approvals' | 'unchecked' | 'upload' | 'bank' | 'bills' | 'month';
+  const tab = ((['approvals', 'unchecked', 'upload', 'bank', 'bills', 'month'] as const).find((t) => t === params.get('tab')) ?? 'approvals') as T;
   const setTab = (t: T) => setParams({ tab: t }, { replace: true });
   const counts = useQuery({ queryKey: ['ai-approvals-count'], queryFn: () => api.get<Counts>('/api/ai/approvals/count'), refetchInterval: 60_000 });
   const c = counts.data;
@@ -66,11 +67,12 @@ export default function AssistantPage() {
         </Alert>
       )}
       <Tabs
-        tabs={[['approvals', `Approvals${n((c?.findings ?? 0) + (c?.chat ?? 0))}`], ['upload', 'Upload files'], ['bank', `Bank lines${n(c?.bank)}`], ['bills', `Vendor bills${n(c?.bills)}`], ['month', 'Month-end']] as const}
+        tabs={[['approvals', `Approvals${n((c?.findings ?? 0) + (c?.chat ?? 0))}`], ['unchecked', `Unchecked${n(c?.unchecked)}`], ['upload', 'Upload files'], ['bank', `Bank lines${n(c?.bank)}`], ['bills', `Vendor bills${n(c?.bills)}`], ['month', 'Month-end']] as const}
         value={tab}
         onChange={setTab}
       />
       {tab === 'approvals' && <ApprovalsTab counts={c} onTab={setTab} />}
+      {tab === 'unchecked' && <UncheckedTab />}
       {tab === 'upload' && <UploadTab />}
       {tab === 'bank' && <BankTab />}
       {tab === 'bills' && <BillsTab />}
@@ -81,7 +83,7 @@ export default function AssistantPage() {
 
 // ───────────── Approvals ─────────────
 
-interface Counts { bank: number; bills: number; findings: number; chat: number; total: number }
+interface Counts { bank: number; bills: number; findings: number; chat: number; total: number; unchecked?: number }
 interface Finding { id: number; upload_id: number | null; kind: string; month: string | null; title: string; detail: string; confidence: 'high' | 'medium' | 'low'; link: string | null; action: string; file_name: string | null; created_at: string }
 interface ChatProposal { id: number; chat_id: number; kind: string; summary: string; created_at: string; chat_title: string }
 interface Approvals { counts: Counts; findings: Finding[]; chat: ChatProposal[] }
@@ -236,6 +238,46 @@ function ApprovalsTab({ counts, onTab }: { counts?: Counts; onTab: (t: 'bank' | 
         </Card>
       )}
     </div>
+  );
+}
+
+// ───────────── Unchecked ─────────────
+
+interface UncheckedRow { id: number; source_label: string; doc_type: string; doc_no: string; doc_date: string; status: string; total: number; party_ref: string | null; party_name: string | null; bank_txn_id: number | null }
+
+function UncheckedTab() {
+  const q = useQuery({ queryKey: ['ai-unchecked'], queryFn: () => api.get<{ entries: UncheckedRow[] }>('/api/ai/unchecked') });
+  const { verify, busy } = useVerify();
+  const rows = q.data?.entries ?? [];
+  return (
+    <Card title="Entries Claude made that you have not checked yet">
+      <p className="mb-3 text-[13px] text-slate-600">
+        Open each one, compare it with the bill or the bank statement, fix it with Edit if needed, then press <b>Checked</b> there or here. A draft is posted when you check it. The same Unchecked mark shows on Banking and in every document list (filter: Unchecked).
+      </p>
+      {!rows.length ? (
+        <Empty>Nothing to check. Every entry Claude made has been checked.</Empty>
+      ) : (
+        <Table>
+          <thead><tr><th>Date</th><th>Entry</th><th>Party</th><th className="!text-right">Amount</th><th>Made by</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="whitespace-nowrap">{fmtDate(r.doc_date)}</td>
+                <td><Link className="text-brand-600" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link>{r.party_ref ? <span className="text-[12px] text-slate-500"> · {r.party_ref}</span> : null}</td>
+                <td>{r.party_name ?? ''}</td>
+                <td className="text-right">₹{inr(r.total)}</td>
+                <td className="text-[12px] text-slate-500">{r.source_label}{r.bank_txn_id ? ' · bank line' : ''}</td>
+                <td><Pill tone={r.status}>{r.status === 'draft' ? 'In progress' : r.status}</Pill></td>
+                <td className="whitespace-nowrap text-right">
+                  <Link className="mr-2 text-[12px] text-brand-700 underline" to={`/docs/${r.doc_type}/${r.id}`}>Open</Link>
+                  <Button size="sm" variant="primary" disabled={busy === r.id} onClick={() => void verify(r.id)}>{r.status === 'draft' ? 'Checked, post it' : 'Checked'}</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </Card>
   );
 }
 
@@ -720,6 +762,7 @@ export function ClaudeDesktopCard() {
             <li>Quit Claude Desktop fully (right-click its icon by the clock › Quit) and open it again. "suresupply-books" appears under connectors.</li>
             <li>Keep SureSupply Books open, and ask Claude: "Sort my SureSupply uploads" or "Who owes us money?"</li>
           </ol>
+          <DesktopSafety />
           {res && res.written.length > 0 && <Alert tone="ok">Added to Claude Desktop's settings ({res.written.join(', ')}). Restart Claude Desktop now.</Alert>}
           {res?.errors.map((e, i) => <Alert key={i}>{e}</Alert>)}
           {err && <Alert>{err}</Alert>}
@@ -733,6 +776,46 @@ export function ClaudeDesktopCard() {
         </div>
       )}
     </Card>
+  );
+}
+
+/** On / off switch for the connector, what it can and cannot do, and its recent use. */
+function DesktopSafety() {
+  const qc = useQueryClient();
+  const settings = useSettings();
+  const on = settings.data?.claude_desktop !== 'N';
+  const activity = useQuery({ queryKey: ['desktop-activity'], queryFn: () => api.get<{ at: string; tool: string }[]>('/api/ai/desktop-activity') });
+  const [err, setErr] = useState('');
+  const toggle = async () => {
+    setErr('');
+    try {
+      await api.put('/api/settings', { claude_desktop: on ? 'N' : 'Y' });
+      void qc.invalidateQueries({ queryKey: ['settings'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 text-[13px] text-slate-600">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <span className="font-semibold text-slate-800">Claude Desktop may use the books</span>
+        {on ? <Pill tone="ok">on</Pill> : <Pill tone="soft">off</Pill>}
+        <Button size="sm" onClick={() => void toggle()}>{on ? 'Switch off' : 'Switch on'}</Button>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <ul className="list-disc space-y-0.5 pl-5">
+        <li>Only Claude Desktop on this computer can connect, with its own secret key. Phones, other computers and web pages are refused.</li>
+        <li>It can read the books and make drafts and suggestions. It cannot post, delete, change settings or send email.</li>
+        <li>Mail passwords, PINs and sign-in secrets are never shown to it.</li>
+        <li>What it reads goes to Anthropic under your Claude plan, like anything you type in Claude.</li>
+      </ul>
+      {(activity.data?.length ?? 0) > 0 && (
+        <details className="mt-2 text-[12px]">
+          <summary className="cursor-pointer">Recent use ({activity.data!.length})</summary>
+          <ul className="mt-1 space-y-0.5">{activity.data!.map((a, i) => <li key={i}>{a.at} UTC · {a.tool}</li>)}</ul>
+        </details>
+      )}
+    </div>
   );
 }
 

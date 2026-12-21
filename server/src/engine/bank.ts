@@ -476,6 +476,7 @@ export function listTxns(db: DB, opts: { bankAccountId?: number; status?: string
   }
   if (opts.status && opts.status !== 'all') {
     if (opts.status === 'todo') where.push(`t.status = 'new'`);
+    else if (opts.status === 'unchecked') where.push('EXISTS (SELECT 1 FROM entry_checks c WHERE c.document_id = t.document_id AND c.checked_at IS NULL)');
     else {
       where.push('t.status = @status');
       args.status = opts.status;
@@ -495,7 +496,9 @@ export function listTxns(db: DB, opts: { bankAccountId?: number; status?: string
   }
   const rows = db
     .prepare(
-      `SELECT t.*, d.doc_no, d.doc_type, a.name AS bank_name FROM bank_txns t LEFT JOIN documents d ON d.id = t.document_id
+      `SELECT t.*, d.doc_no, d.doc_type, a.name AS bank_name,
+              EXISTS (SELECT 1 FROM entry_checks c WHERE c.document_id = t.document_id AND c.checked_at IS NULL) AS unchecked
+         FROM bank_txns t LEFT JOIN documents d ON d.id = t.document_id
          JOIN accounts a ON a.id = t.bank_account_id
         ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.txn_date DESC, t.id DESC LIMIT 2000`,
     )

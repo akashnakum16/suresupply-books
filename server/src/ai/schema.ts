@@ -1,4 +1,5 @@
 import type { DB } from '../db/index.js';
+import { ensureChecksSchema } from './checks.js';
 
 /**
  * Tables for the Claude assistant. Idempotent and outside the user_version steps, so it merges cleanly
@@ -70,6 +71,7 @@ export function ensureAiSchema(db: DB) {
     CREATE INDEX IF NOT EXISTS ix_ai_chat_actions ON ai_chat_actions(chat_id);
   `);
   ensureInboxSchema(db);
+  ensureChecksSchema(db);
 }
 
 /**

@@ -10,6 +10,7 @@ import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
 import { useAccounts } from '../hooks';
 import { BankCheck, useBankCheck } from './BankCheck';
 import { ask, toast } from '../components/Feedback';
+import { UncheckedPill, useVerify } from '../components/ClaudeCheck';
 import { RowActions, askText } from '../components/RowActions';
 import { TdsSectionSelect, toPaise, useAccountOptions, useBankAccounts, usePartyOptions, type BankAccount } from './shared';
 
@@ -38,6 +39,7 @@ interface Txn {
   doc_no: string | null;
   doc_type: string | null;
   note: string | null;
+  unchecked?: number;
   suggestion?: Suggestion | null;
 }
 
@@ -151,6 +153,7 @@ function AddAccount({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
   const qc = useQueryClient();
+  const { verify, busy: vbusy } = useVerify();
   const [q, setQ] = useState('');
   const [st, setSt] = useState(status === 'todo' ? 'todo' : 'all');
   const [oldest, setOldest] = useState(false);
@@ -202,6 +205,7 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
             <option value="posted">Posted</option>
             <option value="matched">Matched</option>
             <option value="ignored">Ignored</option>
+            <option value="unchecked">Unchecked (made by Claude)</option>
           </Select>
         )}
         <Select className="!w-36" value={oldest ? 'old' : 'new'} onChange={(e) => setOldest(e.target.value === 'old')}>
@@ -238,7 +242,7 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
                       <span className="text-xs text-slate-400">No suggestion</span>
                     )
                   ) : t.document_id ? (
-                    <Link className="text-brand-600" to={`/docs/${t.doc_type}/${t.document_id}`}>{t.doc_no}</Link>
+                    <span className="inline-flex items-center gap-1"><Link className="text-brand-600" to={`/docs/${t.doc_type}/${t.document_id}`}>{t.doc_no}</Link>{!!t.unchecked && <UncheckedPill />}</span>
                   ) : (
                     <span className="text-xs text-slate-500">Ignored{t.note ? `: ${t.note}` : ''}</span>
                   )}
@@ -254,6 +258,11 @@ function TxnList({ bank, status }: { bank: number; status: 'todo' | 'all' }) {
                     <Button size="sm" variant="ghost" onClick={() => simple(t, 'reopen')}>Reopen</Button>
                   ) : t.status === 'matched' ? (
                     <Button size="sm" variant="ghost" onClick={() => simple(t, 'unlink')} title="Linked to the wrong voucher? Unlink it and the line goes back to To do. The voucher is not changed.">Unlink</Button>
+                  ) : t.unchecked && t.document_id ? (
+                    <span className="flex justify-end gap-1">
+                      <Button size="sm" variant="primary" disabled={vbusy === t.document_id} onClick={() => void verify(t.document_id!)} title="Claude booked this line. Open the voucher to check it, then mark it checked.">Mark checked</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setReposting(t)} title="Booked the wrong way? Change it."><Pencil size={13} /></Button>
+                    </span>
                   ) : (
                     <Button size="sm" variant="ghost" onClick={() => setReposting(t)} title="Booked the wrong way? Change it: the voucher is cancelled and a new one is posted from this line."><Pencil size={13} /> Change</Button>
                   )}

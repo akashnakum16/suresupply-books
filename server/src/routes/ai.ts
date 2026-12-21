@@ -4,6 +4,7 @@ import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { approveUploadAll } from '../ai/pack.js';
+import { SOURCE_LABEL, checkFor, uncheckedEntries, verifyEntry } from '../ai/checks.js';
 import { isLocalRequest } from '../lan.js';
 import { MODELS, aiModel, askJson, usageSummary, type AiContext } from '../ai/claude.js';
 import { checkKeyShape } from '../ai/keystore.js';
@@ -190,6 +191,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
 
   // ---- approvals: everything Claude made that waits for a person ----
   app.get('/api/ai/approvals/count', async () => pendingCounts(db));
+  // Entries Claude made that wait for a person's check, and the Verify button on every screen.
+  app.get('/api/ai/unchecked', async () => ({ entries: uncheckedEntries(db).map((e) => ({ ...e, source_label: SOURCE_LABEL[e.source] ?? 'Claude' })) }));
+  app.get('/api/documents/:id/check', async (req) => {
+    const c = checkFor(db, id(req));
+    return c ? { ...c, source_label: SOURCE_LABEL[c.source] ?? 'Claude' } : null;
+  });
+  app.post('/api/documents/:id/verify', async (req) => {
+    const me = meFor(db, req);
+    return verifyEntry(db, id(req), me.user?.name ?? null, { post: me.actions.includes('post') });
+  });
   app.get('/api/ai/approvals', async () => ({
     counts: pendingCounts(db),
     bank: listBankSuggestions(db),
@@ -200,6 +211,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
       .all(),
   }));
   app.post('/api/ai/findings/:id/approve', async (req) => approveFinding(db, id(req), { actions: meFor(db, req).actions }));
+  // What Claude Desktop did through the connector: tool names and times only.
+  app.get('/api/ai/desktop-activity', async () =>
+    (db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'claude_desktop' ORDER BY id DESC LIMIT 15`).all() as { at: string; detail: string }[]).map((r) => ({ at: r.at, tool: (JSON.parse(r.detail || '{}') as { tool?: string }).tool ?? '' })),
+  );
   app.post('/api/ai/uploads/:id/approve-all', async (req) => {
     const caller = { actions: meFor(db, req).actions };
     return approveUploadAll(db, id(req), (fid) => approveFinding(db, fid, caller));

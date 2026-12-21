@@ -8,6 +8,7 @@ import { fitBills, postTxn, setTxnStatus, suggest, type BankTxn, type PostTxnInp
 import { openBills } from '../engine/allocations.js';
 import { askJson, needKey, type AiContext } from './claude.js';
 import { bookkeepingRules } from './rules.js';
+import { markUnchecked } from './checks.js';
 
 /** Ledgers that only the engine posts to: never offered to Claude as a booking head. */
 const ENGINE_ONLY = /^(DEBTORS|CREDITORS|SALES|SALES_SERVICES|SALES_RETURNS|PURCHASES|PURCHASE_RETURNS|OUTPUT_\w+|INPUT_\w+|RCM_\w+|ROUND_OFF|STOCK|OPENING)$/;
@@ -355,6 +356,7 @@ export function approveBankSuggestion(db: DB, id: number, changes: Partial<BankD
       };
       const r = postTxn(db, t.id, input);
       documentId = r.document_id;
+      markUnchecked(db, documentId, 'bank');
       warnings = r.warnings ?? [];
     }
     db.prepare(`UPDATE ai_suggestions SET status = 'approved', document_id = ?, payload = ?, decided_at = datetime('now') WHERE id = ?`).run(documentId, JSON.stringify(d), id);

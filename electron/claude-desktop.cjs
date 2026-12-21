@@ -103,4 +103,31 @@ function connectorStatus({ execPath, userData, appRoot }) {
   return { connected, claudeFound: files.length > 0 || fs.existsSync(path.dirname(claudeConfigFiles()[0])), snippet: JSON.stringify({ mcpServers: { [NAME]: serverEntry(execPath, userData, appRoot) } }, null, 2) };
 }
 
-module.exports = { connectorToken, writeConnection, connectClaudeDesktop, connectorStatus, claudeConfigFiles, serverEntry };
+/** Where Claude Desktop is usually installed. */
+function claudeDesktopApps() {
+  if (process.platform === 'win32') {
+    const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return [path.join(local, 'AnthropicClaude', 'claude.exe'), path.join(local, 'Programs', 'Claude', 'Claude.exe'), path.join(local, 'Programs', 'claude-desktop', 'Claude.exe')];
+  }
+  if (process.platform === 'darwin') return ['/Applications/Claude.app', path.join(os.homedir(), 'Applications', 'Claude.app')];
+  return [];
+}
+
+/** Brings up Claude Desktop: its program if found, else its claude:// link, else the download page. */
+async function openClaudeDesktop(shell) {
+  for (const p of claudeDesktopApps()) {
+    if (fs.existsSync(p)) {
+      const err = await shell.openPath(p);
+      if (!err) return { opened: true };
+    }
+  }
+  try {
+    await shell.openExternal('claude://');
+    return { opened: true };
+  } catch {
+    await shell.openExternal('https://claude.ai/download');
+    return { opened: false, message: 'Claude Desktop was not found on this computer. The download page is open: install it, sign in, then press Connect Claude Desktop in Settings › Claude.' };
+  }
+}
+
+module.exports = { openClaudeDesktop, connectorToken, writeConnection, connectClaudeDesktop, connectorStatus, claudeConfigFiles, serverEntry };
