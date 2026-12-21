@@ -35,4 +35,5 @@ contextBridge.exposeInMainWorld('books', {
   /** Claude Desktop connector (Settings › Claude): is it set up, and set it up. */
   claudeDesktopStatus: () => ipcRenderer.invoke('books:claude-desktop-status'),
   connectClaudeDesktop: () => ipcRenderer.invoke('books:claude-desktop-connect'),
+  openClaudeDesktop: () => ipcRenderer.invoke('books:claude-desktop-open'),
 });

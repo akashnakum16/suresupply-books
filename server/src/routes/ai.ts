@@ -4,6 +4,7 @@ import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
 import { approveUploadAll } from '../ai/pack.js';
+import { SOURCE_LABEL, checkFor, uncheckedEntries, verifyEntry } from '../ai/checks.js';
 import { isLocalRequest } from '../lan.js';
 import { MODELS, aiModel, askJson, usageSummary, type AiContext } from '../ai/claude.js';
 import { checkKeyShape } from '../ai/keystore.js';
@@ -190,6 +191,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
 
   // ---- approvals: everything Claude made that waits for a person ----
   app.get('/api/ai/approvals/count', async () => pendingCounts(db));
+  // Entries Claude made that wait for a person's check, and the Verify button on every screen.
+  app.get('/api/ai/unchecked', async () => ({ entries: uncheckedEntries(db).map((e) => ({ ...e, source_label: SOURCE_LABEL[e.source] ?? 'Claude' })) }));
+  app.get('/api/documents/:id/check', async (req) => {
+    const c = checkFor(db, id(req));
+    return c ? { ...c, source_label: SOURCE_LABEL[c.source] ?? 'Claude' } : null;
+  });
+  app.post('/api/documents/:id/verify', async (req) => {
+    const me = meFor(db, req);
+    return verifyEntry(db, id(req), me.user?.name ?? null, { post: me.actions.includes('post') });
+  });
   app.get('/api/ai/approvals', async () => ({
     counts: pendingCounts(db),
     bank: listBankSuggestions(db),

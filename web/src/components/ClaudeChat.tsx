@@ -8,6 +8,7 @@ import { api, fmtDate } from '../api';
 import { Inline } from '../help/Rich';
 import { usePermissions } from '../auth';
 import { Button, cx } from './ui';
+import { toast } from './Feedback';
 
 type Item =
   | { type: 'user'; text: string }
@@ -65,8 +66,8 @@ export function ClaudeButton({ onClick }: { onClick: () => void }) {
 
 /** Claude's button that floats at the bottom right of every screen, with what waits for approval. */
 export function ClaudeFab({ onClick }: { onClick: () => void }) {
-  const count = useQuery({ queryKey: ['ai-approvals-count'], queryFn: () => api.get<{ total: number }>('/api/ai/approvals/count'), refetchInterval: 60_000, retry: false });
-  const n = count.data?.total ?? 0;
+  const count = useQuery({ queryKey: ['ai-approvals-count'], queryFn: () => api.get<{ total: number; unchecked?: number }>('/api/ai/approvals/count'), refetchInterval: 60_000, retry: false });
+  const n = (count.data?.total ?? 0) + (count.data?.unchecked ?? 0);
   return (
     <button
       onClick={onClick}
@@ -248,10 +249,21 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
                 <p className="mt-1">Kotak statement, vendor bills, GSTR-2B, the filed GSTR-1 / 3B. The app sorts every line and puts drafts on <Link className="font-medium underline" to="/assistant?tab=approvals" onClick={onClose}>Approvals</Link>.</p>
               </div>
               <div className="rounded-xl border border-line p-4">
-                <p className="font-semibold">To talk to Claude, use Claude Desktop.</p>
+                <p className="font-semibold">Chat with Claude in Claude Desktop</p>
                 <p className="mt-1">
-                  It works on your own Claude plan through the SureSupply Books connector: ask it to "sort my uploads" or "who owes us money?". {can('settings') ? <>Set it up in <Link className="font-medium underline" to="/settings" onClick={onClose}>Settings › Claude</Link>.</> : 'The owner sets it up in Settings.'} You can also add an API key there to chat right here.
+                  It is already connected to these books and uses your own Claude plan. Type there; whatever Claude makes shows up here as <b>Unchecked</b> for you to check. {can('settings') ? <>Not connected yet? <Link className="font-medium underline" to="/settings" onClick={onClose}>Settings › Claude</Link>.</> : 'The owner sets it up in Settings.'}
                 </p>
+                {window.books?.openClaudeDesktop && (
+                  <Button variant="primary" className="mt-3" onClick={() => void window.books!.openClaudeDesktop!().then((r) => { if (r.message) setErr(r.message); })}>
+                    <Sparkles size={15} /> Open Claude Desktop
+                  </Button>
+                )}
+                <p className="mt-3 text-[12px] text-slate-500">Click a line to copy it, then paste it in Claude Desktop:</p>
+                <div className="mt-1 flex flex-col gap-1">
+                  {['Sort my SureSupply uploads', 'What is still unchecked in SureSupply Books?', 'Who owes us money?', 'Check this month against GSTR-2B'].map((t) => (
+                    <button key={t} className="rounded-lg border border-line px-2 py-1 text-left text-[12px] hover:bg-slate-50" onClick={() => void navigator.clipboard?.writeText(t).then(() => toast('Copied. Paste it in Claude Desktop.', 'ok'))}>{t}</button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : items.length === 0 && !sending ? (

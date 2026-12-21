@@ -8,6 +8,7 @@ import { api, inr, inrShort, fmtDate } from '../api';
 import { useMeta } from '../hooks';
 import { MODULES } from '../nav';
 import { Button, Empty, Input, PageHeader, Pill, statusLabel, Select, Stat, Table } from '../components/ui';
+import { UncheckedPill } from '../components/ClaudeCheck';
 
 interface Row {
   id: number;
@@ -24,6 +25,7 @@ interface Row {
   total: number;
   reason: string | null;
   line_count: number;
+  unchecked?: number;
 }
 
 export default function DocumentList() {
@@ -82,6 +84,7 @@ export default function DocumentList() {
           <option value="draft">In progress</option>
           <option value="posted">Posted</option>
           <option value="cancelled">Cancelled</option>
+          <option value="unchecked">Unchecked (made by Claude)</option>
         </Select>
         <Input type="date" className="!w-40" value={from} onChange={(e) => set('from', e.target.value)} />
         <Input type="date" className="!w-40" value={to} onChange={(e) => set('to', e.target.value)} />
@@ -121,7 +124,7 @@ export default function DocumentList() {
                 {priced && <td className="num">{inr(r.taxable)}</td>}
                 {priced && <td className="num">{inr(r.cgst + r.sgst + r.igst)}</td>}
                 {priced && <td className="num font-medium">{inr(r.total)}</td>}
-                <td><Pill tone={r.status}>{statusLabel(r.status)}</Pill></td>
+                <td><span className="inline-flex gap-1"><Pill tone={r.status}>{statusLabel(r.status)}</Pill>{!!r.unchecked && <UncheckedPill />}</span></td>
                 <td>
                   <RowActions
                     onView={() => navTo(`/docs/${r.doc_type}/${r.id}`)}

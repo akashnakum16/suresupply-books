@@ -6,6 +6,7 @@ import { audit, getSettings } from '../db/index.js';
 import { UserError, saveDocument, type DocIn } from '../engine/documents.js';
 import { askJson, needKey, type AiContext } from './claude.js';
 import { bookkeepingRules } from './rules.js';
+import { markUnchecked } from './checks.js';
 
 const MIME: Record<string, string> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
 
@@ -281,6 +282,7 @@ export function approveBillSuggestion(db: DB, id: number, changes: { vendor_part
     db.prepare('INSERT INTO document_files(document_id,name,mime,size,data) VALUES (?,?,?,?,?)').run(docId, s.file_name, s.file_mime, s.file_data.length, s.file_data);
     db.prepare(`UPDATE ai_suggestions SET status = 'approved', document_id = ?, decided_at = datetime('now') WHERE id = ?`).run(docId, id);
     audit(db, 'ai_approve', 'documents', docId, { suggestion: id, from: s.file_name });
+    markUnchecked(db, docId, 'bill');
     return { document_id: docId, doc_type: docType, warnings };
   })();
 }

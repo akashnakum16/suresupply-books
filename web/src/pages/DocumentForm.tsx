@@ -11,6 +11,7 @@ import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, 
 import { api, ApiError, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, statusLabel, Select, Table, Tabs } from '../components/ui';
+import { ClaudeCheckBanner } from '../components/ClaudeCheck';
 import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
@@ -593,6 +594,7 @@ export default function DocumentForm() {
           </div>
         </Alert>
       )}
+      {id && <ClaudeCheckBanner id={Number(id)} status={doc.status} />}
       {id && doc.status && doc.status !== 'draft' && <SentNote id={Number(id)} />}
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}

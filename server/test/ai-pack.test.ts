@@ -109,6 +109,15 @@ describe('accounts pack', () => {
     expect(open('EXPENSE').bal).toBe(0); expect(db.prepare("SELECT party_ref FROM documents WHERE doc_type = 'EXPENSE' ORDER BY id LIMIT 1").get()).toEqual({ party_ref: 'PE/101' }); // a head-only bill is an expense voucher
     expect(open('SALES_INVOICE').bal).toBe(0);
     expect(db.prepare(`SELECT doc_no FROM documents WHERE doc_type = 'SALES_INVOICE'`).get()).toEqual({ doc_no: 'TI/26-27/0042' });
+    // every entry Claude made waits for a person's check
+    const un = (await a.inject({ method: 'GET', url: '/api/ai/unchecked' })).json().entries as { id: number; status: string }[];
+    expect(un).toHaveLength(6);
+    expect((await a.inject({ method: 'GET', url: '/api/ai/approvals/count' })).json().unchecked).toBe(6);
+    const v = (await a.inject({ method: 'POST', url: `/api/documents/${un[0].id}/verify` })).json();
+    expect(v).toMatchObject({ posted: false, already: false });
+    expect((await a.inject({ method: 'GET', url: `/api/documents/${un[0].id}/check` })).json().checked_at).toBeTruthy();
+    expect((await a.inject({ method: 'GET', url: '/api/ai/unchecked' })).json().entries).toHaveLength(5);
+    expect((await a.inject({ method: 'GET', url: '/api/documents?status=unchecked' })).json()).toHaveLength(5);
     // the new vendor from the pack was added as a master
     expect(db.prepare(`SELECT 1 FROM parties WHERE name = 'Shree Tools'`).get()).toBeTruthy();
 
@@ -131,7 +140,16 @@ describe('accounts pack', () => {
     const ap = (await a.inject({ method: 'GET', url: '/api/ai/approvals' })).json();
     expect(ap.findings.some((f: { title: string }) => /J9.*differ/.test(f.title))).toBe(true);
     const bill = ap.findings.find((f: { kind: string }) => f.kind === 'pack_doc');
+    // checking a Claude draft from its own screen posts it
+    const other = (await upload(a, 'p2.xlsx', await pack({ Bills: [BILL_HEAD, ['PE/8', new Date('2026-06-04'), 'Precious Enterprise', '24ABCDE1234F1Z5', '', '', 'Software', 'Tools', '', 1, '', 100, 100, 18, 'Y', 0, 118, '', '']] }))).json();
+    expect(other.summary).toMatch(/1 bill/);
+    const pe8 = db.prepare(`SELECT id FROM documents WHERE party_ref = 'PE/8'`).get() as { id: number };
+    expect((await a.inject({ method: 'POST', url: `/api/documents/${pe8.id}/verify` })).json()).toMatchObject({ posted: true });
+    expect(db.prepare('SELECT status FROM documents WHERE id = ?').get(pe8.id)).toEqual({ status: 'posted' });
+    // a person's own entry needs no check
+    db.prepare(`DELETE FROM entry_checks WHERE document_id = ?`).run(pe8.id);
+    expect((await a.inject({ method: 'POST', url: `/api/documents/${pe8.id}/verify` })).statusCode).toBe(400);
     expect((await a.inject({ method: 'POST', url: `/api/ai/findings/${bill.id}/reject` })).statusCode).toBe(200);
-    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents`).get() as { n: number }).n).toBe(0);
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE party_ref = 'PE/7'`).get() as { n: number }).n).toBe(0);
   });
 });
