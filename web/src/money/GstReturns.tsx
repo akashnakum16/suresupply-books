@@ -8,6 +8,7 @@ import { Alert, Button, Card, Empty, Field, Input, PageHeader, Pill, Select, Tab
 import { ExportExcel, type XlsxColumn, type XlsxSpec } from '../components/ExportExcel';
 import { useBankAccounts } from './shared';
 import { ask } from '../components/Feedback';
+import { UploadBox } from '../components/UploadBox';
 
 type Heads = { igst: number; cgst: number; sgst: number };
 type Row = Record<string, unknown>;
@@ -78,14 +79,15 @@ export default function GstReturns() {
           ['gstr1', 'GSTR-1 (sales)'],
           ['gstr3b', 'GSTR-3B (summary and tax to pay)'],
           ['itc180', 'ITC at risk (180 days)'],
+          ['filed', 'Filed returns (from the CA)'],
         ].map(([k, l]) => (
           <button key={k} onClick={() => set('tab', k)} className={cx('-mb-px border-b-2 px-3 py-2 text-sm', tab === k ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
             {l}
           </button>
         ))}
       </div>
-      {tab !== 'itc180' && <Filing month={month} form={tab === 'gstr1' ? 'GSTR1' : 'GSTR3B'} />}
-      {tab === 'gstr1' ? <Gstr1 month={month} /> : tab === 'gstr3b' ? <Gstr3b month={month} /> : <Itc180 />}
+      {(tab === 'gstr1' || tab === 'gstr3b') && <Filing month={month} form={tab === 'gstr1' ? 'GSTR1' : 'GSTR3B'} />}
+      {tab === 'gstr1' ? <Gstr1 month={month} /> : tab === 'gstr3b' ? <Gstr3b month={month} /> : tab === 'filed' ? <FiledReturns month={month} /> : <Itc180 />}
     </div>
   );
 }
@@ -520,6 +522,88 @@ function Itc180() {
         </Table>
       )}
       <p className="text-xs text-slate-500">The law (Rule 37) says: if a vendor is not paid within 180 days of the bill date, the ITC on the unpaid part is reversed, with interest, in the return for that month. Once you pay, you claim it back in a later 3B. Unpaid is worked out bill by bill, then advances and on-account payments against the oldest bills.</p>
+    </div>
+  );
+}
+
+// ───────────── Filed returns: what the CA filed, matched with the books ─────────────
+
+interface MonthFile { id: number; file_name: string; kind: string; summary: string; status: string; created_at: string }
+interface FindingRow { id: number; kind: string; month: string | null; title: string; detail: string; link: string | null; action: string }
+
+const SLOTS: { kind: string; title: string; hint: string; accept: string }[] = [
+  { kind: 'gstr1', title: 'Filed GSTR-1', hint: 'Best: the JSON from the portal (Returns › GSTR-1 › Download), matched invoice by invoice. The PDF works too (totals).', accept: '.json,.pdf' },
+  { kind: 'gstr3b', title: 'Filed GSTR-3B', hint: 'The PDF from the portal or the CA. Claude reads each table (3.1, 4, 6.1) and the app compares it with the books.', accept: '.pdf,.jpg,.jpeg,.png' },
+  { kind: 'gst_challan', title: 'GST payment challan', hint: 'The challan (PMT-06) for cash paid with the 3B, if any.', accept: '.pdf,.jpg,.jpeg,.png' },
+  { kind: 'gst_ledger', title: 'Electronic credit and cash ledger', hint: 'Screenshot or PDF from the portal (Services › Ledgers).', accept: '.pdf,.jpg,.jpeg,.png,.xlsx' },
+  { kind: 'ca_data', title: 'Data sent to the CA', hint: 'Whatever you mailed the CA for this month (Excel or PDF).', accept: '.xlsx,.csv,.pdf,.jpg,.jpeg,.png' },
+];
+
+function FiledReturns({ month }: { month: string }) {
+  const qc = useQueryClient();
+  const files = useQuery({ queryKey: ['ai-month-files', month], queryFn: () => api.get<MonthFile[]>(`/api/ai/inbox/month/${month}`) });
+  const approvals = useQuery({ queryKey: ['ai-approvals'], queryFn: () => api.get<{ findings: FindingRow[] }>('/api/ai/approvals') });
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const findings = (approvals.data?.findings ?? []).filter((f) => f.month === month && (f.kind === 'return_diff' || f.kind === 'mark_filed'));
+  const refresh = () => {
+    for (const k of ['ai-month-files', 'ai-approvals', 'ai-approvals-count', 'gst-filings']) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const act = async (f: FindingRow, how: 'approve' | 'reject') => {
+    setErr('');
+    setMsg('');
+    try {
+      const r = await api.post<{ message?: string }>(`/api/ai/findings/${f.id}/${how}`);
+      if (how === 'approve') setMsg(r.message ?? 'Done.');
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    refresh();
+  };
+  return (
+    <div className="space-y-4">
+      <Alert tone="info">
+        Upload what the CA filed on the portal for {monthLabel(month)}. The app matches it with your books and lists every difference below and on <Link className="font-semibold underline" to="/assistant?tab=approvals">Claude Assistant › Approvals</Link>.
+      </Alert>
+      <div className="grid gap-3 md:grid-cols-2">
+        {SLOTS.map((s) => {
+          const mine = (files.data ?? []).filter((f) => f.kind === s.kind);
+          return (
+            <Card key={s.kind} title={<span className="flex items-center gap-2">{s.title} {mine.length > 0 ? <Pill tone="ok">uploaded</Pill> : <Pill tone="soft">not yet</Pill>}</span>}>
+              <p className="mb-2 text-[12px] text-slate-500">{s.hint}</p>
+              <UploadBox compact kind={s.kind} month={month} accept={s.accept} label={`Upload ${s.title} (${monthLabel(month)})`} onDone={refresh} />
+              {mine.map((f) => (
+                <div key={f.id} className="mt-2 text-[12px] text-slate-600">
+                  <a className="font-medium text-brand-700 underline" href={`/api/ai/inbox/uploads/${f.id}/file`} target="_blank" rel="noreferrer">{f.file_name}</a> · {f.status === 'waiting' ? 'waiting for Claude to read it' : f.summary}
+                </div>
+              ))}
+            </Card>
+          );
+        })}
+      </div>
+      {err && <Alert>{err}</Alert>}
+      {msg && <Alert tone="ok">{msg}</Alert>}
+      <Card title={`Filed vs books, ${monthLabel(month)}`}>
+        {!findings.length ? (
+          <Empty>{(files.data ?? []).some((f) => f.kind === 'gstr1' || f.kind === 'gstr3b') ? 'No differences waiting.' : 'Upload the filed GSTR-1 and GSTR-3B above to compare them with the books.'}</Empty>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {findings.map((f) => (
+              <div key={f.id} className="flex flex-wrap items-start gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-slate-800">{f.title}</div>
+                  <div className="text-[12px] text-slate-500">{f.detail}</div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {f.link && f.link !== '/gst-returns' && <Link className="text-[12px] text-brand-700 underline" to={f.link}>Open</Link>}
+                  <Button size="sm" variant="primary" onClick={() => void act(f, 'approve')}>{f.action}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void act(f, 'reject')}>Reject</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

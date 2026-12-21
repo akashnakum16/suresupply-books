@@ -45,6 +45,7 @@ import { registerMasterRoutes } from './routes/masters.js';
 import { registerUsers } from './routes/users.js';
 import { registerCompanies } from './routes/companies.js';
 import { registerAiRoutes } from './routes/ai.js';
+import { registerMcp } from './ai/mcp.js';
 import { registerTermsMail } from './routes/termsmail.js';
 import type { MailboxFactory } from './engine/mailin.js';
 import { sdkClient, type ClientFactory } from './ai/claude.js';
@@ -66,6 +67,8 @@ export interface AppOptions {
   registryDir?: string;
   /** Claude assistant: where the API key is kept, and the API client (tests pass fakes). */
   ai?: { keys?: KeyStore; client?: ClientFactory };
+  /** Claude Desktop connector token (POST /mcp). Without it the connector is off. */
+  mcpToken?: string | null;
   /** The mailbox for customer POs / vendor quotes by email (tests pass a fake one). */
   mailbox?: MailboxFactory;
 }
@@ -466,6 +469,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     client: opts.ai?.client ?? sdkClient,
   };
   registerAiRoutes(app, aiCtx);
+  registerMcp(app, db, { token: opts.mcpToken ?? null, version: opts.system?.version ?? 'dev' });
   registerTermsMail(app, aiCtx, opts.mailbox);
   registerCosting(app, db);
   registerReporting(app, db);

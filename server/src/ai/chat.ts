@@ -19,6 +19,8 @@ import { gstr3b } from '../engine/gst.js';
 import { validGstin } from '../engine/tax.js';
 import { aiModel, friendlyError, logRun, type AiContext } from './claude.js';
 import knowledge from './knowledge.json' with { type: 'json' };
+import { bookkeepingRules } from './rules.js';
+import { listFindings, pendingCounts, waitingUploads } from './inbox.js';
 
 /** Who is chatting: their role's actions (engine/users.ts), so Claude sees only what they may see. */
 export interface ChatCaller {
@@ -143,6 +145,11 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaTool[] = [
     input_schema: S({ sql: str('A single SELECT (or WITH … SELECT) statement') }, ['sql']),
   },
   {
+    name: 'approvals_status',
+    description: 'What waits for the person on Claude Assistant › Approvals (bank drafts, bills, GST findings, chat proposals), the open findings in detail, and uploaded files still waiting to be read.',
+    input_schema: S({}),
+  },
+  {
     name: 'read_help',
     description: 'Read an article of the app\'s manual by id (the index is in the system prompt). Use it before explaining how to do something in the app.',
     input_schema: S({ id: str('Article id') }, ['id']),
@@ -238,6 +245,12 @@ How to write:
 Facts about this app:
 - Everything is a document (doc types: ${DOC_TYPE_LIST.map((t) => `${t} = ${DOC_TYPES[t].label}`).join('; ')}). Drafts change nothing; posting updates the ledger and stock. Posted documents are changed with Amend or Cancel.
 - Financial year runs April to March. GST state code of the company: ${s.state_code || '?'}. Same-state sales carry CGST + SGST, other states IGST.
+
+Uploads and approvals:
+- Every month-end file is uploaded IN THE APP (the paperclip in this panel, Claude Assistant › Upload, or GST returns › Filed returns): Kotak statement, vendor bills, GSTR-2B, the filed GSTR-1 / GSTR-3B, the GST payment challan, the GST ledgers and the data sent to the CA. Never ask the person to paste a file into a chat elsewhere.
+- The app sorts each upload: bank lines are matched or drafted, 2B bills missing from the books become draft bills, filed returns are compared with the books. Everything waits on Claude Assistant › Approvals (/assistant?tab=approvals). Use approvals_status to see it.
+
+${bookkeepingRules(db)}
 ${s.ai_notes?.trim() ? `\nNotes from the owner (follow them):\n${s.ai_notes.trim()}\n` : ''}
 Screens (menu > screen: path):
 ${k.screens.map((x) => `${x.menu} > ${x.label}: ${x.path}`).join('\n')}
@@ -494,6 +507,14 @@ export function runTool(db: DB, st: TurnState, name: string, input: Record<strin
       }
       return JSON.stringify({ rows, note: rows.length >= 200 ? 'First 200 rows only' : undefined, money: 'paise' }, (_k, v) => (Buffer.isBuffer(v) ? '[file]' : v));
     }
+    case 'approvals_status': {
+      return JSON.stringify({
+        waiting_for_approval: pendingCounts(db),
+        findings: listFindings(db).slice(0, 60).map((f) => ({ id: f.id, month: f.month, kind: f.kind, title: f.title, detail: f.detail, action: f.action })),
+        files_not_read_yet: waitingUploads(db).map((w) => ({ id: w.id, file: w.file_name, kind: w.kind, month: w.month })),
+        open: '/assistant?tab=approvals',
+      });
+    }
     case 'read_help': {
       const a = (knowledge as Knowledge).articles.find((x) => x.id === input.id);
       return a ? `# ${a.title}\nScreens: ${a.routes.join(', ') || '-'}\n\n${a.text}` : 'No article with that id. Pick one from the index.';
@@ -734,6 +755,7 @@ const WORKING: Record<string, string> = {
   report: 'Ran a report',
   query_books: 'Searched the books',
   read_help: 'Read the manual',
+  approvals_status: 'Checked Approvals',
 };
 
 export function chatView(db: DB, chatId: number) {
@@ -821,4 +843,21 @@ export function actionChat(db: DB, id: number): number {
   const a = db.prepare('SELECT chat_id FROM ai_chat_actions WHERE id = ?').get(id) as { chat_id: number } | undefined;
   if (!a) throw new UserError('Proposal not found');
   return a.chat_id;
+}
+
+/**
+ * Notes an upload in a chat (a new chat when none is open), so the person sees what happened to the file
+ * and Claude knows about it on the next turn.
+ */
+export function noteUpload(db: DB, chatId: number | null, fileName: string, summary: string): number {
+  let id = chatId && db.prepare('SELECT 1 FROM ai_chats WHERE id = ?').get(chatId) ? chatId : null;
+  if (!id) id = Number(db.prepare('INSERT INTO ai_chats(title,messages) VALUES (?,?)').run(`Uploaded ${fileName}`.slice(0, 80), '[]').lastInsertRowid);
+  const messages = JSON.parse(loadChat(db, id).messages) as Msg[];
+  trimDangling(messages);
+  const reply: Msg = { role: 'assistant', content: [{ type: 'text', text: summary }] };
+  const last = messages[messages.length - 1];
+  if (last?.role === 'user') messages.push(reply);
+  else messages.push({ role: 'user', content: [{ type: 'text', text: `📎 ${fileName}` }] }, reply);
+  db.prepare(`UPDATE ai_chats SET messages = ?, updated_at = datetime('now') WHERE id = ?`).run(JSON.stringify(messages), id);
+  return id;
 }

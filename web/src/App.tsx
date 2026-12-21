@@ -40,7 +40,7 @@ import ToursPage from './help/ToursPage';
 import { tourForPage } from './help/tours';
 import { MODULES, ROUTED_PATHS, locate, pageMatches } from './nav';
 import { SaveStatus } from './components/SaveStatus';
-import { ClaudeButton, ClaudeChat } from './components/ClaudeChat';
+import { ClaudeButton, ClaudeChat, ClaudeFab } from './components/ClaudeChat';
 import TracePage from './pages/Trace';
 import TraceFlowPage from './pages/TraceFlow';
 import DayBookPage from './pages/DayBook';
@@ -451,6 +451,7 @@ function Shell() {
           </div>
         </main>
       </div>
+      {!chatOpen && <ClaudeFab onClick={() => setChatOpen(true)} />}
       <ClaudeChat open={chatOpen} onClose={() => setChatOpen(false)} />
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Keyboard shortcuts">
         <table className="w-full text-sm">

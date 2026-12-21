@@ -1,13 +1,14 @@
 // Claude assistant: drafts bank bookings, reads vendor bills and runs the month-end checks.
 // Claude only drafts. Every booking waits here until it is approved.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle, AlertTriangle, Sparkles, Upload, ExternalLink } from 'lucide-react';
 import { api, fmtDate, inr } from '../api';
 import { useAccounts, useParties } from '../hooks';
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Pill, Select, Table, Tabs } from '../components/ui';
 import { Combo } from '../components/Combo';
+import { UploadBox, useUploads } from '../components/UploadBox';
 
 interface AiSettings {
   key: { saved: boolean; last4: string | null; encrypted: boolean };
@@ -46,22 +47,227 @@ const rupees = (r: number) => r.toLocaleString('en-IN', { minimumFractionDigits:
 
 export default function AssistantPage() {
   const s = useAiSettings();
-  const [tab, setTab] = useState<'bank' | 'bills' | 'month'>('bank');
+  const [params, setParams] = useSearchParams();
+  type T = 'approvals' | 'upload' | 'bank' | 'bills' | 'month';
+  const tab = ((['approvals', 'upload', 'bank', 'bills', 'month'] as const).find((t) => t === params.get('tab')) ?? 'approvals') as T;
+  const setTab = (t: T) => setParams({ tab: t }, { replace: true });
+  const counts = useQuery({ queryKey: ['ai-approvals-count'], queryFn: () => api.get<Counts>('/api/ai/approvals/count'), refetchInterval: 60_000 });
+  const c = counts.data;
+  const n = (x?: number) => (x ? ` (${x})` : '');
   return (
     <div className="space-y-4">
       <PageHeader
         title={<span className="inline-flex items-center gap-2"><Sparkles size={20} className="text-brand-600" /> Claude assistant</span>}
-        subtitle="Claude drafts bank entries, reads vendor bills and checks the month. Nothing is posted until you approve it."
+        subtitle="Upload the month's files here. The app and Claude sort every line into drafts. Nothing is posted until you approve it."
       />
       {s.data && !s.data.key.saved && (
-        <Alert tone="warn">
-          Add your Claude API key in <Link className="font-semibold underline" to="/settings">Settings › Claude assistant</Link> to use Claude. The month-end checks below work without it.
+        <Alert tone="info">
+          Claude works through <b>Claude Desktop</b> on your own Claude plan: set it up once in <Link className="font-semibold underline" to="/settings">Settings › Claude</Link>, then ask it to "sort my uploads". Bank matching, GSTR-2B and GSTR-1 checks run in the app without it.
         </Alert>
       )}
-      <Tabs tabs={[['bank', 'Bank lines'], ['bills', 'Vendor bills'], ['month', 'Month-end']] as const} value={tab} onChange={setTab} />
+      <Tabs
+        tabs={[['approvals', `Approvals${n((c?.findings ?? 0) + (c?.chat ?? 0))}`], ['upload', 'Upload files'], ['bank', `Bank lines${n(c?.bank)}`], ['bills', `Vendor bills${n(c?.bills)}`], ['month', 'Month-end']] as const}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === 'approvals' && <ApprovalsTab counts={c} onTab={setTab} />}
+      {tab === 'upload' && <UploadTab />}
       {tab === 'bank' && <BankTab />}
       {tab === 'bills' && <BillsTab />}
       {tab === 'month' && <MonthTab />}
+    </div>
+  );
+}
+
+// ───────────── Approvals ─────────────
+
+interface Counts { bank: number; bills: number; findings: number; chat: number; total: number }
+interface Finding { id: number; kind: string; month: string | null; title: string; detail: string; confidence: 'high' | 'medium' | 'low'; link: string | null; action: string; file_name: string | null; created_at: string }
+interface ChatProposal { id: number; chat_id: number; kind: string; summary: string; created_at: string; chat_title: string }
+interface Approvals { counts: Counts; findings: Finding[]; chat: ChatProposal[] }
+
+const FINDING_GROUP: Record<string, string> = {
+  '2b_missing': 'In GSTR-2B, not in the books',
+  '2b_credit_missing': 'In GSTR-2B, not in the books',
+  '2b_mismatch': 'Different from GSTR-2B',
+  '2b_itc_hold': 'ITC not in GSTR-2B: hold it',
+  double_entry: 'Possible double entries',
+  return_diff: 'Filed returns vs books',
+  mark_filed: 'Mark returns filed',
+};
+const monthLabel = (m: string | null) => (m ? new Date(`${m}-01T00:00:00`).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) : 'No month');
+
+function ApprovalsTab({ counts, onTab }: { counts?: Counts; onTab: (t: 'bank' | 'bills' | 'upload') => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['ai-approvals'], queryFn: () => api.get<Approvals>('/api/ai/approvals') });
+  const [busy, setBusy] = useState(0);
+  const [msg, setMsg] = useState<{ text: string; link?: string | null } | null>(null);
+  const [err, setErr] = useState('');
+  const refresh = () => {
+    for (const k of ['ai-approvals', 'ai-approvals-count']) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const act = async (id: number, how: 'approve' | 'reject', url = `/api/ai/findings/${id}/${how}`) => {
+    setBusy(id);
+    setErr('');
+    setMsg(null);
+    try {
+      const r = await api.post<{ message?: string; link?: string | null; result?: { link?: string; label?: string } }>(url);
+      if (how === 'approve') setMsg({ text: r.message ?? r.result?.label ?? 'Done.', link: r.link ?? r.result?.link });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(0);
+      refresh();
+    }
+  };
+  const approveAllSure = async () => {
+    const sure = (q.data?.findings ?? []).filter((f) => f.confidence === 'high' && (f.kind === '2b_missing' || f.action === 'Noted'));
+    setErr('');
+    let ok = 0;
+    const fails: string[] = [];
+    for (const f of sure) {
+      try {
+        await api.post(`/api/ai/findings/${f.id}/approve`);
+        ok++;
+      } catch (e) {
+        fails.push((e as Error).message);
+      }
+    }
+    setMsg({ text: `Done ${ok}.${fails.length ? ` ${fails.length} could not be done: ${fails.join('; ')}` : ''}` });
+    refresh();
+  };
+  const findings = q.data?.findings ?? [];
+  const months = [...new Set(findings.map((f) => f.month))];
+  const sureCount = findings.filter((f) => f.confidence === 'high' && (f.kind === '2b_missing' || f.action === 'Noted')).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card><div className="text-[13px] text-slate-500">Bank lines drafted</div><div className="text-2xl font-semibold">{counts?.bank ?? 0}</div><Button size="sm" className="mt-2" onClick={() => onTab('bank')}>Review bank lines</Button></Card>
+        <Card><div className="text-[13px] text-slate-500">Vendor bills read</div><div className="text-2xl font-semibold">{counts?.bills ?? 0}</div><Button size="sm" className="mt-2" onClick={() => onTab('bills')}>Review bills</Button></Card>
+        <Card><div className="text-[13px] text-slate-500">GST and books findings</div><div className="text-2xl font-semibold">{counts?.findings ?? 0}</div></Card>
+        <Card><div className="text-[13px] text-slate-500">Proposals from Claude</div><div className="text-2xl font-semibold">{counts?.chat ?? 0}</div></Card>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      {msg && <Alert tone="ok">{msg.text} {msg.link && <Link className="font-semibold underline" to={msg.link}>Open</Link>}</Alert>}
+      {!q.data ? null : !findings.length && !q.data.chat.length && !counts?.total ? (
+        <Card><Empty>Nothing waits for you. <button className="underline" onClick={() => onTab('upload')}>Upload the month's files</button> to start.</Empty></Card>
+      ) : null}
+      {sureCount > 0 && (
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={() => void approveAllSure()}>Approve all {sureCount} sure items (draft bills and notes)</Button>
+        </div>
+      )}
+      {months.map((m) => {
+        const rows = findings.filter((f) => f.month === m);
+        const groups = [...new Set(rows.map((f) => FINDING_GROUP[f.kind] ?? 'Other'))];
+        return (
+          <Card key={m ?? 'none'} title={monthLabel(m)}>
+            <div className="space-y-4">
+              {groups.map((g) => (
+                <div key={g}>
+                  <div className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-slate-500">{g}</div>
+                  <div className="divide-y divide-slate-100">
+                    {rows.filter((f) => (FINDING_GROUP[f.kind] ?? 'Other') === g).map((f) => (
+                      <div key={f.id} className="flex flex-wrap items-start gap-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[13px] font-medium text-slate-800">{f.title}</div>
+                          <div className="text-[12px] text-slate-500">{f.detail}{f.file_name ? ` · from ${f.file_name}` : ''}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {f.link && <Link to={f.link} className="text-[12px] text-brand-700 underline">Open</Link>}
+                          <Button size="sm" variant="primary" disabled={!!busy} onClick={() => void act(f.id, 'approve')}>{f.action}</Button>
+                          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(f.id, 'reject')}>Reject</Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        );
+      })}
+      {(q.data?.chat.length ?? 0) > 0 && (
+        <Card title="Proposals from Claude (chat and Claude Desktop)">
+          <div className="divide-y divide-slate-100">
+            {q.data!.chat.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-start gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-slate-800">{a.summary}</div>
+                  <div className="text-[12px] text-slate-500">{a.kind === 'party' ? 'New customer / vendor' : a.kind === 'convert' ? 'Next document from an existing one' : 'Draft document'} · {a.chat_title} · {fmtDate(a.created_at.slice(0, 10))}</div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <Button size="sm" variant="primary" disabled={!!busy} onClick={() => void act(a.id, 'approve', `/api/ai/chat/actions/${a.id}/approve`)}>Approve</Button>
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(a.id, 'reject', `/api/ai/chat/actions/${a.id}/reject`)}>Reject</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ───────────── Upload ─────────────
+
+function UploadTab() {
+  const uploads = useUploads();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const readNow = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await api.post<{ read: string[] }>('/api/ai/inbox/read-waiting');
+      setMsg(r.read.join(' ') || 'Nothing was waiting.');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+      for (const k of ['ai-uploads', 'ai-approvals', 'ai-approvals-count']) void qc.invalidateQueries({ queryKey: [k] });
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <Card title="Upload the month's files">
+        <UploadBox />
+        <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[13px] text-slate-600">
+          <li><b>Kotak statement</b> (CSV, Excel or PDF): lines are imported, matched to entries you already made, and the rest drafted.</li>
+          <li><b>Vendor bills</b> (PDF or photo): Claude reads each one into a draft purchase bill.</li>
+          <li><b>GSTR-2B</b> (Excel or JSON): bills missing from the books become drafts; wrong amount, GSTIN or month is flagged.</li>
+          <li><b>Filed GSTR-1</b> (portal JSON for an invoice-by-invoice check, or PDF) and <b>filed GSTR-3B</b> (PDF): compared with the books. The challan, GST ledgers and data sent to the CA go in <Link className="underline" to="/gst-returns">GST Returns › Filed returns</Link>.</li>
+        </ul>
+      </Card>
+      {(uploads.data?.waiting ?? 0) > 0 && (
+        <Alert tone="info">
+          {uploads.data!.waiting} file{uploads.data!.waiting > 1 ? 's wait' : ' waits'} for Claude to read. Open Claude Desktop and ask it to "sort my SureSupply uploads".
+          {uploads.data!.key && <> Or <button className="font-semibold underline" disabled={busy} onClick={() => void readNow()}>{busy ? 'reading…' : 'read them now with the API key'}</button>.</>}
+        </Alert>
+      )}
+      {msg && <Alert tone="ok">{msg}</Alert>}
+      <Card title="Uploaded files">
+        {!uploads.data?.uploads.length ? (
+          <Empty>Nothing uploaded yet.</Empty>
+        ) : (
+          <Table>
+            <thead><tr><th>When</th><th>File</th><th>What</th><th>Month</th><th>Result</th></tr></thead>
+            <tbody>
+              {uploads.data.uploads.map((u) => (
+                <tr key={u.id}>
+                  <td className="whitespace-nowrap">{fmtDate(u.created_at.slice(0, 10))}</td>
+                  <td className="max-w-[220px] truncate">{u.file_name}</td>
+                  <td>{u.status === 'waiting' ? <Pill tone="soft">waiting for Claude</Pill> : u.kind}</td>
+                  <td>{u.month ?? ''}</td>
+                  <td className="max-w-[460px] text-[12px] text-slate-600">{u.summary}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
     </div>
   );
 }
@@ -451,6 +657,56 @@ function MonthTab() {
 
 // ───────────── Settings card ─────────────
 
+/** Settings › Claude: connect Claude Desktop (the person's own Claude plan, no API key). */
+export function ClaudeDesktopCard() {
+  const bridge = typeof window !== 'undefined' ? window.books : undefined;
+  const status = useQuery({ queryKey: ['claude-desktop'], queryFn: () => bridge!.claudeDesktopStatus!(), enabled: !!bridge?.claudeDesktopStatus });
+  const [res, setRes] = useState<{ written: string[]; errors: string[]; snippet: string } | null>(null);
+  const [err, setErr] = useState('');
+  const connect = async () => {
+    setErr('');
+    try {
+      setRes(await bridge!.connectClaudeDesktop!());
+      void status.refetch();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <Card title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-brand-600" /> Claude Desktop (no API key)</span>}>
+      <p className="mb-3 text-[13px] text-slate-600">
+        Connect the Claude Desktop app on this computer to your books. Claude then works on your own Claude plan: it reads the files you upload here, drafts bank entries and bills, matches the CA's returns, and answers questions about your books. It can only make drafts. You approve everything on Claude Assistant › Approvals.
+      </p>
+      {!bridge?.connectClaudeDesktop ? (
+        <Alert tone="info">This works in the desktop app on the office computer.</Alert>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" onClick={() => void connect()}>{status.data?.connected ? 'Connect again' : 'Connect Claude Desktop'}</Button>
+            {status.data?.connected ? <Pill tone="ok">connected</Pill> : <Pill tone="soft">not connected</Pill>}
+          </div>
+          <ol className="list-decimal space-y-0.5 pl-5 text-[13px] text-slate-600">
+            <li>Install Claude Desktop from claude.ai/download and sign in, if you have not already.</li>
+            <li>Press Connect Claude Desktop above.</li>
+            <li>Quit Claude Desktop fully (right-click its icon by the clock › Quit) and open it again. "suresupply-books" appears under connectors.</li>
+            <li>Keep SureSupply Books open, and ask Claude: "Sort my SureSupply uploads" or "Who owes us money?"</li>
+          </ol>
+          {res && res.written.length > 0 && <Alert tone="ok">Added to Claude Desktop's settings ({res.written.join(', ')}). Restart Claude Desktop now.</Alert>}
+          {res?.errors.map((e, i) => <Alert key={i}>{e}</Alert>)}
+          {err && <Alert>{err}</Alert>}
+          {(res || status.data) && (
+            <details className="text-[12px] text-slate-500">
+              <summary className="cursor-pointer">Set it up by hand instead</summary>
+              <p className="mt-1">In Claude Desktop: Settings › Developer › Edit Config, and add this to the file:</p>
+              <pre className="mt-1 overflow-auto rounded-lg bg-slate-50 p-2 text-[11px]">{(res ?? status.data)!.snippet}</pre>
+            </details>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function ClaudeSettingsCard() {
   const qc = useQueryClient();
   const s = useAiSettings();
@@ -470,7 +726,7 @@ export function ClaudeSettingsCard() {
   };
   const thisMonth = s.data?.usage.filter((u) => u.month === new Date().toISOString().slice(0, 7)) ?? [];
   return (
-    <Card title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-brand-600" /> Claude assistant</span>}>
+    <Card title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-brand-600" /> Claude API key (optional)</span>}>
       <p className="mb-3 text-[13px] text-slate-600">
         Claude drafts bank entries, reads vendor bills and reviews the month on the <Link className="underline" to="/assistant">Claude assistant</Link> screen. It uses your own API key from the Claude Console. The key stays on this computer, outside the books file, so it is not in backups. Statement lines, bills and party names are sent to Anthropic when you ask Claude to read them.
       </p>

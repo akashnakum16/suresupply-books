@@ -31,10 +31,10 @@ export interface NavModule {
 export const MODULES: NavModule[] = [
   { key: 'home', label: 'Home', icon: Home, pages: [{ to: '/', label: 'Dashboard' }, { to: '/reminders', label: 'Reminders' }] },
   {
-    key: 'assistant', blurb: 'Ask Claude anything from any screen (Ctrl+J). Claude drafts bank entries, reads bills and checks the month. You approve.', action: { to: '/assistant', label: 'Open assistant' },
+    key: 'assistant', blurb: 'Upload the month\'s files; the app and Claude sort every line into drafts. You approve. Ask Claude from any screen (Ctrl+J).', action: { to: '/assistant?tab=upload', label: 'Upload files' },
     label: 'Claude Assistant',
     icon: Sparkles,
-    pages: [{ to: '/assistant', label: 'Monthly accounting' }],
+    pages: [{ to: '/assistant', label: 'Uploads and approvals' }],
   },
   {
     key: 'sales', blurb: 'Quotations, POs, challans, tax invoices and credit notes.', action: { to: '/docs/SALES_INVOICE/new', label: 'New invoice', canOpen: '/docs/SALES_INVOICE' },

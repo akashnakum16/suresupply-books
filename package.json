@@ -75,7 +75,8 @@
       "!**/*.map"
     ],
     "asarUnpack": [
-      "**/node_modules/better-sqlite3/**"
+      "**/node_modules/better-sqlite3/**",
+      "electron/claude-connector.cjs"
     ],
     "npmRebuild": true,
     "win": {

@@ -7,7 +7,7 @@ import { toast } from '../components/Feedback';
 import { saveStore, useUnsavedChanges } from '../safety/unsaved';
 import DataSafety from './DataSafety';
 import { PhoneAccessCard } from '../components/PhoneAccess';
-import { ClaudeSettingsCard } from './Assistant';
+import { ClaudeDesktopCard, ClaudeSettingsCard } from './Assistant';
 import { BankAccountsCard, OurAddressesCard } from '../components/CompanyPrintInfo';
 import { SAMPLE_TERMS, TermsEditor, groupsJson, parseGroups, type TermsGroup } from '../components/TermsEditor';
 
@@ -235,6 +235,7 @@ export default function SettingsPage() {
           </Card>
         ))}
         <PhoneAccessCard />
+        <ClaudeDesktopCard />
         <ClaudeSettingsCard />
       </div>
       <Card title="Messages for Send by email / WhatsApp">

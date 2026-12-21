@@ -144,8 +144,12 @@ function claudeKeyOptions() {
   const secretBox = safeStorage.isEncryptionAvailable()
     ? { encrypt: (s) => safeStorage.encryptString(s), decrypt: (b) => safeStorage.decryptString(b) }
     : undefined;
-  return { secretsDir: app.getPath('userData'), secretBox };
+  return { secretsDir: app.getPath('userData'), secretBox, mcpToken: claudeDesktop.connectorToken(app.getPath('userData')) };
 }
+const claudeDesktop = require('./claude-desktop.cjs');
+const connectorPaths = () => ({ execPath: process.execPath, userData: app.getPath('userData'), appRoot: root });
+ipcMain.handle('books:claude-desktop-status', () => claudeDesktop.connectorStatus(connectorPaths()));
+ipcMain.handle('books:claude-desktop-connect', () => claudeDesktop.connectClaudeDesktop(connectorPaths()));
 let serverMod;
 
 function createWindow() {
@@ -380,6 +384,11 @@ app.whenReady().then(async () => {
     server = await startServer();
     const addr = server.app.server.address();
     baseUrl = `http://127.0.0.1:${addr.port}`;
+    try {
+      claudeDesktop.writeConnection(app.getPath('userData'), baseUrl, claudeDesktop.connectorToken(app.getPath('userData')));
+    } catch (e) {
+      log('warn', 'Could not write the Claude Desktop connector file', e);
+    }
     require('./archive.cjs').registerArchive({ ipcMain, BrowserWindow, shell, dialog, getBaseUrl: () => baseUrl, getDataDir: () => companyDir, bookEvents: serverEvents });
     createWindow();
     require('./gstportal.cjs').registerGstPortal({ ipcMain, BrowserWindow, getWindow: () => mainWindow, log });

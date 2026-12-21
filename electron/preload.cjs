@@ -32,4 +32,7 @@ contextBridge.exposeInMainWorld('books', {
   pickArchiveRoot: () => ipcRenderer.invoke('books:pick-archive-root'),
   /** Opens the GST portal's public taxpayer search; resolves with the portal's record once the user searches. */
   gstPortalLookup: (gstin) => ipcRenderer.invoke('books:gst-portal-lookup', gstin),
+  /** Claude Desktop connector (Settings › Claude): is it set up, and set it up. */
+  claudeDesktopStatus: () => ipcRenderer.invoke('books:claude-desktop-status'),
+  connectClaudeDesktop: () => ipcRenderer.invoke('books:claude-desktop-connect'),
 });

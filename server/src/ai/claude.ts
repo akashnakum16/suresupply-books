@@ -34,7 +34,7 @@ export function aiModel(db: DB): string {
 }
 
 export interface AskInput<T> {
-  task: 'bank' | 'bill' | 'month_end' | 'test' | 'chat' | 'email' | 'hsn';
+  task: 'bank' | 'bill' | 'month_end' | 'test' | 'chat' | 'email' | 'hsn' | 'gst_return';
   system: string;
   content: Anthropic.Beta.BetaContentBlockParam[];
   /** JSON schema for structured outputs. */
