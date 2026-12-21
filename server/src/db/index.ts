@@ -101,6 +101,15 @@ export function migrate(db: DB) {
   ensureFormDraftsSchema(db);
   // Idempotent: print fields (incoterm, payment terms, SPOC...), company bank accounts and addresses.
   ensurePrintSchema(db);
+  // Idempotent: several directors, each with their own running Director Loan account (party_id on the GL).
+  ensureDirectorsSchema(db);
+}
+
+/** Directors are parties tagged is_director; bank_match holds how the bank statement writes their name. */
+function ensureDirectorsSchema(db: DB) {
+  const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
+  if (!pc.includes('is_director')) db.exec('ALTER TABLE parties ADD COLUMN is_director INTEGER NOT NULL DEFAULT 0');
+  if (!pc.includes('bank_match')) db.exec('ALTER TABLE parties ADD COLUMN bank_match TEXT');
 }
 
 /** Who made each change (the change log screen shows it). */
