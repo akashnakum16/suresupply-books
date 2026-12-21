@@ -36,6 +36,20 @@ export default function QualityCheckPage() {
     await qc.invalidateQueries({ queryKey: ['settings'] });
     await refresh();
   };
+  const [busyAll, setBusyAll] = useState(false);
+  const acceptAll = async () => {
+    if (!window.confirm(`Accept all ${data?.pending.length ?? 0} lines into the main store, each on its own inward date?`)) return;
+    setBusyAll(true);
+    try {
+      const r = await api.post<{ accepted: number }>('/api/qc/accept-all', {});
+      toast(`${r.accepted} line${r.accepted === 1 ? '' : 's'} accepted on their inward dates.`);
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusyAll(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -60,7 +74,7 @@ export default function QualityCheckPage() {
           </Card>
         ))}
       </div>
-      <Card title={`Waiting for inspection (${data?.pending.length ?? 0})`} tour="qc-pending">
+      <Card title={`Waiting for inspection (${data?.pending.length ?? 0})`} tour="qc-pending" actions={data?.pending.length ? <Button size="sm" disabled={busyAll} onClick={() => void acceptAll()}>{busyAll ? 'Accepting…' : 'Accept all on inward date'}</Button> : undefined}>
         {!data?.pending.length ? <Empty>Nothing waiting.</Empty> : (
           <Table>
             <thead><tr><th>Inward</th><th>Vendor</th><th>Item</th><th>Lot</th><th className="!text-right">Qty</th><th>QC date</th><th className="!text-right">Accept</th><th className="!text-right">Reject</th><th>Reason</th><th /></tr></thead>

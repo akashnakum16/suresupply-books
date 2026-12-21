@@ -8,7 +8,7 @@ import { allAddresses, listAddresses, listContacts, mergeParties } from '../engi
 import { listCompanyAddresses, listCompanyBanks, saveCompanyAddresses, saveCompanyBanks } from '../engine/printinfo.js';
 import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
-import { qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
+import { qcAcceptAll, qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
 import { hsnFromOwnItems, searchHsn } from '../engine/hsn.js';
 import { applyItemImport, buildItemTemplate, previewItemImport, readItemSheet, type ItemRow } from '../engine/itemimport.js';
@@ -76,6 +76,7 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   // Inward quality check.
   app.get('/api/qc', async () => qcBoard(db));
   app.post('/api/qc/decide', async (req) => qcDecide(db, req.body as Parameters<typeof qcDecide>[1]));
+  app.post('/api/qc/accept-all', async () => qcAcceptAll(db));
   app.post('/api/qc/rejected', async (req) => rejectedAction(db, req.body as Parameters<typeof rejectedAction>[1]));
   // Bill / voucher scans attached to a document.
   app.get('/api/documents/:id/files', async (req) =>

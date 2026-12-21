@@ -158,10 +158,19 @@ function statutoryDates(db: DB, today: string): Reminder[] {
   return out.filter((r) => r.urgency !== 'later' && daysBetween(r.date, today) <= 62);
 }
 
+/** Parties that are only customers, or only vendors (not both). */
+function tradesOnlyAs(db: DB, role: 'customer' | 'vendor'): Set<number> {
+  const sql = role === 'customer' ? 'is_customer = 1 AND is_vendor = 0' : 'is_vendor = 1 AND is_customer = 0';
+  return new Set((db.prepare(`SELECT id FROM parties WHERE ${sql}`).all() as { id: number }[]).map((r) => r.id));
+}
+
 function customerOverdue(db: DB, today: string): Reminder[] {
   const ag = ageing(db, 'receivable', today, 'due');
   const out: Reminder[] = [];
+  const vendorOnly = tradesOnlyAs(db, 'vendor');
   for (const p of ag.parties) {
+    // A debit on a party we only buy from is an advance we paid, not an invoice they owe.
+    if (vendorOnly.has(p.party_id)) continue;
     const bills = p.bills.filter((b) => b.overdue_days > 0);
     if (!bills.length) continue;
     const amount = Math.max(0, Math.min(bills.reduce((a, b) => a + b.open, 0), p.net));
@@ -186,7 +195,10 @@ function vendorBillsDue(db: DB, today: string): Reminder[] {
   const ag = ageing(db, 'payable', today, 'due');
   const horizon = addDays(today, LOOKAHEAD_DAYS);
   const out: Reminder[] = [];
+  const customerOnly = tradesOnlyAs(db, 'customer');
   for (const p of ag.parties) {
+    // A credit on a party we only sell to is an advance they paid us, not a bill to pay.
+    if (customerOnly.has(p.party_id)) continue;
     for (const b of p.bills) {
       if (b.due > horizon || !b.document_id) continue;
       out.push({

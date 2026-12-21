@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { migrate, openDb, type DB } from '../src/db/index.js';
 import { saveDocument, postDocument, cancelDocument, amendDocument } from '../src/engine/documents.js';
-import { qcBoard, qcDecide, rejectedAction } from '../src/engine/qc.js';
+import { qcAcceptAll, qcBoard, qcDecide, rejectedAction } from '../src/engine/qc.js';
 import { stockSummary } from '../src/engine/stock.js';
 
 let db: DB;
@@ -69,5 +69,13 @@ describe('books opened by an earlier v5 build', () => {
     migrate(old);
     expect(old.prepare("SELECT count(*) n FROM locations WHERE code IN ('QC','REJ')").get()).toEqual({ n: 2 });
     for (const t of ['qc_checks', 'party_contacts', 'document_files']) expect(old.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t)).toBeTruthy();
+  });
+  it('accept all puts every line into the store on its own inward date', () => {
+    post({ doc_type: 'GRN', doc_date: '2026-06-16', party_id: vendor, lines: [{ item_id: item, qty: 5, rate: 5000 }] });
+    post({ doc_type: 'GRN', doc_date: '2026-08-06', party_id: vendor, lines: [{ item_id: item, qty: 3, rate: 5000 }] });
+    expect(qcAcceptAll(db)).toEqual({ accepted: 2 });
+    expect(row()).toMatchObject({ in_hand: 8, in_qc: 0 });
+    expect(stockSummary(db, '2026-07-01').find((r) => r.item_id === item)).toMatchObject({ in_hand: 5 });
+    expect(qcBoard(db).pending).toHaveLength(0);
   });
 });

@@ -123,6 +123,18 @@ function find(list: Held[], lineId: number, lot: string | null) {
   return list.find((h) => h.line_id === lineId && (h.lot_no ?? null) === (lot ?? null));
 }
 
+/**
+ * Accepts everything still under inspection, each line on its own inward date, so stock is right on
+ * every date. Used when catching up old purchases that were never inspected one by one.
+ */
+export function qcAcceptAll(db: DB, note = 'Accepted in bulk on the inward date') {
+  const held = heldAt(db, 'QC');
+  db.transaction(() => {
+    for (const h of held) qcDecide(db, { line_id: h.line_id, lot_no: h.lot_no, date: h.doc_date, accept: h.qty, reject: 0, note });
+  })();
+  return { accepted: held.length };
+}
+
 /** QC result for goods under inspection: accepted into the main store, rejected to the rejected stock. */
 export function qcDecide(db: DB, x: { line_id: number; lot_no?: string | null; date: string; accept: number; reject: number; reason?: string | null; note?: string | null }) {
   const h = find(heldAt(db, 'QC'), Number(x.line_id), x.lot_no ?? null);
