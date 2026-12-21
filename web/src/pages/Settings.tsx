@@ -14,7 +14,7 @@ import { SAMPLE_TERMS, TermsEditor, groupsJson, parseGroups, type TermsGroup } f
 const GROUPS: { title: string; fields: [string, string, string?][] }[] = [
   {
     title: 'Company',
-    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)'], ['director_names', 'Director(s), as on the MCA record (e.g. Vinodbhai Nakum). Only they go on Director\'s Money; family members on the payroll are employees.']],
+    fields: [['company_name', 'Company name'], ['address1', 'Address line 1'], ['address2', 'Address line 2'], ['city', 'City / place', 'short'], ['pincode', 'PIN code (for e-way bills)', 'short'], ['gstin', 'GSTIN'], ['state_code', 'State', 'state'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website'], ['cin', 'CIN (if a company)'], ['pan', 'PAN (blank = taken from GSTIN)'], ['director_names', 'Director(s), as on the MCA record (e.g. Vinodbhai Nakum). Add each one in Money › Director\'s money too, where each gets their own loan account. Family members on the payroll are employees.']],
   },
   {
     title: 'Exports (LUT)',

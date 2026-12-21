@@ -288,11 +288,14 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
   const employeesAcc = tagId('EMPLOYEES');
   const employees = useQuery({ queryKey: ['employees'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/employees') });
   const employeeOptions = useMemo(() => (employees.data ?? []).filter((e) => e.active).map((e) => ({ value: e.id, label: e.name })), [employees.data]);
+  const directors = useQuery({ queryKey: ['directors'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/directors') });
+  const directorOptions = useMemo(() => (directors.data ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name })), [directors.data]);
   const capital = tagId('CAPITAL');
   const initialAction = s && s.action !== 'IGNORE' ? (s.account_id && s.account_id === directorLoan ? (inflow ? 'DIRECTOR_IN' : 'DIRECTOR_OUT') : s.action) : inflow ? 'RECEIPT' : 'PAYMENT';
   const [action, setAction] = useState<string>(initialAction);
   const [treat, setTreat] = useState<'loan' | 'capital'>(s?.account_id && s.account_id === capital ? 'capital' : 'loan');
   const [partyId, setPartyId] = useState<number | null>(s?.party_id ?? null);
+  const [directorId, setDirectorId] = useState<number | null>(s?.account_id && s.account_id === directorLoan ? s.party_id ?? null : null);
   const [accountId, setAccountId] = useState<number | null>(s?.account_id ?? null);
   const [gst, setGst] = useState(s?.gst_rate ?? 0);
   const [itc, setItc] = useState(s?.itc ?? true);
@@ -324,7 +327,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
       const realAccount = action === 'DIRECTOR_IN' ? (treat === 'capital' ? capital : directorLoan) : action === 'DIRECTOR_OUT' ? directorLoan : employee ? employeesAcc : accountId;
       const r = await api.post<{ document_id: number; warnings?: string[] }>(`/api/bank/txns/${t.id}/${repost ? 'repost' : 'post'}`, {
         action: realAction,
-        party_id: action === 'CONTRA' || director ? null : partyId,
+        party_id: action === 'CONTRA' ? null : director ? directorId : partyId,
         account_id: realAccount,
         gst_rate: action === 'EXPENSE' ? gst : 0,
         itc: action === 'EXPENSE' ? itc : false,
@@ -363,6 +366,12 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
               <Combo options={employeeOptions} value={partyId} onChange={setPartyId} placeholder="Pick employee" manage={{ to: '/employees', label: 'Add or edit employees' }} />
             </Field>
           ) : director ? (
+            <>
+            {(directors.data?.length ?? 0) > 0 && (
+              <Field label="Director" hint="Each director has their own account in Money › Director's money.">
+                <Combo options={directorOptions} value={directorId} onChange={setDirectorId} placeholder="Pick director" manage={{ to: '/director', label: 'Add or edit directors' }} />
+              </Field>
+            )}
             <Field label={inflow ? 'Book it as' : 'Reduces'} hint={inflow ? 'Most directors lend the money: it is a loan until shares are allotted for it. See Money › Director\'s money for the guide.' : 'The company owes the director less after this payment.'}>
               {inflow ? (
                 <Select value={treat} onChange={(e) => setTreat(e.target.value as 'loan' | 'capital')}>
@@ -373,6 +382,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
                 <div className="py-1.5 text-sm text-slate-700">Director Loan Account</div>
               )}
             </Field>
+            </>
           ) : action === 'CONTRA' ? (
             <Field label={inflow ? 'From account' : 'To account'}>
               <Combo options={bankOptions} value={accountId} onChange={setAccountId} placeholder="Cash or other bank" manage={{ to: '/accounts', label: 'Edit accounts' }} />

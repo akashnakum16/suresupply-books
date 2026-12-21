@@ -85,7 +85,11 @@ export function suggestMapping(db: DB, rows: TbRow[]): PreviewRow[] {
     const pool = filter ? parties.filter(filter) : parties;
     return pool.find((p) => norm(p.name) === n) ?? pool.find((p) => n.length >= 6 && (norm(p.name).startsWith(n) || n.startsWith(norm(p.name)) && norm(p.name).length >= 6));
   };
-  const directorRaw = String(getSettings(db).director_names ?? '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+  const directorRaw = [
+    ...String(getSettings(db).director_names ?? '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
+    // Directors added in Money › Director's money.
+    ...(db.prepare('SELECT name FROM parties WHERE is_director = 1').all() as { name: string }[]).map((p) => p.name),
+  ];
   // "VINODRAY MOHANLAL NAKUM" is "Vinodbhai Nakum": same surname, first name starts the same.
   const samePerson = (a: string, b: string) => {
     const w = (x: string) => x.toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean);

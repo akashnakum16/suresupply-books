@@ -104,6 +104,10 @@ export const PERMISSIONS: Record<string, Action | 'public'> = {
   'POST /api/employees': 'masters',
   'PUT /api/employees/:id': 'masters',
   'DELETE /api/employees/:id': 'masters',
+  'POST /api/directors': 'masters',
+  'PUT /api/directors/:id': 'masters',
+  'DELETE /api/directors/:id': 'masters',
+  'POST /api/directors/:id/assign-unassigned': 'post',
 
   // Profit reports.
   'GET /api/reports/pnl': 'profit',
