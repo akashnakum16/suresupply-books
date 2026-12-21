@@ -150,6 +150,7 @@ const claudeDesktop = require('./claude-desktop.cjs');
 const connectorPaths = () => ({ execPath: process.execPath, userData: app.getPath('userData'), appRoot: root });
 ipcMain.handle('books:claude-desktop-status', () => claudeDesktop.connectorStatus(connectorPaths()));
 ipcMain.handle('books:claude-desktop-connect', () => claudeDesktop.connectClaudeDesktop(connectorPaths()));
+ipcMain.handle('books:claude-desktop-open', () => claudeDesktop.openClaudeDesktop(shell));
 let serverMod;
 
 function createWindow() {

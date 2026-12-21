@@ -25,6 +25,7 @@ export interface DesktopBridge {
   /** Claude Desktop connector (Settings › Claude). Older builds lack it. */
   claudeDesktopStatus?(): Promise<{ connected: boolean; claudeFound: boolean; snippet: string }>;
   connectClaudeDesktop?(): Promise<{ written: string[]; errors: string[]; snippet: string }>;
+  openClaudeDesktop?(): Promise<{ opened: boolean; message?: string }>;
 }
 
 export interface UpdateState {

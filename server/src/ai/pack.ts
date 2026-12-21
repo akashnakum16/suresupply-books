@@ -14,6 +14,7 @@ import { prepareParty } from '../engine/masters.js';
 import { STATES } from '../engine/tax.js';
 import { cellValue } from '../importer/v16.js';
 import { ensureInboxSchema } from './schema.js';
+import { markUnchecked } from './checks.js';
 
 export const PACK_MARK = 'SureSupply accounts pack';
 
@@ -237,6 +238,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
         continue;
       }
       rep.drafts.bills++;
+      markUnchecked(db, r.id, 'pack');
       finding('pack_doc', date.slice(0, 7), `${docType === 'EXPENSE' ? 'Expense' : docType === 'VENDOR_DEBIT_NOTE' ? 'Debit note' : 'Bill'} ${billNo}, ${vendorName}, ${date.split('-').reverse().join('-')}, ${rupees(docTotal(r.id))}`, 'Draft from the accounts pack. Approve posts it.', { order: 1, date }, 'high', `/docs/${docType}/${r.id}`, r.id);
     } catch (e) {
       problem('Bills', rowNos, date, `bill ${billNo}: ${(e as Error).message}`);
@@ -302,6 +304,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
         continue;
       }
       rep.drafts.invoices++;
+      markUnchecked(db, r.id, 'pack');
       finding('pack_doc', date.slice(0, 7), `${docType === 'CREDIT_NOTE' ? 'Credit note' : 'Invoice'} ${no}, ${custName}, ${date.split('-').reverse().join('-')}, ${rupees(docTotal(r.id))}`, 'Draft from the accounts pack. Approve posts it.', { order: 1, date }, 'high', `/docs/${docType}/${r.id}`, r.id);
     } catch (e) {
       problem('Invoices', rowNos, date, `invoice ${no}: ${(e as Error).message}`);
@@ -354,6 +357,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
       const narration = txt(col(h, 'Narration'));
       const id = saveDocument(db, { doc_type: 'JOURNAL', doc_date: date, party_ref: entry || null, notes: `From accounts pack. ${narration}`.trim(), lines });
       rep.drafts.journals++;
+      markUnchecked(db, id, 'pack');
       finding('pack_doc', date.slice(0, 7), `Journal ${entry}, ${date.split('-').reverse().join('-')}, ${rupees(dr)}${narration ? `: ${narration}` : ''}`, 'Draft from the accounts pack. Approve posts it.', { order: 2, date }, 'high', `/docs/JOURNAL/${id}`, id);
     } catch (e) {
       problem('Journals', rowNos, date, `entry ${entry}: ${(e as Error).message}`);
@@ -477,6 +481,7 @@ export function approvePackFinding(db: DB, f: { id: number; kind: string; payloa
   }
   const input: PostTxnInput = { action: d.action as PostTxnInput['action'], party_id: d.party_id, account_id: d.account_id, gst_rate: d.gst_rate, itc: d.itc, description: d.description || null, tds_amount: tds, allocations };
   const r = postTxn(db, t.id, input);
+  markUnchecked(db, r.document_id, 'pack');
   return { document_id: r.document_id, link: '/bank', message: `Bank line booked.${r.warnings?.length ? ` ${r.warnings.join(' ')}` : ''}` };
 }
 

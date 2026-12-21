@@ -19,6 +19,7 @@ import { gstr3b } from '../engine/gst.js';
 import { validGstin } from '../engine/tax.js';
 import { aiModel, friendlyError, logRun, type AiContext } from './claude.js';
 import knowledge from './knowledge.json' with { type: 'json' };
+import { markUnchecked, uncheckedEntries } from './checks.js';
 import { bookkeepingRules } from './rules.js';
 import { listFindings, pendingCounts, waitingUploads } from './inbox.js';
 
@@ -249,6 +250,7 @@ Facts about this app:
 Uploads and approvals:
 - Every month-end file is uploaded IN THE APP (the paperclip in this panel, Claude Assistant › Upload, or GST returns › Filed returns): Kotak statement, vendor bills, GSTR-2B, the filed GSTR-1 / GSTR-3B, the GST payment challan, the GST ledgers and the data sent to the CA. Never ask the person to paste a file into a chat elsewhere.
 - The app sorts each upload: bank lines are matched or drafted, 2B bills missing from the books become draft bills, filed returns are compared with the books. Everything waits on Claude Assistant › Approvals (/assistant?tab=approvals). Use approvals_status to see it.
+- Every entry you make is saved as Unchecked. The person checks each one on its own screen (or Claude Assistant › Unchecked) and presses Checked, which posts a draft. Never tell them an entry is final until they have checked it.
 
 ${bookkeepingRules(db)}
 ${s.ai_notes?.trim() ? `\nNotes from the owner (follow them):\n${s.ai_notes.trim()}\n` : ''}
@@ -488,7 +490,9 @@ export function runTool(db: DB, st: TurnState, name: string, input: Record<strin
       if (!has(st.caller, 'profit')) return 'This person\'s role cannot run queries on the books. Use the other tools.';
       const sql = String(input.sql ?? '').trim().replace(/;\s*$/, '');
       if (!/^(select|with)\b/i.test(sql) || sql.includes(';')) return 'Only one SELECT statement is allowed.';
-      if (/\b(users|user_sessions|ai_\w+|pin_hash|pin_salt)\b/i.test(sql)) return 'Those tables are not open to the chat.';
+      // Passwords, sign-in secrets and stored files never leave the PC: settings holds the mail app passwords,
+      // lan_auth the phone-access secret, users/user_sessions the PIN hashes and session tokens.
+      if (/(users|user_sessions|ai_\w+|pin_hash|pin_salt|settings|lan_auth|sqlite_\w+|_pass|secret|token)/i.test(sql)) return 'Those tables are not open to Claude. Company details come from the other tools.';
       let stmt;
       try {
         stmt = db.prepare(sql);
@@ -512,6 +516,8 @@ export function runTool(db: DB, st: TurnState, name: string, input: Record<strin
         waiting_for_approval: pendingCounts(db),
         findings: listFindings(db).slice(0, 60).map((f) => ({ id: f.id, month: f.month, kind: f.kind, title: f.title, detail: f.detail, action: f.action })),
         files_not_read_yet: waitingUploads(db).map((w) => ({ id: w.id, file: w.file_name, kind: w.kind, month: w.month })),
+        unchecked_entries: uncheckedEntries(db).slice(0, 60).map((e) => ({ doc_no: e.doc_no, type: e.doc_type, date: e.doc_date, party: e.party_name, total_rupees: e.total / 100, status: e.status, made_by: e.source })),
+        unchecked_open: '/assistant?tab=unchecked',
         open: '/assistant?tab=approvals',
       });
     }
@@ -810,6 +816,8 @@ export async function approveAction(db: DB, id: number, inject: Injector) {
   if (!a) throw new UserError('Proposal not found');
   if (a.status !== 'pending') throw new UserError(`This proposal was already ${a.status}`);
   const payload = JSON.parse(a.payload) as Record<string, unknown>;
+  const chatTitle = (db.prepare('SELECT c.title FROM ai_chat_actions x JOIN ai_chats c ON c.id = x.chat_id WHERE x.id = ?').get(id) as { title: string } | undefined)?.title ?? '';
+  const source = chatTitle.startsWith('Claude Desktop') ? 'desktop' : 'chat';
   let res: { statusCode: number; body: string };
   let result: { link: string; label: string };
   const call = async (url: string, body: unknown) => {
@@ -821,10 +829,12 @@ export async function approveAction(db: DB, id: number, inject: Injector) {
   if (a.kind === 'document') {
     const r = await call('/api/documents', payload);
     const d = db.prepare('SELECT doc_type, doc_no FROM documents WHERE id = ?').get(r.id) as { doc_type: DocType; doc_no: string };
+    markUnchecked(db, r.id, source);
     result = { link: docLink(d.doc_type, r.id!), label: `Draft ${DOC_TYPES[d.doc_type].label} ${d.doc_no} saved` };
   } else if (a.kind === 'convert') {
     const r = await call(`/api/documents/${Number(payload.source_id)}/convert`, { to: payload.to, date: payload.date });
     const d = db.prepare('SELECT doc_type, doc_no FROM documents WHERE id = ?').get(r.id) as { doc_type: DocType; doc_no: string };
+    markUnchecked(db, r.id, source);
     result = { link: docLink(d.doc_type, r.id!), label: `Draft ${DOC_TYPES[d.doc_type].label} ${d.doc_no} saved` };
   } else if (a.kind === 'party') {
     const r = await call('/api/parties', payload);

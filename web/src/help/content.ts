@@ -1097,6 +1097,7 @@ export const ARTICLES: Article[] = [
         'Ask Claude Desktop to **"sort my SureSupply uploads"**. It reads each bill and drafts every bank line no rule covers, using your parties, open bills and how you booked similar lines before.',
         'Open **Approvals**. **Bank lines**: **Approve** posts the line exactly as the Banking screen would; **Change** fixes it first. **Vendor bills**: **Make draft purchase bill** creates a draft with the bill attached. GST findings: **Make draft bill**, **Mark filed** or **Noted**.',
         'After the CA files, upload the returns in [GST Returns › Filed returns](/gst-returns?tab=filed): the filed GSTR-1 (portal JSON, matched invoice by invoice), the filed GSTR-3B (matched table by table), the challan, the GST ledgers and the data you sent the CA.',
+        'Open [Claude Assistant › Unchecked](/assistant?tab=unchecked). Every entry Claude made is marked **Unchecked** (also on Banking and in each document list). Open each one, compare it with the bill or statement, fix it with Edit if needed, and press **Checked** (a draft is posted when you check it).',
         'On **Month-end**, check what is left, then lock the month.',
       ] },
       { h: 'Bringing in a whole year at once (accounts pack)' },
@@ -1121,7 +1122,7 @@ export const ARTICLES: Article[] = [
     summary: 'Ask questions about your books or the app, or tell Claude a task. Claude proposes drafts; you approve them.',
     routes: ['/', '/assistant'],
     body: [
-      { p: 'Click the round **Claude** button at the bottom right of any screen, or **Ask Claude** at the top (or press **Ctrl+J**). A chat opens on the right and stays open while you move around the app. Drop files on it to upload them. Typing questions here needs the optional API key; without it, ask Claude Desktop, which is connected to the same books (see [Claude assistant](help:claude-assistant)).' },
+      { p: 'Click the round **Claude** button at the bottom right of any screen, or **Ask Claude** at the top (or press **Ctrl+J**). A panel opens on the right and stays open while you move around the app. Drop files on it to upload them. Without an API key, press **Open Claude Desktop** there and chat in Claude Desktop, which is connected to the same books and uses your own Claude plan (see [Claude assistant](help:claude-assistant)). With the optional API key you can type questions right in the panel.' },
       { h: 'What you can ask' },
       { list: [
         '**Your figures:** "Who owes us the most?", "What did we buy from Precious Enterprise this year?", "How much GST do we pay for November?". Claude looks the figures up in your books; it does not guess.',

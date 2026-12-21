@@ -703,7 +703,8 @@ export function listDocuments(db: DB, f: ListFilter) {
     where.push('d.party_id = @party_id');
     args.party_id = f.party_id;
   }
-  if (f.status) {
+  if (f.status === 'unchecked') where.push('EXISTS (SELECT 1 FROM entry_checks c WHERE c.document_id = d.id AND c.checked_at IS NULL)');
+  else if (f.status) {
     where.push('d.status = @status');
     args.status = f.status;
   }
@@ -726,7 +727,8 @@ export function listDocuments(db: DB, f: ListFilter) {
     .prepare(
       `SELECT d.id, d.doc_type, d.doc_no, d.doc_date, d.status, d.party_ref, d.taxable, d.cgst, d.sgst, d.igst, d.total,
               d.reason, d.return_expected, COALESCE(p.name, d.payee) AS party_name, ${PARTY_CODE_SQL} AS party_code,
-              (SELECT COUNT(*) FROM document_lines l WHERE l.document_id = d.id) AS line_count
+              (SELECT COUNT(*) FROM document_lines l WHERE l.document_id = d.id) AS line_count,
+              EXISTS (SELECT 1 FROM entry_checks c WHERE c.document_id = d.id AND c.checked_at IS NULL) AS unchecked
          FROM documents d LEFT JOIN parties p ON p.id = d.party_id ${w}
         ORDER BY d.doc_date DESC, d.id DESC LIMIT @limit OFFSET @offset`,
     )

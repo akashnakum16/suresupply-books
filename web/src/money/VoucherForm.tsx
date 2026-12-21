@@ -7,6 +7,7 @@ import { ArrowLeft, Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } f
 import { api, fmtDate, inr, today } from '../api';
 import { useAccounts, useMeta, useParties } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, statusLabel, Select, Table } from '../components/ui';
+import { ClaudeCheckBanner } from '../components/ClaudeCheck';
 import { Combo } from '../components/Combo';
 import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
@@ -328,6 +329,7 @@ export default function VoucherForm() {
       />
       {!doc && <Alert tone="info">{HELP[type]}</Alert>}
       {error && <Alert>{error}</Alert>}
+      {id && <ClaudeCheckBanner id={id} status={doc?.status} />}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
       <Card>
