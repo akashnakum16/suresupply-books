@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
 import { UserError } from '../engine/documents.js';
+import { approveUploadAll } from '../ai/pack.js';
 import { isLocalRequest } from '../lan.js';
 import { MODELS, aiModel, askJson, usageSummary, type AiContext } from '../ai/claude.js';
 import { checkKeyShape } from '../ai/keystore.js';
@@ -199,6 +200,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
       .all(),
   }));
   app.post('/api/ai/findings/:id/approve', async (req) => approveFinding(db, id(req), { actions: meFor(db, req).actions }));
+  app.post('/api/ai/uploads/:id/approve-all', async (req) => {
+    const caller = { actions: meFor(db, req).actions };
+    return approveUploadAll(db, id(req), (fid) => approveFinding(db, fid, caller));
+  });
   app.post('/api/ai/findings/:id/reject', async (req) => {
     rejectFinding(db, id(req));
     return { ok: true };

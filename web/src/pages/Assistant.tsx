@@ -82,7 +82,7 @@ export default function AssistantPage() {
 // ───────────── Approvals ─────────────
 
 interface Counts { bank: number; bills: number; findings: number; chat: number; total: number }
-interface Finding { id: number; kind: string; month: string | null; title: string; detail: string; confidence: 'high' | 'medium' | 'low'; link: string | null; action: string; file_name: string | null; created_at: string }
+interface Finding { id: number; upload_id: number | null; kind: string; month: string | null; title: string; detail: string; confidence: 'high' | 'medium' | 'low'; link: string | null; action: string; file_name: string | null; created_at: string }
 interface ChatProposal { id: number; chat_id: number; kind: string; summary: string; created_at: string; chat_title: string }
 interface Approvals { counts: Counts; findings: Finding[]; chat: ChatProposal[] }
 
@@ -94,6 +94,9 @@ const FINDING_GROUP: Record<string, string> = {
   double_entry: 'Possible double entries',
   return_diff: 'Filed returns vs books',
   mark_filed: 'Mark returns filed',
+  pack_doc: 'From the accounts pack: bills, invoices and journals',
+  pack_bank: 'From the accounts pack: bank lines',
+  pack_problem: 'From the accounts pack: rows that need fixing',
 };
 const monthLabel = (m: string | null) => (m ? new Date(`${m}-01T00:00:00`).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) : 'No month');
 
@@ -136,7 +139,25 @@ function ApprovalsTab({ counts, onTab }: { counts?: Counts; onTab: (t: 'bank' | 
     setMsg({ text: `Done ${ok}.${fails.length ? ` ${fails.length} could not be done: ${fails.join('; ')}` : ''}` });
     refresh();
   };
+  const approvePack = async (uploadId: number) => {
+    setErr('');
+    setMsg(null);
+    setBusy(-uploadId);
+    try {
+      const r = await api.post<{ approved: number; failed: string[] }>(`/api/ai/uploads/${uploadId}/approve-all`);
+      setMsg({ text: `Posted ${r.approved}.${r.failed.length ? ` ${r.failed.length} could not be done: ${r.failed.slice(0, 5).join('; ')}${r.failed.length > 5 ? '…' : ''}` : ''}` });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(0);
+      refresh();
+    }
+  };
   const findings = q.data?.findings ?? [];
+  const packs = [...new Set(findings.filter((f) => (f.kind === 'pack_doc' || f.kind === 'pack_bank') && f.upload_id).map((f) => f.upload_id!))].map((id) => {
+    const rows = findings.filter((f) => f.upload_id === id && (f.kind === 'pack_doc' || f.kind === 'pack_bank'));
+    return { id, file: rows[0].file_name ?? 'accounts pack', n: rows.length };
+  });
   const months = [...new Set(findings.map((f) => f.month))];
   const sureCount = findings.filter((f) => f.confidence === 'high' && (f.kind === '2b_missing' || f.action === 'Noted')).length;
 
@@ -153,6 +174,14 @@ function ApprovalsTab({ counts, onTab }: { counts?: Counts; onTab: (t: 'bank' | 
       {!q.data ? null : !findings.length && !q.data.chat.length && !counts?.total ? (
         <Card><Empty>Nothing waits for you. <button className="underline" onClick={() => onTab('upload')}>Upload the month's files</button> to start.</Empty></Card>
       ) : null}
+      {packs.map((p) => (
+        <Alert key={p.id} tone="info">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex-1">{p.n} drafts from <b>{p.file}</b> wait for you. Check a few with Open, then post them all: bills, invoices and journals first (by date), then bank lines.</span>
+            <Button variant="primary" disabled={!!busy} onClick={() => void approvePack(p.id)}>Post all {p.n} from this file</Button>
+          </div>
+        </Alert>
+      ))}
       {sureCount > 0 && (
         <div className="flex justify-end">
           <Button variant="primary" onClick={() => void approveAllSure()}>Approve all {sureCount} sure items (draft bills and notes)</Button>

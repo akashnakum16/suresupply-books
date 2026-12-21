@@ -1,0 +1,137 @@
+// Accounts pack: one Excel of corrected entries becomes drafts on Approvals; approving posts them in order.
+import { describe, it, expect, beforeEach } from 'vitest';
+import ExcelJS from 'exceljs';
+import { openDb, systemAccount, type DB } from '../src/db/index.js';
+import { buildApp } from '../src/app.js';
+import { memoryKeyStore } from '../src/ai/keystore.js';
+import { detectKind } from '../src/ai/inbox.js';
+
+let db: DB;
+let customer: number, vendor: number;
+const app = () => buildApp({ db, ai: { keys: memoryKeyStore(null) } });
+
+async function upload(a: Awaited<ReturnType<typeof app>>, name: string, data: Buffer | string) {
+  const payload = Buffer.concat([
+    Buffer.from(`--x\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+    Buffer.from(data),
+    Buffer.from('\r\n--x--\r\n'),
+  ]);
+  return a.inject({ method: 'POST', url: '/api/ai/inbox/upload', payload, headers: { 'content-type': 'multipart/form-data; boundary=x' } });
+}
+
+async function pack(sheets: Record<string, unknown[][]>) {
+  const wb = new ExcelJS.Workbook();
+  const p = wb.addWorksheet('_pack');
+  p.getCell('A1').value = 'SureSupply accounts pack v1';
+  p.getCell('A2').value = 'Corrected FY 26-27';
+  for (const [name, rows] of Object.entries(sheets)) {
+    const ws = wb.addWorksheet(name);
+    for (const r of rows) ws.addRow(r);
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+const KOTAK = `"Sl. No.","Transaction Date","Value Date","Description","Chq / Ref No.","Amount","Dr / Cr","Balance","Dr / Cr"
+"1","05-11-2026","05-11-2026","NEFT VARAHI BRASS","NEFTINW-77","1,180.00","CR","11,180.00","CR"
+"2","12-11-2026","12-11-2026","NEFT PRECIOUS ENTERPRISE","UTR555","590.00","DR","10,590.00","CR"
+"3","13-11-2026","13-11-2026","UPI/ANTHROPIC/6101","UPI-9","483.27","DR","10,106.73","CR"`;
+
+beforeEach(() => {
+  db = openDb(':memory:');
+  const set = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  set.run('lot_pick_required', 'N');
+  set.run('qc_on_inward', 'N');
+  set.run('state_code', '24');
+  set.run('gstin', '24ABACA1905C1ZI');
+  set.run('fy_start', '2026-04-01');
+  const p = db.prepare('INSERT INTO parties(code,name,is_customer,is_vendor,state_code,gstin) VALUES (?,?,?,?,?,?)');
+  customer = Number(p.run('019', 'Varahi Brass', 1, 0, '24', '24AAAAV1234A1Z5').lastInsertRowid);
+  vendor = Number(p.run('052', 'Precious Enterprise', 0, 1, '24', '24ABCDE1234F1Z5').lastInsertRowid);
+  db.prepare("INSERT INTO items(code,name,uom,gst_rate,type) VALUES ('S1','Machining','Nos',18,'service')").run();
+  db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Software','expense','Admin & General','IT')").run();
+  db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Unsecured Loans - Directors','liability','Loans','Unsecured')").run();
+  db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Director Capital','equity','Capital','Capital')").run();
+  void systemAccount(db, 'BANK');
+});
+
+const BILL_HEAD = ['Bill No', 'Bill Date', 'Vendor', 'Vendor GSTIN', 'Kind', 'Item Code', 'Head', 'Description', 'HSN', 'Qty', 'Unit', 'Rate', 'Taxable', 'GST %', 'ITC', 'Round Off', 'Bill Total', 'Against', 'ITC Month'];
+const INV_HEAD = ['Invoice No', 'Date', 'Customer', 'Customer GSTIN', 'Place of Supply', 'Kind', 'Item Code', 'Description', 'HSN', 'Qty', 'Unit', 'Rate', 'Taxable', 'GST %', 'Invoice Total', 'Customer PO', 'Against'];
+const BANK_HEAD = ['Date', 'Ref', 'Narration', 'Withdrawal', 'Deposit', 'Action', 'Party', 'Party GSTIN', 'Head', 'Against', 'GST %', 'ITC', 'TDS', 'Description'];
+const JV_HEAD = ['Entry No', 'Date', 'Narration', 'Account or Party', 'Debit', 'Credit'];
+
+describe('accounts pack', () => {
+  it('is recognised, drafts everything, skips old and duplicate rows, and approving posts in a safe order', async () => {
+    const a = await app();
+    await upload(a, 'kotak.csv', KOTAK);
+    const buf = await pack({
+      Bills: [
+        BILL_HEAD,
+        ['PE/101', new Date('2026-11-03'), 'Precious Enterprise', '24ABCDE1234F1Z5', '', '', 'Software', 'Tools', '', 1, '', 500, 500, 18, 'Y', 0, 590, '', '2026-11'],
+        ['OLD/1', new Date('2026-03-20'), 'Precious Enterprise', '24ABCDE1234F1Z5', '', '', 'Software', 'old', '', 1, '', 100, 100, 18, 'Y', 0, 118, '', ''],
+        ['NEW/9', '15-11-2026', 'Shree Tools', '', 'EXPENSE', '', 'Software', 'x', '', 1, '', 1000, 1000, 18, 'Y', 0, 1300, '', ''],
+      ],
+      Invoices: [INV_HEAD, ['TI/26-27/0042', new Date('2026-11-01'), 'Varahi Brass', '24AAAAV1234A1Z5', '24', 'INVOICE', 'S1', 'Machining', '9988', 2, 'Nos', 500, 1000, 18, 1180, 'PO-7', '']],
+      Journals: [JV_HEAD, ['JV1', new Date('2026-11-30'), 'Cheques were a director loan, not capital', 'Director Capital', 4000, ''], ['JV1', new Date('2026-11-30'), '', 'Unsecured Loans - Directors', '', 4000]],
+      Bank: [
+        BANK_HEAD,
+        [new Date('2026-11-05'), 'NEFTINW-77', '', '', 1180, 'RECEIPT', 'Varahi Brass', '', '', 'TI/26-27/0042', '', '', '', 'Receipt'],
+        [new Date('2026-11-12'), 'UTR555', '', 590, '', 'PAYMENT', 'Precious Enterprise', '', '', 'PE/101', '', '', '', 'Bill paid'],
+        [new Date('2026-11-13'), '', '', 483.27, '', 'EXPENSE', '', '', 'Software', '', 0, 'N', '', 'Claude'],
+        [new Date('2026-11-20'), 'X', '', 999, '', 'PAYMENT', 'Precious Enterprise', '', '', '', '', '', '', 'no such line'],
+      ],
+    });
+    expect(await detectKind('pack.xlsx', buf)).toBe('accounts_pack');
+    const r = (await upload(a, 'FY26-27 pack.xlsx', buf)).json();
+    expect(r.kind).toBe('accounts_pack');
+    expect(r.summary).toMatch(/1 bill, 1 invoice, 1 journal and 3 bank lines drafted/);
+    expect(r.summary).toMatch(/OLD\/1/);
+    const ap = (await a.inject({ method: 'GET', url: '/api/ai/approvals' })).json();
+    const kinds = ap.findings.map((f: { kind: string }) => f.kind).sort();
+    expect(kinds.filter((k: string) => k === 'pack_problem')).toHaveLength(2); // NEW/9 total off, unmatched bank row
+    expect(ap.findings.some((f: { title: string }) => /NEW\/9.*more/.test(f.title))).toBe(true);
+    // nothing posted yet
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE status = 'posted'`).get() as { n: number }).n).toBe(0);
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE status = 'draft'`).get() as { n: number }).n).toBe(3);
+
+    // a bank line against a draft bill says to approve the bill first
+    const pay = ap.findings.find((f: { kind: string; title: string }) => f.kind === 'pack_bank' && /PE\/101/.test(f.title));
+    const early = await a.inject({ method: 'POST', url: `/api/ai/findings/${pay.id}/approve` });
+    expect(early.statusCode).toBe(400);
+    expect(early.json().error ?? early.json().message).toMatch(/first/);
+
+    const all = (await a.inject({ method: 'POST', url: `/api/ai/uploads/${r.upload_id}/approve-all` })).json();
+    expect(all.failed).toEqual([]);
+    expect(all.approved).toBe(6);
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents WHERE status = 'draft'`).get() as { n: number }).n).toBe(0);
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM bank_txns WHERE status = 'new'`).get() as { n: number }).n).toBe(0);
+    // the payment settled the bill, the receipt settled the invoice
+    const open = (t: string) => db.prepare(`SELECT d.total - COALESCE((SELECT SUM(amount) FROM bill_allocations WHERE to_doc_id = d.id),0) AS bal FROM documents d WHERE d.doc_type = ? ORDER BY d.id LIMIT 1`).get(t) as { bal: number };
+    expect(open('EXPENSE').bal).toBe(0); expect(db.prepare("SELECT party_ref FROM documents WHERE doc_type = 'EXPENSE' ORDER BY id LIMIT 1").get()).toEqual({ party_ref: 'PE/101' }); // a head-only bill is an expense voucher
+    expect(open('SALES_INVOICE').bal).toBe(0);
+    expect(db.prepare(`SELECT doc_no FROM documents WHERE doc_type = 'SALES_INVOICE'`).get()).toEqual({ doc_no: 'TI/26-27/0042' });
+    // the new vendor from the pack was added as a master
+    expect(db.prepare(`SELECT 1 FROM parties WHERE name = 'Shree Tools'`).get()).toBeTruthy();
+
+    // uploading the same pack again skips everything already in the books
+    const again = (await upload(a, 'FY26-27 pack.xlsx', buf)).json();
+    expect(again.summary).toMatch(/0 bills, 0 invoices/);
+    expect(again.summary).toMatch(/already in the books/);
+    void customer;
+    void vendor;
+  });
+
+  it('rejecting a pack draft deletes it, and unbalanced journals are refused', async () => {
+    const a = await app();
+    const buf = await pack({
+      Bills: [BILL_HEAD, ['PE/7', new Date('2026-06-03'), 'Precious Enterprise', '24ABCDE1234F1Z5', '', '', 'Software', 'Tools', '', 1, '', 500, 500, 18, 'Y', 0, 590, '', '']],
+      Journals: [JV_HEAD, ['J9', new Date('2026-06-30'), 'x', 'Director Capital', 100, ''], ['J9', new Date('2026-06-30'), '', 'Unsecured Loans - Directors', '', 90]],
+    });
+    const r = (await upload(a, 'p.xlsx', buf)).json();
+    expect(r.summary).toMatch(/1 bill, 0 invoices, 0 journals/);
+    const ap = (await a.inject({ method: 'GET', url: '/api/ai/approvals' })).json();
+    expect(ap.findings.some((f: { title: string }) => /J9.*differ/.test(f.title))).toBe(true);
+    const bill = ap.findings.find((f: { kind: string }) => f.kind === 'pack_doc');
+    expect((await a.inject({ method: 'POST', url: `/api/ai/findings/${bill.id}/reject` })).statusCode).toBe(200);
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM documents`).get() as { n: number }).n).toBe(0);
+  });
+});

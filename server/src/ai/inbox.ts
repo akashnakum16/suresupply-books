@@ -15,7 +15,7 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
-import { UserError, saveDocument, type DocIn } from '../engine/documents.js';
+import { UserError, deleteDraft, saveDocument, type DocIn } from '../engine/documents.js';
 import { autoMatch, bankAccounts, importStatement, parseStatement } from '../engine/bank.js';
 import { importParsedGstr2b, parseGstr2b, reconcileGstr2b, saveAutoMatches, type ParsedGstr2b, type ReconRow } from '../engine/gstr2b.js';
 import { parseGstr2bExcel } from '../engine/gstr2bExcel.js';
@@ -31,9 +31,10 @@ import * as billsModule from './bills.js';
 import { readBill } from './bills.js';
 import { bookkeepingRules } from './rules.js';
 import { ensureInboxSchema } from './schema.js';
+import { approvePackFinding, importPack, isPackWorkbook } from './pack.js';
 
-export type UploadKind = 'bank' | 'bill' | 'gstr2b' | 'gstr1' | 'gstr3b' | 'ca_data' | 'gst_challan' | 'gst_ledger' | 'v16' | 'unknown';
-export const UPLOAD_KINDS: UploadKind[] = ['bank', 'bill', 'gstr2b', 'gstr1', 'gstr3b', 'ca_data', 'gst_challan', 'gst_ledger', 'v16', 'unknown'];
+export type UploadKind = 'bank' | 'bill' | 'gstr2b' | 'gstr1' | 'gstr3b' | 'ca_data' | 'gst_challan' | 'gst_ledger' | 'v16' | 'accounts_pack' | 'unknown';
+export const UPLOAD_KINDS: UploadKind[] = ['bank', 'bill', 'gstr2b', 'gstr1', 'gstr3b', 'ca_data', 'gst_challan', 'gst_ledger', 'v16', 'accounts_pack', 'unknown'];
 export const KIND_LABEL: Record<UploadKind, string> = {
   bank: 'Bank statement',
   bill: 'Vendor bill',
@@ -44,6 +45,7 @@ export const KIND_LABEL: Record<UploadKind, string> = {
   gst_challan: 'GST payment challan',
   gst_ledger: 'GST credit / cash ledger',
   v16: 'v16 Excel workbook',
+  accounts_pack: 'Accounts pack',
   unknown: 'Unknown file',
 };
 
@@ -82,6 +84,7 @@ export async function detectKind(name: string, buf: Buffer, password?: string): 
     } catch {
       return 'unknown';
     }
+    if (isPackWorkbook(wb)) return 'accounts_pack';
     const sheets = wb.worksheets.map((w) => w.name.toUpperCase().replace(/[^A-Z0-9]/g, ''));
     if (sheets.includes('SALESREGISTER') || (sheets.includes('SALESLINES') && sheets.includes('SETTINGS'))) return 'v16';
     if (sheets.some((s) => TWO_B_SHEETS.test(s)) && sheets.some((s) => /^B2B/.test(s))) return 'gstr2b';
@@ -267,6 +270,12 @@ export async function handleUpload(ctx: AiContext, file: UploadFile, opts: { ban
     const id = start(r.month);
     const n = filedReturnFindings(db, id, r);
     return finish(id, { month: r.month, summary: r.summary, to_approve: n, link: '/assistant?tab=approvals' });
+  }
+
+  if (kind === 'accounts_pack') {
+    const id = start(null);
+    const r = await importPack(db, id, file.data);
+    return finish(id, { month: null, summary: r.summary, to_approve: r.to_approve, link: '/assistant?tab=approvals' });
   }
 
   if (kind === 'v16') {
@@ -644,7 +653,7 @@ interface FindingRow {
 
 export function listFindings(db: DB, status = 'pending') {
   ensureInboxSchema(db);
-  const rows = db.prepare(`SELECT f.*, u.file_name FROM ai_findings f LEFT JOIN ai_uploads u ON u.id = f.upload_id WHERE f.status = ? ORDER BY f.month DESC, f.id LIMIT 500`).all(status) as (FindingRow & { file_name: string | null })[];
+  const rows = db.prepare(`SELECT f.*, u.file_name FROM ai_findings f LEFT JOIN ai_uploads u ON u.id = f.upload_id WHERE f.status = ? ORDER BY f.month DESC, f.id LIMIT 3000`).all(status) as (FindingRow & { file_name: string | null })[];
   return rows.map(({ payload, ...r }) => ({ ...r, payload: JSON.parse(payload) as Record<string, unknown>, action: actionLabel(r.kind) }));
 }
 
@@ -652,6 +661,8 @@ function actionLabel(kind: string): string {
   if (kind === '2b_missing') return 'Make draft bill';
   if (kind === '2b_credit_missing') return 'Make draft debit note';
   if (kind === 'mark_filed') return 'Mark filed';
+  if (kind === 'pack_doc') return 'Post';
+  if (kind === 'pack_bank') return 'Book';
   return 'Noted';
 }
 
@@ -709,6 +720,14 @@ export function approveFinding(db: DB, id: number, caller: { actions: readonly s
       return { document_id: docId, link: `/docs/${docType}/${docId}`, message: 'Draft saved. Open it, attach the bill and post it.' };
     })();
   }
+  if (f.kind === 'pack_doc' || f.kind === 'pack_bank') {
+    return db.transaction(() => {
+      const r = approvePackFinding(db, f, caller);
+      close(r.document_id);
+      audit(db, 'ai_approve', 'ai_findings', id, { kind: f.kind, document_id: r.document_id });
+      return r;
+    })();
+  }
   if (f.kind === 'mark_filed') {
     if (!caller.actions.includes('settings') && !caller.actions.includes('post')) throw new UserError('Your role cannot mark returns filed. Ask the owner.');
     markFiled(db, { month: f.month!, form: p.form as 'GSTR1' | 'GSTR3B', arn: (p.arn as string | null) ?? null, filed_on: (p.filed_on as string | null) ?? undefined, note: 'Marked from the filed return uploaded to Claude' });
@@ -721,6 +740,9 @@ export function approveFinding(db: DB, id: number, caller: { actions: readonly s
 
 export function rejectFinding(db: DB, id: number) {
   ensureInboxSchema(db);
+  // A rejected pack draft is removed, so it can't be posted by mistake later.
+  const f = db.prepare(`SELECT f.kind, d.id AS doc FROM ai_findings f LEFT JOIN documents d ON d.id = f.document_id AND d.status = 'draft' WHERE f.id = ? AND f.status = 'pending'`).get(id) as { kind: string; doc: number | null } | undefined;
+  if (f?.kind === 'pack_doc' && f.doc) deleteDraft(db, f.doc);
   const r = db.prepare(`UPDATE ai_findings SET status = 'rejected', decided_at = datetime('now') WHERE id = ? AND status = 'pending'`).run(id);
   if (!r.changes) throw new UserError('Not found or already dealt with');
 }
