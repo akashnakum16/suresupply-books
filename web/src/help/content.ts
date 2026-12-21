@@ -1099,6 +1099,8 @@ export const ARTICLES: Article[] = [
         'After the CA files, upload the returns in [GST Returns › Filed returns](/gst-returns?tab=filed): the filed GSTR-1 (portal JSON, matched invoice by invoice), the filed GSTR-3B (matched table by table), the challan, the GST ledgers and the data you sent the CA.',
         'On **Month-end**, check what is left, then lock the month.',
       ] },
+      { h: 'Bringing in a whole year at once (accounts pack)' },
+      { p: 'Claude can prepare your corrected entries as one Excel **accounts pack** (first sheet "_pack"). Upload the Kotak statement first, then the pack, on [Upload files](/assistant?tab=upload). Every bill, invoice, journal and bank line in it becomes a draft; rows dated before the year start, or already in the books, are skipped. On **Approvals**, open a few drafts to check them, then press **Post all from this file**: documents are posted first by date, then the bank lines, so each payment settles the right bill. **Reject** deletes a draft. Rows that could not be drafted are listed with the reason.' },
       { h: 'The rules Claude follows' },
       { list: [
         'One bill, one entry: the payment of a bill settles the bill, it is never a second expense.',
