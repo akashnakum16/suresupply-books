@@ -134,4 +134,24 @@ describe('accounts pack', () => {
     expect((await a.inject({ method: 'POST', url: `/api/ai/findings/${bill.id}/reject` })).statusCode).toBe(200);
     expect((db.prepare(`SELECT COUNT(*) AS n FROM documents`).get() as { n: number }).n).toBe(0);
   });
+  it('adds heads from the Ledgers sheet that the books do not have, and reuses the ones they do', async () => {
+    const a = await app();
+    const buf = await pack({
+      Ledgers: [
+        ['Name', 'Kind', 'Group', 'Sub group', 'Nature', 'GST %', 'ITC'],
+        ['Courier', 'expense', 'Selling & Distribution', 'Outward Freight', 'Variable', 18, 'Y'],
+        ['software', 'expense', '', '', '', '', ''],
+        ['Odd', 'cost', '', '', '', '', ''],
+      ],
+      Bills: [BILL_HEAD, ['BD/1', new Date('2026-06-03'), 'Precious Enterprise', '24ABCDE1234F1Z5', '', '', 'Courier', 'Parcel', '', 1, '', 100, 100, 18, 'Y', 0, 118, '', '']],
+    });
+    const r = (await upload(a, 'p.xlsx', buf)).json();
+    expect(r.summary).toMatch(/Added 1 new ledger: Courier\./);
+    const c = db.prepare("SELECT kind, l1, l2, default_gst, default_itc FROM accounts WHERE name = 'Courier'").get();
+    expect(c).toEqual({ kind: 'expense', l1: 'Selling & Distribution', l2: 'Outward Freight', default_gst: 18, default_itc: 1 });
+    expect((db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE name LIKE 'software'").get() as { n: number }).n).toBe(1);
+    const ap = (await a.inject({ method: 'GET', url: '/api/ai/approvals' })).json();
+    expect(ap.findings.some((f: { title: string }) => /Ledgers row 4.*"cost"/.test(f.title))).toBe(true);
+    expect(ap.findings.some((f: { kind: string }) => f.kind === 'pack_doc')).toBe(true);
+  });
 });

@@ -68,6 +68,7 @@ export interface PackReport {
   upload_id: number;
   drafts: { bills: number; invoices: number; journals: number; bank: number };
   parties_added: string[];
+  ledgers_added: string[];
   skipped: string[];
   problems: number;
   notes: string;
@@ -91,7 +92,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
   });
 
   const start = getSettings(db).fy_start || '2026-04-01';
-  const rep: PackReport = { upload_id: uploadId, drafts: { bills: 0, invoices: 0, journals: 0, bank: 0 }, parties_added: [], skipped: [], problems: 0, notes: notes.join(' '), summary: '', to_approve: 0 };
+  const rep: PackReport = { upload_id: uploadId, drafts: { bills: 0, invoices: 0, journals: 0, bank: 0 }, parties_added: [], ledgers_added: [], skipped: [], problems: 0, notes: notes.join(' '), summary: '', to_approve: 0 };
   const finding = (kind: string, month: string | null, title: string, detail: string, payload: unknown, confidence: 'high' | 'medium' | 'low', link: string | null, documentId: number | null = null) => {
     db.prepare('INSERT INTO ai_findings(upload_id, kind, month, title, detail, payload, confidence, link, document_id) VALUES (?,?,?,?,?,?,?,?,?)').run(
       uploadId, kind, month, title, detail, JSON.stringify(payload ?? {}), confidence, link, documentId,
@@ -129,6 +130,27 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
     const n = norm(name);
     return n ? (accounts.find((a) => norm(a.name) === n || (a.code && norm(a.code) === n) || (a.system_tag && norm(a.system_tag) === n))?.id ?? null) : null;
   };
+  // Ledgers sheet: heads the pack uses that the books may not have yet. Missing ones are added as masters.
+  for (const r of sheetRows(wb, 'Ledgers')) {
+    const name = txt(col(r, 'Name', 'Ledger', 'Head'));
+    if (!name || ledger(name)) continue;
+    const kind = txt(col(r, 'Kind', 'Type')).toLowerCase() || 'expense';
+    if (!['asset', 'liability', 'equity', 'income', 'expense'].includes(kind)) {
+      problem('Ledgers', [r._row], null, `kind "${kind}" must be expense, income, asset, liability or equity`);
+      continue;
+    }
+    const gst = Number(col(r, 'GST %', 'GST'));
+    const itc = /^(y|yes|1|true)$/i.test(txt(col(r, 'ITC')));
+    const id = Number(
+      db.prepare('INSERT INTO accounts(name, kind, l1, l2, nature, in_pnl, default_gst, default_itc, notes) VALUES (?,?,?,?,?,?,?,?,?)').run(
+        name, kind, txt(col(r, 'Group', 'L1')) || null, txt(col(r, 'Sub group', 'L2')) || null, txt(col(r, 'Nature')) || null,
+        kind === 'income' || kind === 'expense' ? 1 : 0, Number.isFinite(gst) && txt(col(r, 'GST %', 'GST')) !== '' ? gst : null, itc ? 1 : 0, 'Added by accounts pack',
+      ).lastInsertRowid,
+    );
+    audit(db, 'create', 'account', id, { from: 'accounts pack', upload: uploadId });
+    accounts.push({ id, code: null, name, system_tag: null });
+    rep.ledgers_added.push(name);
+  }
   const items = db.prepare('SELECT id, code, name FROM items').all() as { id: number; code: string; name: string }[];
   const item = (code: string) => {
     const n = norm(code);
@@ -431,6 +453,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
   rep.to_approve = d.bills + d.invoices + d.journals + d.bank + rep.problems;
   rep.summary =
     `Accounts pack: ${d.bills} bill${d.bills === 1 ? '' : 's'}, ${d.invoices} invoice${d.invoices === 1 ? '' : 's'}, ${d.journals} journal${d.journals === 1 ? '' : 's'} and ${d.bank} bank line${d.bank === 1 ? '' : 's'} drafted for approval. Nothing is posted yet.` +
+    (rep.ledgers_added.length ? ` Added ${rep.ledgers_added.length} new ledger${rep.ledgers_added.length === 1 ? '' : 's'}: ${rep.ledgers_added.slice(0, 10).join(', ')}${rep.ledgers_added.length > 10 ? '…' : ''}.` : '') +
     (rep.parties_added.length ? ` Added ${rep.parties_added.length} new part${rep.parties_added.length === 1 ? 'y' : 'ies'}: ${rep.parties_added.slice(0, 10).join(', ')}${rep.parties_added.length > 10 ? '…' : ''}.` : '') +
     (rep.skipped.length ? ` Skipped ${rep.skipped.length}: ${rep.skipped.slice(0, 8).join('; ')}${rep.skipped.length > 8 ? '…' : ''}.` : '') +
     (rep.problems ? ` ${rep.problems} row${rep.problems === 1 ? '' : 's'} could not be drafted; they are listed on Approvals.` : '') +
