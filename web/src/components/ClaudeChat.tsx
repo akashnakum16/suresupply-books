@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Sparkles, X, Send, Plus, History, Check, Ban, ExternalLink, Search, Trash2 } from 'lucide-react';
+import { Sparkles, X, Send, Plus, History, Check, Ban, ExternalLink, Search, Trash2, Paperclip, Inbox } from 'lucide-react';
 import { api, fmtDate } from '../api';
 import { Inline } from '../help/Rich';
 import { usePermissions } from '../auth';
@@ -63,6 +63,26 @@ export function ClaudeButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Claude's button that floats at the bottom right of every screen, with what waits for approval. */
+export function ClaudeFab({ onClick }: { onClick: () => void }) {
+  const count = useQuery({ queryKey: ['ai-approvals-count'], queryFn: () => api.get<{ total: number }>('/api/ai/approvals/count'), refetchInterval: 60_000, retry: false });
+  const n = count.data?.total ?? 0;
+  return (
+    <button
+      onClick={onClick}
+      title={`Ask Claude or upload a file (Ctrl+J)${n ? ` · ${n} waiting for your approval` : ''}`}
+      aria-label="Ask Claude"
+      data-testid="claude-fab"
+      className="fixed bottom-5 right-5 z-[45] flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl ring-4 ring-white hover:bg-brand-700 print:hidden"
+    >
+      <Sparkles size={24} />
+      {n > 0 && <span className="absolute -right-1 -top-1 min-w-[22px] rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-[22px] text-white">{n > 99 ? '99+' : n}</span>}
+    </button>
+  );
+}
+
+interface UploadReply { summary: string; chat_id: number; chat: ChatView; to_approve: number }
+
 export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { pathname } = useLocation();
   const qc = useQueryClient();
@@ -74,6 +94,9 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
   const [busy, setBusy] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const list = useQuery({ queryKey: ['ai-chats'], queryFn: () => api.get<ChatList>('/api/ai/chats'), enabled: open });
@@ -118,6 +141,37 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
     }
   }
 
+  async function upload(files: FileList | File[] | null) {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
+    setErr('');
+    let current = chatId;
+    for (const f of list) {
+      setUploading(f.name);
+      try {
+        const form = new FormData();
+        form.append('from_chat', '1');
+        if (current) form.append('chat_id', String(current));
+        form.append('file', f);
+        const r = await api.upload<UploadReply>('/api/ai/inbox/upload', form);
+        current = r.chat_id;
+        qc.setQueryData(['ai-chat', r.chat_id], r.chat);
+        pick(r.chat_id);
+      } catch (e) {
+        const d = (e as { details?: { needBank?: boolean; needPassword?: boolean } }).details;
+        setErr(
+          d?.needBank || d?.needPassword
+            ? `${(e as Error).message} Use Claude Assistant › Upload for ${f.name}: it lets you pick the bank account or type the password.`
+            : `${f.name}: ${(e as Error).message}`,
+        );
+      }
+    }
+    setUploading(null);
+    void qc.invalidateQueries({ queryKey: ['ai-chats'] });
+    void qc.invalidateQueries({ queryKey: ['ai-approvals-count'] });
+    void qc.invalidateQueries({ queryKey: ['ai-approvals'] });
+  }
+
   async function decide(a: ActionView, how: 'approve' | 'reject') {
     setErr('');
     setBusy(a.id);
@@ -146,13 +200,29 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
   return (
     <>
       <div className="fixed inset-0 z-40 bg-slate-900/20 md:hidden" onClick={onClose} />
-      <aside className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-white shadow-2xl sm:w-[440px]" aria-label="Claude chat">
+      <aside
+        className={cx('fixed inset-y-0 right-0 z-[70] flex w-full flex-col border-l border-line bg-white shadow-2xl sm:w-[440px]', dragging && 'ring-4 ring-inset ring-brand-300')}
+        aria-label="Claude chat"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          void upload(e.dataTransfer.files);
+        }}
+      >
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white"><Sparkles size={16} /></div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold text-slate-900">Claude</div>
             <div className="truncate text-[11px] text-slate-500">{chatId && chat.data ? chat.data.title : 'Ask anything, or tell me what to do'}</div>
           </div>
+          <Link className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Approvals: everything Claude drafted" to="/assistant?tab=approvals" onClick={() => window.innerWidth < 768 && onClose()}><Inbox size={17} /></Link>
           <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Past chats" onClick={() => setShowHistory(!showHistory)}><History size={17} /></button>
           <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="New chat" onClick={() => pick(null)}><Plus size={17} /></button>
           <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Close (Esc)" onClick={onClose}><X size={18} /></button>
@@ -171,16 +241,18 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
         )}
 
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-          {noKey ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-900">
-              <p className="font-semibold">Claude needs your API key first.</p>
-              <p className="mt-1">
-                {can('settings') ? (
-                  <>Add it in <Link className="font-medium underline" to="/settings" onClick={onClose}>Settings › Claude assistant</Link>, then press Test the key.</>
-                ) : (
-                  'Ask the owner to add the Claude API key in Settings on the office computer.'
-                )}
-              </p>
+          {noKey && items.length === 0 ? (
+            <div className="space-y-3 text-[13px] text-slate-700">
+              <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
+                <p className="font-semibold text-brand-900">Drop your month's files here</p>
+                <p className="mt-1">Kotak statement, vendor bills, GSTR-2B, the filed GSTR-1 / 3B. The app sorts every line and puts drafts on <Link className="font-medium underline" to="/assistant?tab=approvals" onClick={onClose}>Approvals</Link>.</p>
+              </div>
+              <div className="rounded-xl border border-line p-4">
+                <p className="font-semibold">To talk to Claude, use Claude Desktop.</p>
+                <p className="mt-1">
+                  It works on your own Claude plan through the SureSupply Books connector: ask it to "sort my uploads" or "who owes us money?". {can('settings') ? <>Set it up in <Link className="font-medium underline" to="/settings" onClick={onClose}>Settings › Claude</Link>.</> : 'The owner sets it up in Settings.'} You can also add an API key there to chat right here.
+                </p>
+              </div>
             </div>
           ) : items.length === 0 && !sending ? (
             <div className="space-y-3">
@@ -206,6 +278,7 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
               <div className="flex items-center gap-2 text-[13px] text-slate-500"><Sparkles size={14} className="animate-pulse text-brand-600" /> Claude is working on it…</div>
             </>
           )}
+          {uploading && <div className="flex items-center gap-2 text-[13px] text-slate-500"><Paperclip size={14} className="animate-pulse text-brand-600" /> Sorting {uploading}…</div>}
           {err && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">{err}</div>}
           <div ref={endRef} />
         </div>
@@ -218,6 +291,11 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
           }}
         >
           <div className="flex items-end gap-2 rounded-xl border border-line bg-white px-3 py-2 focus-within:border-brand-400">
+            <input ref={fileRef} type="file" multiple hidden accept=".csv,.xlsx,.xls,.json,.pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => {
+              void upload(e.target.files);
+              e.target.value = '';
+            }} />
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={!!uploading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40" title="Upload a file: bank statement, bill, GSTR-2B, filed return" aria-label="Upload a file"><Paperclip size={15} /></button>
             <textarea
               ref={inputRef}
               value={text}
@@ -230,13 +308,13 @@ export function ClaudeChat({ open, onClose }: { open: boolean; onClose: () => vo
                   void send();
                 } else if (e.key === 'Escape') onClose();
               }}
-              placeholder={noKey ? 'Add the API key first' : 'Ask Claude or describe a task…'}
+              placeholder={noKey ? 'Attach files with the clip, or drop them here' : 'Ask Claude, describe a task, or drop a file…'}
               className="max-h-32 min-h-[24px] flex-1 resize-none border-0 bg-transparent p-0 text-sm shadow-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none"
               style={{ outline: 'none', boxShadow: 'none' }}
             />
             <button type="submit" disabled={!text.trim() || !!sending || !!noKey} className="rounded-lg bg-brand-600 p-2 text-white disabled:opacity-40" aria-label="Send"><Send size={15} /></button>
           </div>
-          <div className="mt-1.5 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line. Claude can be wrong: check drafts before posting.</div>
+          <div className="mt-1.5 text-[11px] text-slate-400">Enter to send, Shift+Enter for a new line. Drop files anywhere on this panel. Claude can be wrong: check drafts before posting.</div>
         </form>
       </aside>
     </>

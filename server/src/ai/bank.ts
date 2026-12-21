@@ -7,6 +7,7 @@ import { UserError } from '../engine/documents.js';
 import { fitBills, postTxn, setTxnStatus, suggest, type BankTxn, type PostTxnInput } from '../engine/bank.js';
 import { openBills } from '../engine/allocations.js';
 import { askJson, needKey, type AiContext } from './claude.js';
+import { bookkeepingRules } from './rules.js';
 
 /** Ledgers that only the engine posts to: never offered to Claude as a booking head. */
 const ENGINE_ONLY = /^(DEBTORS|CREDITORS|SALES|SALES_SERVICES|SALES_RETURNS|PURCHASES|PURCHASE_RETURNS|OUTPUT_\w+|INPUT_\w+|RCM_\w+|ROUND_OFF|STOCK|OPENING)$/;
@@ -149,12 +150,10 @@ function partyRoles(p: { is_customer: number; is_vendor: number; is_employee: nu
   return [p.is_customer && 'customer', p.is_vendor && 'vendor', p.is_employee && 'employee'].filter(Boolean).join('/') || 'other';
 }
 
-/** Asks Claude about up to `limit` lines and saves each answer as a pending suggestion. */
-export async function draftBankLines(ctx: AiContext, opts: { bankAccountId?: number; from?: string; to?: string; limit?: number }) {
-  needKey(ctx);
-  const { db } = ctx;
+/** The lines still to draft and everything Claude needs to draft them, as one text (API and connector). */
+export function bankPrompt(db: DB, opts: { bankAccountId?: number; from?: string; to?: string; limit?: number }) {
   const lines = linesForClaude(db, opts);
-  if (!lines.length) return { asked: 0, drafted: 0, suggestions: [] as number[] };
+  if (!lines.length) return { lines, text: '' };
   const c = context(db);
   const s = getSettings(db);
   const tsv = (rows: (string | number | null)[][]) => rows.map((r) => r.map((v) => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
@@ -162,6 +161,7 @@ export async function draftBankLines(ctx: AiContext, opts: { bankAccountId?: num
 
   const text = [
     `Company: ${s.company_name || 'the company'}, state code ${s.state_code || '?'}${s.gstin ? `, GSTIN ${s.gstin}` : ''}.`,
+    bookkeepingRules(db),
     s.ai_notes?.trim() ? `Notes from the owner (follow these):\n${s.ai_notes.trim()}` : '',
     `## Ledgers (id, name, kind, group, tag)\n${tsv(c.ledgers.map((a) => [a.id, a.name, a.kind, [a.l1, a.l2].filter(Boolean).join(' / '), a.system_tag]))}`,
     `## Parties (id, name, code, role, GSTIN, bank details)\n${tsv(c.parties.map((p) => [p.id, p.name, p.code, partyRoles(p), p.gstin, p.bank_details]))}`,
@@ -182,7 +182,42 @@ export async function draftBankLines(ctx: AiContext, opts: { bankAccountId?: num
   ]
     .filter(Boolean)
     .join('\n\n');
+  return { lines, text };
+}
 
+/**
+ * Saves Claude's drafts for statement lines as pending suggestions. Only lines that are still to do and
+ * have no pending draft are taken; ids that don't exist are dropped (sanitize).
+ */
+export function saveBankDrafts(db: DB, drafts: BankDraft[], runId: number | null = null) {
+  const parsed = answerShape.parse({ lines: drafts }).lines;
+  const c = context(db);
+  const ledgerIds = new Map(c.ledgers.map((a) => [a.id, a]));
+  const partyIds = new Set(c.parties.map((p) => p.id));
+  const txn = db.prepare(`SELECT t.* FROM bank_txns t WHERE t.id = ? AND t.status = 'new' AND NOT EXISTS (SELECT 1 FROM ai_suggestions s WHERE s.bank_txn_id = t.id AND s.status = 'pending')`);
+  const ins = db.prepare('INSERT INTO ai_suggestions(kind,bank_txn_id,payload,confidence,reason,run_id) VALUES (?,?,?,?,?,?)');
+  const made: number[] = [];
+  const skipped: number[] = [];
+  db.transaction(() => {
+    for (const d of parsed) {
+      const t = txn.get(d.txn_id) as BankTxn | undefined;
+      if (!t) {
+        skipped.push(d.txn_id);
+        continue;
+      }
+      const fixed = sanitize(d, t, ledgerIds, partyIds);
+      made.push(Number(ins.run('bank', t.id, JSON.stringify(fixed.draft), fixed.draft.confidence, fixed.draft.reason, runId).lastInsertRowid));
+    }
+  })();
+  return { drafted: made.length, suggestions: made, skipped };
+}
+
+/** Asks Claude about up to `limit` lines and saves each answer as a pending suggestion. */
+export async function draftBankLines(ctx: AiContext, opts: { bankAccountId?: number; from?: string; to?: string; limit?: number }) {
+  needKey(ctx);
+  const { db } = ctx;
+  const { lines, text } = bankPrompt(db, opts);
+  if (!lines.length) return { asked: 0, drafted: 0, suggestions: [] as number[] };
   const { data, runId } = await askJson(ctx, {
     task: 'bank',
     system: SYSTEM,
@@ -191,23 +226,15 @@ export async function draftBankLines(ctx: AiContext, opts: { bankAccountId?: num
     check: answerShape,
     effort: 'medium',
   });
-
-  const byId = new Map(lines.map((l) => [l.txn.id, l.txn]));
-  const ledgerIds = new Map(c.ledgers.map((a) => [a.id, a]));
-  const partyIds = new Set(c.parties.map((p) => p.id));
-  const ins = db.prepare('INSERT INTO ai_suggestions(kind,bank_txn_id,payload,confidence,reason,run_id) VALUES (?,?,?,?,?,?)');
-  const made: number[] = [];
-  db.transaction(() => {
-    for (const d of data.lines) {
-      const t = byId.get(d.txn_id);
-      if (!t) continue; // an id we did not ask about
-      byId.delete(d.txn_id); // one suggestion per line
-      const fixed = sanitize(d, t, ledgerIds, partyIds);
-      made.push(Number(ins.run('bank', t.id, JSON.stringify(fixed.draft), fixed.draft.confidence, fixed.draft.reason, runId).lastInsertRowid));
-    }
-  })();
-  return { asked: lines.length, drafted: made.length, suggestions: made };
+  const asked = new Set(lines.map((l) => l.txn.id));
+  const seen = new Set<number>();
+  // One suggestion per line, only for lines we asked about.
+  const mine = data.lines.filter((d) => asked.has(d.txn_id) && !seen.has(d.txn_id) && seen.add(d.txn_id));
+  const r = saveBankDrafts(db, mine, runId);
+  return { asked: lines.length, drafted: r.drafted, suggestions: r.suggestions };
 }
+
+export { SYSTEM as BANK_INSTRUCTIONS, answerSchema as bankAnswerSchema };
 
 /** Drops ids that don't exist or don't fit the line, and lowers confidence when something was fixed. */
 export function sanitize(d: BankDraft, t: BankTxn, ledgers: Map<number, Ledger>, parties: Set<number>): { draft: BankDraft } {

@@ -22,6 +22,9 @@ export interface DesktopBridge {
   openExternal?(url: string): Promise<{ ok: boolean; error?: string }>;
   /** Free GSTIN look-up in the GST portal's own search page (user types the captcha). Older builds lack it. */
   gstPortalLookup?(gstin: string): Promise<{ ok: boolean; cancelled?: boolean; error?: string; data?: unknown }>;
+  /** Claude Desktop connector (Settings › Claude). Older builds lack it. */
+  claudeDesktopStatus?(): Promise<{ connected: boolean; claudeFound: boolean; snippet: string }>;
+  connectClaudeDesktop?(): Promise<{ written: string[]; errors: string[]; snippet: string }>;
 }
 
 export interface UpdateState {

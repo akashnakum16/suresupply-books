@@ -5,6 +5,7 @@ import type { DB } from '../db/index.js';
 import { audit, getSettings } from '../db/index.js';
 import { UserError, saveDocument, type DocIn } from '../engine/documents.js';
 import { askJson, needKey, type AiContext } from './claude.js';
+import { bookkeepingRules } from './rules.js';
 
 const MIME: Record<string, string> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
 
@@ -113,13 +114,10 @@ export async function readBill(ctx: AiContext, file: { name: string; mime?: stri
   const mime = billMime(file.name, file.mime);
   const s = getSettings(db);
   const tsv = (rows: (string | number | null)[][]) => rows.map((r) => r.map((v) => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
-  const vendors = db.prepare('SELECT id, name, gstin FROM parties WHERE active = 1 AND is_vendor = 1 ORDER BY name').all() as { id: number; name: string; gstin: string | null }[];
-  const items = db.prepare('SELECT id, code, name, hsn, type, uom FROM items WHERE active = 1 ORDER BY name').all() as { id: number; code: string; name: string; hsn: string | null; type: string; uom: string | null }[];
-  const ledgers = db
-    .prepare(`SELECT id, name, kind, l1 FROM accounts WHERE active = 1 AND (kind = 'expense' OR system_tag = 'FIXED_ASSETS') AND COALESCE(system_tag,'') NOT IN ('PURCHASES','PURCHASE_RETURNS','ROUND_OFF') ORDER BY name`)
-    .all() as { id: number; name: string; kind: string; l1: string | null }[];
+  const { vendors, items, ledgers } = billMasters(db);
   const text = [
     `Our company (the buyer): ${s.company_name || '?'}${s.gstin ? `, GSTIN ${s.gstin}` : ''}, state code ${s.state_code || '?'}.`,
+    bookkeepingRules(db),
     s.ai_notes?.trim() ? `Notes from the owner:\n${s.ai_notes.trim()}` : '',
     `## Vendors (id, name, GSTIN)\n${tsv(vendors.map((v) => [v.id, v.name, v.gstin]))}`,
     `## Items (id, code, name, HSN, type, unit)\n${tsv(items.map((i) => [i.id, i.code, i.name, i.hsn, i.type, i.uom]))}`,
@@ -134,14 +132,36 @@ export async function readBill(ctx: AiContext, file: { name: string; mime?: stri
       : ({ type: 'image', source: { type: 'base64', media_type: mime as 'image/png', data: file.data.toString('base64') } } as const);
   const { data, runId } = await askJson(ctx, { task: 'bill', system: SYSTEM, content: [doc, { type: 'text', text }], schema: billSchema, check: billShape, effort: 'medium' });
 
-  const draft = checkBill(db, data, { items: new Set(items.map((i) => i.id)), ledgers: new Set(ledgers.map((a) => a.id)), vendors });
+  return saveBillReading(db, data, { name: file.name, mime, data: file.data }, runId);
+}
+
+/** Masters Claude needs to read a bill: vendors, items and the ledgers for non-stock lines. */
+export function billMasters(db: DB) {
+  const vendors = db.prepare('SELECT id, name, gstin FROM parties WHERE active = 1 AND is_vendor = 1 ORDER BY name').all() as { id: number; name: string; gstin: string | null }[];
+  const items = db.prepare('SELECT id, code, name, hsn, type, uom FROM items WHERE active = 1 ORDER BY name').all() as { id: number; code: string; name: string; hsn: string | null; type: string; uom: string | null }[];
+  const ledgers = db
+    .prepare(`SELECT id, name, kind, l1 FROM accounts WHERE active = 1 AND (kind = 'expense' OR system_tag = 'FIXED_ASSETS') AND COALESCE(system_tag,'') NOT IN ('PURCHASES','PURCHASE_RETURNS','ROUND_OFF') ORDER BY name`)
+    .all() as { id: number; name: string; kind: string; l1: string | null }[];
+  return { vendors, items, ledgers };
+}
+
+/**
+ * Checks a bill reading (from the API here, or from Claude Desktop through the connector) and saves it as a
+ * pending suggestion with the bill copy.
+ */
+export function saveBillReading(db: DB, reading: BillDraft, file: { name: string; mime: string; data: Buffer }, runId: number | null = null) {
+  const parsed = billShape.parse(reading);
+  const m = billMasters(db);
+  const draft = checkBill(db, parsed, { items: new Set(m.items.map((i) => i.id)), ledgers: new Set(m.ledgers.map((a) => a.id)), vendors: m.vendors });
   const id = Number(
     db
       .prepare('INSERT INTO ai_suggestions(kind,payload,confidence,reason,file_name,file_mime,file_data,run_id) VALUES (?,?,?,?,?,?,?,?)')
-      .run('bill', JSON.stringify(draft), draft.confidence, draft.reason, file.name, mime, file.data, runId).lastInsertRowid,
+      .run('bill', JSON.stringify(draft), draft.confidence, draft.reason, file.name, file.mime, file.data, runId).lastInsertRowid,
   );
   return { id, draft };
 }
+
+export { billShape, billSchema, SYSTEM as BILL_INSTRUCTIONS };
 
 export interface CheckedBill extends BillDraft {
   /** What the app found when it checked Claude's reading. */

@@ -13,6 +13,8 @@ import { z } from 'zod';
 import { actionChat, approveAction, chatTurn, chatView, deleteChat, listChats, rejectAction } from '../ai/chat.js';
 import { meFor } from './users.js';
 import { suggestHsnWithClaude } from '../ai/hsn.js';
+import { UPLOAD_KINDS, approveFinding, handleUpload, listFindings, listUploads, monthFiles, pendingCounts, readWaiting, rejectFinding, uploadFile, waitingUploads, type UploadKind } from '../ai/inbox.js';
+import { noteUpload } from '../ai/chat.js';
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
   const db: DB = ctx.db;
@@ -150,5 +152,55 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AiContext) {
   app.post('/api/ai/chat/actions/:id/reject', async (req) => {
     rejectAction(db, id(req));
     return { chat: chatView(db, actionChat(db, id(req))) };
+  });
+
+  // ---- upload inbox: any month-end file, sorted into drafts and findings ----
+  app.post('/api/ai/inbox/upload', async (req) => {
+    const file = await req.file();
+    if (!file) throw new UserError('Choose a file');
+    const field = (k: string) => {
+      const v = (file.fields[k] as { value?: string } | undefined)?.value;
+      return v === undefined || v === '' ? undefined : String(v);
+    };
+    const kind = field('kind');
+    if (kind && !UPLOAD_KINDS.includes(kind as UploadKind)) throw new UserError('Unknown kind of file');
+    const chatId = field('chat_id') ? Number(field('chat_id')) : null;
+    const result = await handleUpload(ctx, { name: file.filename, mime: file.mimetype, data: await file.toBuffer() }, {
+      bankAccountId: field('bank_account_id') ? Number(field('bank_account_id')) : null,
+      password: field('password'),
+      kind: kind as UploadKind | undefined,
+      month: field('month') ?? null,
+      chatId,
+    });
+    if (field('from_chat')) {
+      const id = noteUpload(db, chatId, file.filename, result.summary);
+      return { ...result, chat_id: id, chat: chatView(db, id) };
+    }
+    return result;
+  });
+  app.get('/api/ai/inbox/uploads', async () => ({ uploads: listUploads(db), waiting: waitingUploads(db).length, key: ctx.keys.status().saved }));
+  app.get('/api/ai/inbox/month/:month', async (req) => monthFiles(db, String((req.params as { month: string }).month)));
+  app.get('/api/ai/inbox/uploads/:id/file', async (req, reply) => {
+    const f = uploadFile(db, id(req));
+    reply.header('Content-Type', f.file_mime ?? 'application/octet-stream').header('Content-Disposition', `inline; filename="${encodeURIComponent(f.file_name)}"`);
+    return reply.send(f.file_data);
+  });
+  app.post('/api/ai/inbox/read-waiting', async () => ({ read: await readWaiting(ctx) }));
+
+  // ---- approvals: everything Claude made that waits for a person ----
+  app.get('/api/ai/approvals/count', async () => pendingCounts(db));
+  app.get('/api/ai/approvals', async () => ({
+    counts: pendingCounts(db),
+    bank: listBankSuggestions(db),
+    bills: listBillSuggestions(db),
+    findings: listFindings(db),
+    chat: db
+      .prepare(`SELECT a.id, a.chat_id, a.kind, a.summary, a.created_at, c.title AS chat_title FROM ai_chat_actions a JOIN ai_chats c ON c.id = a.chat_id WHERE a.status = 'pending' ORDER BY a.id DESC LIMIT 200`)
+      .all(),
+  }));
+  app.post('/api/ai/findings/:id/approve', async (req) => approveFinding(db, id(req), { actions: meFor(db, req).actions }));
+  app.post('/api/ai/findings/:id/reject', async (req) => {
+    rejectFinding(db, id(req));
+    return { ok: true };
   });
 }

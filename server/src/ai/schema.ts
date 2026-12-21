@@ -69,4 +69,44 @@ export function ensureAiSchema(db: DB) {
     );
     CREATE INDEX IF NOT EXISTS ix_ai_chat_actions ON ai_chat_actions(chat_id);
   `);
+  ensureInboxSchema(db);
 }
+
+/**
+ * The upload inbox: ai_uploads = each file dropped in the app (kept when Claude still has to read it);
+ * ai_findings = what the app and Claude found in it (2B bills missing from the books, return differences,
+ * possible double entries, "mark filed"), each waiting on Approvals.
+ */
+export function ensureInboxSchema(db: DB) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_uploads (
+      id         INTEGER PRIMARY KEY,
+      file_name  TEXT NOT NULL,
+      kind       TEXT NOT NULL,
+      month      TEXT,
+      summary    TEXT NOT NULL DEFAULT '',
+      chat_id    INTEGER,
+      status     TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('done','waiting')),
+      file_mime  TEXT,
+      file_data  BLOB,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS ai_findings (
+      id          INTEGER PRIMARY KEY,
+      upload_id   INTEGER REFERENCES ai_uploads(id) ON DELETE CASCADE,
+      kind        TEXT NOT NULL,
+      month       TEXT,
+      title       TEXT NOT NULL,
+      detail      TEXT NOT NULL DEFAULT '',
+      payload     TEXT NOT NULL DEFAULT '{}',
+      confidence  TEXT NOT NULL DEFAULT 'medium',
+      link        TEXT,
+      status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      decided_at  TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ix_ai_findings_status ON ai_findings(status, month);
+  `);
+}
+
