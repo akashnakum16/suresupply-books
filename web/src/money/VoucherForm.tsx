@@ -7,7 +7,7 @@ import { ArrowLeft, Ban, CheckCircle2, Plus, Printer, Save, Trash2, Undo2, X } f
 import { api, fmtDate, inr, today } from '../api';
 import { useAccounts, useMeta, useParties } from '../hooks';
 import { Alert, Button, Card, Field, Input, PageHeader, Pill, statusLabel, Select, Table } from '../components/ui';
-import { ClaudeCheckBanner } from '../components/ClaudeCheck';
+import { ClaudeCheckBanner, useBackTo } from '../components/ClaudeCheck';
 import { Combo } from '../components/Combo';
 import { useQuickLedger, useQuickParty } from '../components/QuickCreate';
 import { cancelPostedDoc, confirmAmend, deleteDraftDoc } from '../components/RowActions';
@@ -91,6 +91,7 @@ export default function VoucherForm() {
   const id = idParam && idParam !== 'new' ? Number(idParam) : null;
   const nav = useNavigate();
   const qc = useQueryClient();
+  const back = useBackTo(type);
   const meta = useMeta();
   const info = meta.data?.docTypes[type];
   const accounts = useAccounts();
@@ -267,7 +268,7 @@ export default function VoucherForm() {
   const after = async (newId: number) => {
     await qc.invalidateQueries({ queryKey: ['documents'] });
     await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
-    if (newId !== id) nav(`/docs/${type}/${newId}`, { replace: true });
+    if (newId !== id) nav(`/docs/${type}/${newId}${back.keep}`, { replace: true });
     else await existing.refetch();
   };
   const save = (andPost: boolean) =>
@@ -302,7 +303,7 @@ export default function VoucherForm() {
     run(async () => {
       if (!(await deleteDraftDoc(Number(id), vLabel))) return;
       await qc.invalidateQueries({ queryKey: ['documents'] });
-      nav(`/docs/${type}`);
+      nav(back.to);
     });
 
   if (!info || (id && !doc)) return <div className="text-slate-500">Loading…</div>;
@@ -317,7 +318,7 @@ export default function VoucherForm() {
         subtitle={doc?.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc?.status === 'cancelled' ? 'Cancelled' : undefined}
         actions={
           <>
-            <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
+            <Link to={back.to}><Button variant="ghost"><ArrowLeft size={15} /> {back.label}</Button></Link>
             {editable && <Button disabled={busy} onClick={() => save(false)}><Save size={15} /> Save as in progress</Button>}
             {editable && can('post') && <Button variant="primary" disabled={busy} onClick={() => save(true)}><CheckCircle2 size={15} /> Save & post</Button>}
             {id && editable && can('post') && <Button variant="danger" disabled={busy} onClick={del}><Trash2 size={15} /> Delete</Button>}

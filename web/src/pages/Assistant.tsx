@@ -243,34 +243,98 @@ function ApprovalsTab({ counts, onTab }: { counts?: Counts; onTab: (t: 'bank' | 
 
 // ───────────── Unchecked ─────────────
 
-interface UncheckedRow { id: number; source_label: string; doc_type: string; doc_no: string; doc_date: string; status: string; total: number; party_ref: string | null; party_name: string | null; bank_txn_id: number | null }
+interface BookedLine { account: string; party: string | null; debit: number; credit: number }
+interface UncheckedRow {
+  id: number; source_label: string; doc_type: string; doc_no: string; doc_date: string; status: string; total: number;
+  party_ref: string | null; party_name: string | null; notes: string | null;
+  bank_txn_id: number | null; bank_name: string | null; bank_narration: string | null; bank_ref: string | null;
+  booked: BookedLine[]; settles: string[];
+}
+
+const TYPE_SHORT: Record<string, string> = { RECEIPT: 'Receipt', PAYMENT: 'Payment', EXPENSE: 'Expense', CONTRA: 'Transfer', JOURNAL: 'Journal', PURCHASE_BILL: 'Purchase bill', SALES_INVOICE: 'Tax invoice', CREDIT_NOTE: 'Credit note', VENDOR_DEBIT_NOTE: 'Debit note' };
 
 function UncheckedTab() {
   const q = useQuery({ queryKey: ['ai-unchecked'], queryFn: () => api.get<{ entries: UncheckedRow[] }>('/api/ai/unchecked') });
   const { verify, busy } = useVerify();
-  const rows = q.data?.entries ?? [];
+  const [find, setFind] = useState('');
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulk, setBulk] = useState('');
+  const all = q.data?.entries ?? [];
+  const f = find.trim().toLowerCase();
+  const rows = f
+    ? all.filter((r) => [r.doc_no, r.party_name, r.party_ref, r.bank_narration, r.bank_ref, r.notes, ...r.booked.map((b) => `${b.account} ${b.party ?? ''}`), ...r.settles].join(' ').toLowerCase().includes(f))
+    : all;
+  const toggle = (id: number) => setSel((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const checkSelected = async () => {
+    const ids = rows.filter((r) => sel.has(r.id)).map((r) => r.id);
+    setBulk(`Checking ${ids.length}…`);
+    let fails = 0;
+    for (const id of ids) {
+      try {
+        await api.post(`/api/documents/${id}/verify`);
+      } catch {
+        fails++;
+      }
+    }
+    setSel(new Set());
+    setBulk(`${ids.length - fails} marked checked.${fails ? ` ${fails} could not be done: open them to see why.` : ''}`);
+    void q.refetch();
+  };
+  const open = (r: UncheckedRow) => `/docs/${r.doc_type}/${r.id}?from=unchecked`;
   return (
-    <Card title="Entries Claude made that you have not checked yet">
+    <Card title={`Entries Claude made that you have not checked yet${all.length ? ` (${all.length})` : ''}`}>
       <p className="mb-3 text-[13px] text-slate-600">
-        Open each one, compare it with the bill or the bank statement, fix it with Edit if needed, then press <b>Checked</b> there or here. A draft is posted when you check it. The same Unchecked mark shows on Banking and in every document list (filter: Unchecked).
+        Each line shows who got the money, how it is booked and the bank line it came from. If it is right, press <b>Checked</b> (a draft is posted then). If not, press <b>Open</b>, fix it with Amend or Edit, and Back brings you here.
       </p>
-      {!rows.length ? (
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input className="!w-72" placeholder="Search party, account, narration, bill no" value={find} onChange={(e) => setFind(e.target.value)} />
+        {sel.size > 0 && <Button variant="primary" onClick={() => void checkSelected()}>Mark {sel.size} selected checked</Button>}
+        {bulk && <span className="text-[13px] text-slate-600">{bulk}</span>}
+      </div>
+      {!all.length ? (
         <Empty>Nothing to check. Every entry Claude made has been checked.</Empty>
       ) : (
         <Table>
-          <thead><tr><th>Date</th><th>Entry</th><th>Party</th><th className="!text-right">Amount</th><th>Made by</th><th>Status</th><th /></tr></thead>
+          <thead>
+            <tr>
+              <th><input type="checkbox" aria-label="Select all" checked={rows.length > 0 && rows.every((r) => sel.has(r.id))} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+              <th>Date</th><th>Entry</th><th>Paid to / received from</th><th>Booked to</th><th>Bank line</th><th className="!text-right">Amount</th><th />
+            </tr>
+          </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r.id} className="align-top">
+                <td><input type="checkbox" aria-label={`Select ${r.doc_no}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>
                 <td className="whitespace-nowrap">{fmtDate(r.doc_date)}</td>
-                <td><Link className="text-brand-600" to={`/docs/${r.doc_type}/${r.id}`}>{r.doc_no}</Link>{r.party_ref ? <span className="text-[12px] text-slate-500"> · {r.party_ref}</span> : null}</td>
-                <td>{r.party_name ?? ''}</td>
-                <td className="text-right">₹{inr(r.total)}</td>
-                <td className="text-[12px] text-slate-500">{r.source_label}{r.bank_txn_id ? ' · bank line' : ''}</td>
-                <td><Pill tone={r.status}>{r.status === 'draft' ? 'In progress' : r.status}</Pill></td>
+                <td className="whitespace-nowrap">
+                  <Link className="text-brand-600" to={open(r)}>{r.doc_no}</Link>
+                  <div className="text-[11px] text-slate-500">{TYPE_SHORT[r.doc_type] ?? r.doc_type}{r.status === 'draft' ? ' · in progress' : ''}</div>
+                  <div className="text-[11px] text-slate-400">{r.source_label}</div>
+                </td>
+                <td>
+                  <div className="font-medium text-slate-800">{r.party_name ?? '—'}</div>
+                  {r.party_ref && <div className="text-[11px] text-slate-500">Ref {r.party_ref}</div>}
+                  {r.settles.length > 0 && <div className="text-[11px] text-slate-500">Settles {r.settles.join(', ')}</div>}
+                </td>
+                <td className="text-[12px]">
+                  {r.booked.length === 0 ? <span className="text-slate-400">—</span> : (
+                    <ul className="space-y-0.5">
+                      {r.booked.map((b, i) => (
+                        <li key={i} className="whitespace-nowrap">
+                          <span className={b.debit ? 'text-slate-500' : 'text-slate-400'}>{b.debit ? 'Dr' : 'Cr'}</span> {b.account}{b.party ? <span className="text-slate-500"> · {b.party}</span> : null} <span className="text-slate-500">₹{inr(b.debit || b.credit)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {r.status === 'draft' && r.booked.length > 0 && <div className="text-[11px] text-slate-400">before GST, not posted yet</div>}
+                </td>
+                <td className="max-w-[260px] text-[12px] text-slate-600">
+                  {r.bank_txn_id ? <><div>{r.bank_name}{r.bank_ref ? ` · ${r.bank_ref}` : ''}</div><div className="truncate" title={r.bank_narration ?? ''}>{r.bank_narration}</div></> : <span className="text-slate-400">—</span>}
+                </td>
+                <td className="whitespace-nowrap text-right">₹{inr(r.total)}</td>
                 <td className="whitespace-nowrap text-right">
-                  <Link className="mr-2 text-[12px] text-brand-700 underline" to={`/docs/${r.doc_type}/${r.id}`}>Open</Link>
                   <Button size="sm" variant="primary" disabled={busy === r.id} onClick={() => void verify(r.id)}>{r.status === 'draft' ? 'Checked, post it' : 'Checked'}</Button>
+                  <Link className="ml-2 text-[12px] text-brand-700 underline" to={open(r)}>Open</Link>
                 </td>
               </tr>
             ))}

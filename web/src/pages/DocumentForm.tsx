@@ -11,7 +11,7 @@ import { Plus, Trash2, Printer, Save, CheckCircle2, Undo2, Ban, ArrowRightLeft, 
 import { api, ApiError, inr, partyCodes, qty as fmtQty, fmtDate, today, type Doc, type DocLine } from '../api';
 import { useAccounts, useItems, useMeta, useParties, useSettings } from '../hooks';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Pill, statusLabel, Select, Table, Tabs } from '../components/ui';
-import { ClaudeCheckBanner } from '../components/ClaudeCheck';
+import { ClaudeCheckBanner, useBackTo } from '../components/ClaudeCheck';
 import { useListValues } from './Lists';
 import { DocFiles } from '../money/Files';
 import { CostPanel } from '../costing/CostPanel';
@@ -118,6 +118,7 @@ const EXTRA_SOURCES = ['DELIVERY_CHALLAN', 'OUTWARD_CHALLAN', 'GRN', 'PURCHASE_O
 
 export default function DocumentForm() {
   const { type = '', id } = useParams();
+  const back = useBackTo(type);
   // Roles (Settings > Users): Data entry and Viewer do not see post, cancel, amend or delete.
   const { can } = usePermissions();
   const nav = useNavigate();
@@ -404,7 +405,7 @@ export default function DocumentForm() {
     await qc.invalidateQueries({ queryKey: ['dashboard'] });
     if (newId && String(newId) !== id) {
       guard.allowNextNavigation();
-      nav(`/docs/${type}/${newId}`, { replace: true });
+      nav(`/docs/${type}/${newId}${back.keep}`, { replace: true });
     }
     else await existing.refetch();
   };
@@ -517,7 +518,7 @@ export default function DocumentForm() {
       clearRecovery(formKey);
       await qc.invalidateQueries({ queryKey: ['documents'] });
       guard.allowNextNavigation();
-      nav(`/docs/${type}`);
+      nav(back.to);
     });
 
   useEffect(() => {
@@ -559,7 +560,7 @@ export default function DocumentForm() {
         subtitle={doc.status === 'posted' ? `Posted · ${fmtDate(doc.doc_date)}` : doc.status === 'cancelled' ? 'Cancelled' : editable ? 'In progress: not in the books yet. Ctrl+S saves what you have, even half filled. Ctrl+Enter posts it.' : undefined}
         actions={
           <>
-            <Link to={`/docs/${type}`}><Button variant="ghost"><ArrowLeft size={15} /> Back to list</Button></Link>
+            <Link to={back.to}><Button variant="ghost"><ArrowLeft size={15} /> {back.label}</Button></Link>
             {id && (
               <Button onClick={() => window.open(`/api/documents/${id}/print`, '_blank')}>
                 <Printer size={15} /> Print / PDF

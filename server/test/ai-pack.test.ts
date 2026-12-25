@@ -112,6 +112,15 @@ describe('accounts pack', () => {
     // every entry Claude made waits for a person's check
     const un = (await a.inject({ method: 'GET', url: '/api/ai/unchecked' })).json().entries as { id: number; status: string }[];
     expect(un).toHaveLength(6);
+    // each line says who got the money, how it is booked and which bank line / bill it is
+    type Row = { doc_type: string; party_name: string | null; booked: { account: string; debit: number; credit: number }[]; settles: string[]; bank_name: string | null; bank_narration: string | null };
+    const rows = un as unknown as Row[];
+    for (const r of rows) expect(r.booked.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.booked.reduce((s, b) => s + b.debit - b.credit, 0)).toBe(0);
+    const paid = rows.find((r) => r.doc_type === 'PAYMENT' && r.settles.length);
+    expect(paid?.party_name).toBeTruthy();
+    expect(paid?.bank_name).toBeTruthy();
+    expect(paid?.bank_narration).toBeTruthy();
     expect((await a.inject({ method: 'GET', url: '/api/ai/approvals/count' })).json().unchecked).toBe(6);
     const v = (await a.inject({ method: 'POST', url: `/api/documents/${un[0].id}/verify` })).json();
     expect(v).toMatchObject({ posted: false, already: false });
