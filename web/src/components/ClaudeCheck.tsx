@@ -1,6 +1,7 @@
 // "Made by Claude, not checked yet": the banner on a document and the small Verify button used in lists.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import { Alert, Button, Pill } from './ui';
@@ -30,6 +31,8 @@ export function useVerify() {
 export function ClaudeCheckBanner({ id, status }: { id: number; status?: string }) {
   const q = useQuery({ queryKey: ['doc-check', id], queryFn: () => api.get<Check | null>(`/api/documents/${id}/check`), enabled: !!id });
   const { verify, busy } = useVerify();
+  const [sp] = useSearchParams();
+  const nav = useNavigate();
   const c = q.data;
   if (!c) return null;
   if (c.checked_at)
@@ -45,12 +48,21 @@ export function ClaudeCheckBanner({ id, status }: { id: number; status?: string 
         <span className="flex-1">
           <b>Unchecked.</b> Made by {c.source_label}. Check the party, date, amounts, GST and ledger against the bill or statement, fix anything with Edit, then press the button.
         </span>
-        <Button variant="primary" disabled={busy === id} onClick={() => void verify(id)}>
+        <Button variant="primary" disabled={busy === id} onClick={() => void verify(id).then(() => { if (sp.get('from') === 'unchecked') nav('/assistant?tab=unchecked'); })}>
           <ShieldCheck size={14} /> {status === 'draft' ? 'Checked, post it' : 'Mark checked'}
         </Button>
       </div>
     </Alert>
   );
+}
+
+/** Where Back goes from a document: Claude Assistant › Unchecked when opened from there, else the document list. */
+export function useBackTo(type: string) {
+  const [sp] = useSearchParams();
+  const fromUnchecked = sp.get('from') === 'unchecked';
+  return fromUnchecked
+    ? { to: '/assistant?tab=unchecked', label: 'Back to Unchecked', keep: '?from=unchecked', fromUnchecked }
+    : { to: `/docs/${type}`, label: 'Back to list', keep: '', fromUnchecked };
 }
 
 export const UncheckedPill = () => <Pill tone="low">unchecked</Pill>;
