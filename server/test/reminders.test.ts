@@ -93,4 +93,23 @@ describe('reminders', () => {
     const r = reminderFeed(db, '2026-06-03').items.find((x) => x.kind === 'tds');
     expect(r?.date).toBe('2026-06-07');
   });
+  it('an advance paid to a vendor or received from a customer is not reminded as due', () => {
+    const opening = systemAccount(db, 'OPENING');
+    const j = saveDocument(db, {
+      doc_type: 'JOURNAL', doc_date: '2026-03-31', notes: 'Audited opening',
+      lines: [
+        { qty: 1, rate: 90000000, account_id: systemAccount(db, 'DEBTORS'), party_id: vendor, direction: 1 },
+        { qty: 1, rate: 90000000, account_id: systemAccount(db, 'CREDITORS'), party_id: customer, direction: -1 },
+        { qty: 1, rate: 90000000, account_id: opening, direction: 1 },
+        { qty: 1, rate: 90000000, account_id: opening, direction: -1 },
+      ],
+    });
+    postDocument(db, j);
+    const feed = reminderFeed(db, '2026-12-21');
+    expect(feed.items.some((r) => r.party_id === vendor && r.kind === 'overdue_invoice')).toBe(false);
+    expect(feed.items.some((r) => r.party_id === customer && r.kind === 'bill_due')).toBe(false);
+    // A real overdue invoice to the customer is still reminded.
+    invoice('2026-10-01', 1000);
+    expect(reminderFeed(db, '2026-12-21').items.some((r) => r.party_id === customer && r.kind === 'overdue_invoice')).toBe(true);
+  });
 });
