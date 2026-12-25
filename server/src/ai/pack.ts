@@ -105,12 +105,20 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
   };
 
   // ── masters ──
-  const parties = db.prepare('SELECT id, name, gstin, is_customer, is_vendor FROM parties').all() as { id: number; name: string; gstin: string | null; is_customer: number; is_vendor: number }[];
-  const party = (name: string, gstin: string, role: 'customer' | 'vendor' | 'any'): number | null => {
+  type P = { id: number; name: string; gstin: string | null; is_customer: number; is_vendor: number; is_employee: number; is_director: number };
+  const parties = db.prepare('SELECT id, name, gstin, is_customer, is_vendor, is_employee, is_director FROM parties').all() as P[];
+  const findParty = (name: string, gstin: string): P | undefined => {
     const g = gstin.toUpperCase();
     let p = g ? parties.find((x) => (x.gstin ?? '').toUpperCase() === g) : undefined;
     if (!p && name) p = parties.find((x) => normName(x.name) === normName(name));
+    return p;
+  };
+  const party = (name: string, gstin: string, role: 'customer' | 'vendor' | 'any'): number | null => {
+    const g = gstin.toUpperCase();
+    const p = findParty(name, gstin);
     if (p) {
+      // Employees and directors keep their own accounts: never turn them into vendors or customers.
+      if (p.is_employee || p.is_director) return p.id;
       if (role === 'vendor' && !p.is_vendor) db.prepare('UPDATE parties SET is_vendor = 1 WHERE id = ?').run(p.id), (p.is_vendor = 1);
       if (role === 'customer' && !p.is_customer) db.prepare('UPDATE parties SET is_customer = 1 WHERE id = ?').run(p.id), (p.is_customer = 1);
       return p.id;
@@ -122,7 +130,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
     const cols = Object.keys(o);
     const id = Number(db.prepare(`INSERT INTO parties(${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((k) => o[k] as string | number | null)).lastInsertRowid);
     audit(db, 'create', 'party', id, { from: 'accounts pack', upload: uploadId });
-    parties.push({ id, name: String(o.name), gstin: (o.gstin as string) ?? null, is_customer: Number(o.is_customer), is_vendor: Number(o.is_vendor) });
+    parties.push({ id, name: String(o.name), gstin: (o.gstin as string) ?? null, is_customer: Number(o.is_customer), is_vendor: Number(o.is_vendor), is_employee: 0, is_director: 0 });
     rep.parties_added.push(String(o.name));
     return id;
   };
@@ -366,7 +374,7 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
           const p = parties.find((x) => normName(x.name) === normName(who) || (x.gstin ?? '').toUpperCase() === who.toUpperCase());
           if (p) {
             partyId = p.id;
-            accountId = p.is_customer && !p.is_vendor ? debtors : creditors;
+            accountId = p.is_employee ? systemAccount(db, 'EMPLOYEES') : p.is_customer && !p.is_vendor ? debtors : creditors;
           }
         }
         if (!accountId) bad ||= `"${who}" is not a ledger or party in the app`;
@@ -421,10 +429,18 @@ export async function importPack(db: DB, uploadId: number, buf: Buffer): Promise
       rep.skipped.push(`Bank ${label} (already booked)`);
       continue;
     }
-    const partyName = txt(col(r, 'Party'));
-    const partyId = partyName || txt(col(r, 'Party GSTIN')) ? party(partyName, txt(col(r, 'Party GSTIN')), action === 'RECEIPT' ? 'customer' : 'vendor') : null;
+    const employeeName = txt(col(r, 'Employee'));
+    const partyName = employeeName || txt(col(r, 'Party'));
     const head = txt(col(r, 'Head'));
-    const accountId = head ? ledger(head) : null;
+    const known = partyName || txt(col(r, 'Party GSTIN')) ? findParty(partyName, txt(col(r, 'Party GSTIN'))) : undefined;
+    if (partyName && (employeeName || /salar|wage|staff/i.test(head)) && !known?.is_employee) {
+      problem('Bank', [r._row], date, `${label}: add ${partyName} in Money > Employee Money first, then upload the pack again`);
+      continue;
+    }
+    const partyId = partyName || txt(col(r, 'Party GSTIN')) ? party(partyName, txt(col(r, 'Party GSTIN')), action === 'RECEIPT' ? 'customer' : 'vendor') : null;
+    let accountId = head ? ledger(head) : null;
+    // Money to or from an employee with no head is an advance / its return on the employee's own account.
+    if (!head && known?.is_employee && (action === 'PAYMENT' || action === 'RECEIPT')) accountId = systemAccount(db, 'EMPLOYEES');
     if (head && !accountId) {
       problem('Bank', [r._row], date, `${label}: head "${head}" not found in the app`);
       continue;

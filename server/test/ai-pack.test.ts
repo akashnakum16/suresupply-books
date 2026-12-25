@@ -181,4 +181,29 @@ describe('accounts pack', () => {
     expect(ap.findings.some((f: { title: string }) => /Ledgers row 4.*"cost"/.test(f.title))).toBe(true);
     expect(ap.findings.some((f: { kind: string }) => f.kind === 'pack_doc')).toBe(true);
   });
+
+  it('books a payment to an existing employee to Employees, not a new vendor, and asks to add an unknown employee', async () => {
+    const a = await app();
+    const emp = Number(db.prepare("INSERT INTO parties(code,name,is_customer,is_vendor,is_employee) VALUES ('EMP-001','Bharat Jeram Parmar',0,0,1)").run().lastInsertRowid);
+    db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Staff Salaries','expense','Employee','Salary')").run();
+    await upload(a, 'kotak.csv', KOTAK);
+    const buf = await pack({
+      Bank: [
+        BANK_HEAD,
+        [new Date('2026-11-12'), 'UTR555', '', 590, '', 'PAYMENT', 'Bharat Jeram Parmar', '', '', '', '', '', '', 'Advance'],
+        [new Date('2026-11-13'), '', '', 483.27, '', 'EXPENSE', 'Nishita Verma', '', 'Staff Salaries', '', 0, 'N', '', 'Salary'],
+      ],
+    });
+    const r = (await upload(a, 'pack.xlsx', buf)).json();
+    expect(r.summary).toMatch(/1 bank line drafted/);
+    expect(r.summary).not.toMatch(/new part/);
+    const ap = (await a.inject({ method: 'GET', url: '/api/ai/approvals' })).json();
+    expect(ap.findings.some((f: { kind: string; title: string }) => f.kind === 'pack_problem' && /add Nishita Verma in Money > Employee Money/.test(f.title))).toBe(true);
+    const all = (await a.inject({ method: 'POST', url: `/api/ai/uploads/${r.upload_id}/approve-all` })).json();
+    expect(all.failed).toHaveLength(0);
+    expect(db.prepare('SELECT is_vendor, is_employee FROM parties WHERE id = ?').get(emp)).toEqual({ is_vendor: 0, is_employee: 1 });
+    const g = db.prepare('SELECT SUM(debit) AS d FROM gl_entries WHERE account_id = ? AND party_id = ?').get(systemAccount(db, 'EMPLOYEES'), emp) as { d: number };
+    expect(g.d).toBe(59000);
+    expect(db.prepare("SELECT 1 FROM parties WHERE name = 'Nishita Verma'").get()).toBeUndefined();
+  });
 });
