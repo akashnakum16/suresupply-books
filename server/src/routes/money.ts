@@ -22,6 +22,7 @@ import {
   setTxnStatus,
   type PostTxnInput,
 } from '../engine/bank.js';
+import { employeeBankPayments, moveBankPayments, wrongEmployeeLinks } from '../engine/employeematch.js';
 import { listEmployees, saveEmployee, deleteEmployee, employeeLedger, postEmployeeEntry, linkEmployeeExpenses, employeeReceipts, bookAsEmployeeLoan, type EmployeeEntry } from '../engine/employees.js';
 import { knockOffDesk, partyKnockOff, knockOff, undoKnockOff, autoKnockOff } from '../engine/knockoff.js';
 import { gstr1, gstr1Csv, gstr3b } from '../engine/gst.js';
@@ -105,6 +106,13 @@ export function registerMoneyRoutes(app: FastifyInstance, db: DB) {
   app.put('/api/employees/:id', async (req) => ({ id: saveEmployee(db, { ...(req.body as Parameters<typeof saveEmployee>[1]), id: Number((req.params as { id: string }).id) }) }));
   app.delete('/api/employees/:id', async (req) => deleteEmployee(db, Number((req.params as { id: string }).id)));
   app.get('/api/employees/:id/ledger', async (req) => employeeLedger(db, Number((req.params as { id: string }).id)));
+  app.get('/api/employees/wrong-links', async () => wrongEmployeeLinks(db));
+  app.get('/api/employees/:id/bank-payments', async (req) => employeeBankPayments(db, Number((req.params as { id: string }).id)));
+  // employee_id null = not an employee payment: take it off whoever it is on.
+  app.post('/api/employees/move-payments', async (req) => {
+    const b = (req.body ?? {}) as { document_ids?: number[]; employee_id?: number | null };
+    return moveBankPayments(db, b.document_ids ?? [], b.employee_id ?? null);
+  });
   app.post('/api/employees/:id/link-expenses', async (req) => {
     const b = (req.body ?? {}) as { match?: string; apply?: boolean };
     return linkEmployeeExpenses(db, Number((req.params as { id: string }).id), b.match ?? '', !!b.apply);
