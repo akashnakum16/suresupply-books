@@ -443,7 +443,8 @@ export function suggest(db: DB, t: BankTxn): Suggestion | null {
   }
   if (/\b(chrg|charges?|sms|gst on|consolidated|amc|annual fee|min bal)\b/i.test(t.narration) && !inflow) {
     const acc = db.prepare(`SELECT id FROM accounts WHERE kind = 'expense' AND lower(name) LIKE '%bank%charge%' LIMIT 1`).get() as { id: number } | undefined;
-    return { action: 'EXPENSE', account_id: acc?.id ?? null, gst_rate: 18, itc: true, reason: 'Looks like a bank charge', confidence: 'low' };
+    // No GST split: ITC needs the bank's GST invoice, which a statement line isn't. With the invoice in hand, set the GST and tick Claim ITC.
+    return { action: 'EXPENSE', account_id: acc?.id ?? null, gst_rate: 0, itc: false, reason: 'Looks like a bank charge', confidence: 'low' };
   }
   if (/\b(int\.?pd|interest|int cr|sb int)\b/i.test(t.narration) && inflow) {
     return { action: 'RECEIPT', account_id: systemAccount(db, 'OTHER_INCOME'), reason: 'Looks like interest', confidence: 'low' };

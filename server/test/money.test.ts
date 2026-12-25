@@ -140,6 +140,8 @@ describe('bank statements', () => {
     expect(receipt.suggestion!.confidence).toBe('high');
     postTxn(db, receipt.id, { action: 'RECEIPT', party_id: customer, allocations: receipt.suggestion!.allocations });
     const charge = todo.find((t) => t.suggestion?.action === 'EXPENSE')!;
+    // No ITC on a bank charge unless the user says there is a GST invoice for it.
+    expect(charge.suggestion).toMatchObject({ gst_rate: 0, itc: false });
     const bankCharges = Number(db.prepare("INSERT INTO accounts(name,kind,l1,l2) VALUES ('Bank Charges','expense','Financial Costs','Bank Charges')").run().lastInsertRowid);
     postTxn(db, charge.id, { action: 'EXPENSE', account_id: bankCharges, gst_rate: 18, itc: true, rule_pattern: 'CHRG:' });
     expect(bal(bankCharges)).toBe(1500);
