@@ -11,6 +11,7 @@ import { UserError, saveDocument, postDocument, type DocIn } from './documents.j
 import { openBills } from './allocations.js';
 import { pdfRows } from './pdfstatement.js';
 import { directorInNarration } from './director.js';
+import { autoLinkEmployees, bankPayee, employeeMatcher } from './employeematch.js';
 
 export interface StatementRow {
   date: string; // YYYY-MM-DD
@@ -266,6 +267,7 @@ export function importStatement(db: DB, bankAccountId: number, rows: StatementRo
   })();
   const beforeStart = markBeforeStart(db, bankAccountId);
   const matched = autoMatch(db, bankAccountId);
+  autoLinkEmployees(db);
   audit(db, 'bank_import', 'account', bankAccountId, { rows: rows.length, added, duplicates: duplicates.length, matched, beforeStart });
   return { rows: rows.length, added, duplicates: duplicates.length, duplicateRows: duplicates, matched, beforeStart, booksStart: booksStart(db, bankAccountId), from, to };
 }
@@ -397,7 +399,7 @@ function nameKeys(name: string): string[] {
   return [...new Set([joined.slice(0, 10), ...words])].filter((w) => w.length >= 4);
 }
 
-export function suggest(db: DB, t: BankTxn): Suggestion | null {
+export function suggest(db: DB, t: BankTxn, employeeOf = employeeMatcher(db)): Suggestion | null {
   const rules = db.prepare('SELECT * FROM bank_rules WHERE active = 1 ORDER BY priority, id').all() as Rule[];
   const r = rules.find((x) => ruleMatches(x, t));
   const amount = t.deposit || t.withdrawal;
@@ -418,6 +420,9 @@ export function suggest(db: DB, t: BankTxn): Suggestion | null {
       confidence: 'medium',
     };
   }
+  // An employee named in the narration.
+  const emp = employeeOf(t.narration);
+  if (emp?.sure && emp.active) return suggestEmployee(db, t, emp);
   // Party named in the narration.
   const parties = db.prepare('SELECT id, name, is_customer, is_vendor FROM parties WHERE active = 1').all() as { id: number; name: string; is_customer: number; is_vendor: number }[];
   const nar = t.narration.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -449,7 +454,27 @@ export function suggest(db: DB, t: BankTxn): Suggestion | null {
   if (/\b(int\.?pd|interest|int cr|sb int)\b/i.test(t.narration) && inflow) {
     return { action: 'RECEIPT', account_id: systemAccount(db, 'OTHER_INCOME'), reason: 'Looks like interest', confidence: 'low' };
   }
+  if (emp?.active) return { ...suggestEmployee(db, t, emp), reason: `May be ${emp.name} (employee): the first name fits`, confidence: 'low' };
   return null;
+}
+
+/** Books an employee's line like their earlier one with the same remark or amount (salary, trips); otherwise on their own account. */
+function suggestEmployee(db: DB, t: BankTxn, emp: { id: number; name: string }): Suggestion {
+  if (t.withdrawal > 0) {
+    const past = db
+      .prepare(
+        `SELECT d.doc_no, d.total, t.narration, MIN(l.account_id) AS account_id, a.name AS head
+           FROM documents d JOIN bank_txns t ON t.document_id = d.id JOIN document_lines l ON l.document_id = d.id JOIN accounts a ON a.id = l.account_id
+          WHERE d.doc_type = 'EXPENSE' AND d.status = 'posted' AND d.party_id = ? AND COALESCE(d.gst_mode, 'non_gst') = 'non_gst'
+          GROUP BY d.id HAVING COUNT(*) = 1 ORDER BY d.doc_date DESC, d.id DESC`,
+      )
+      .all(emp.id) as { doc_no: string; total: number; narration: string; account_id: number; head: string }[];
+    const remark = (n: string) => (bankPayee(n)?.remark ?? '').slice(0, 8);
+    const r = remark(t.narration);
+    const like = (r.length >= 5 ? past.find((p) => remark(p.narration) === r) : undefined) ?? past.find((p) => p.total === t.withdrawal);
+    if (like) return { action: 'EXPENSE', party_id: emp.id, account_id: like.account_id, gst_rate: 0, itc: false, reason: `${emp.name} (employee): ${like.head}, like ${like.doc_no}`, confidence: 'medium' };
+  }
+  return { action: t.deposit > 0 ? 'RECEIPT' : 'PAYMENT', account_id: systemAccount(db, 'EMPLOYEES'), party_id: emp.id, reason: `${emp.name} (employee) named in narration`, confidence: 'medium' };
 }
 
 /** Oldest open bills that this amount settles. */
@@ -504,7 +529,8 @@ export function listTxns(db: DB, opts: { bankAccountId?: number; status?: string
         ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.txn_date DESC, t.id DESC LIMIT 2000`,
     )
     .all(args) as (BankTxn & { doc_no: string | null })[];
-  return rows.map((t) => (t.status === 'new' ? { ...t, suggestion: suggest(db, t) } : t));
+  const employeeOf = rows.some((t) => t.status === 'new') ? employeeMatcher(db) : undefined;
+  return rows.map((t) => (t.status === 'new' ? { ...t, suggestion: suggest(db, t, employeeOf) } : t));
 }
 
 // ---------------------------------------------------------------------------
@@ -588,6 +614,7 @@ export function postTxn(db: DB, txnId: number, input: PostTxnInput) {
 function finish(db: DB, t: BankTxn, docId: number, input: PostTxnInput) {
   const res = postDocument(db, docId);
   db.prepare(`UPDATE bank_txns SET status = 'posted', document_id = ? WHERE id = ?`).run(docId, t.id);
+  if (input.action === 'EXPENSE' && !input.party_id) autoLinkEmployees(db, docId);
   if (input.rule_pattern?.trim()) {
     db.prepare(
       `INSERT INTO bank_rules(pattern,direction,action,party_id,account_id,gst_rate,itc) VALUES (?,?,?,?,?,?,?)`,

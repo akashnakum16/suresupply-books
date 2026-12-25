@@ -110,6 +110,8 @@ function ensureDirectorsSchema(db: DB) {
   const pc = (db.prepare('PRAGMA table_info(parties)').all() as { name: string }[]).map((c) => c.name);
   if (!pc.includes('is_director')) db.exec('ALTER TABLE parties ADD COLUMN is_director INTEGER NOT NULL DEFAULT 0');
   if (!pc.includes('bank_match')) db.exec('ALTER TABLE parties ADD COLUMN bank_match TEXT');
+  // Bank payments someone took off an employee, so automatic linking doesn't put them back.
+  db.exec('CREATE TABLE IF NOT EXISTS employee_link_skips (document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE)');
 }
 
 /** Who made each change (the change log screen shows it). */

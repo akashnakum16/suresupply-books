@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { openDb } from './db/index.js';
+import { autoLinkEmployees } from './engine/employeematch.js';
 import { buildApp } from './app.js';
 import { applyPendingRestore, backup, closeDb, integrity, storageWarning } from './system/backup.js';
 export { moveDataFolder, storageWarning } from './system/backup.js';
@@ -103,6 +104,14 @@ export async function start(opts: StartOptions = {}) {
   } catch (e) {
     startup.dailyBackupError = (e as Error).message;
     log.write('error', 'backup', 'Daily backup failed', e);
+  }
+
+  // Bank payments that name an employee are put on that employee by themselves (engine/employeematch.ts).
+  try {
+    const n = autoLinkEmployees(db);
+    if (n) log.write('info', 'employees', `${n} bank payment${n === 1 ? '' : 's'} linked to the employee named in the bank text`);
+  } catch (e) {
+    log.write('error', 'employees', 'Linking bank payments to employees failed', e);
   }
 
   const system: SystemContext = { dataDir, dbFile, backupDir, log, version, startup };

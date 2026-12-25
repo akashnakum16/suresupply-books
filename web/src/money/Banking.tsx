@@ -300,7 +300,7 @@ function PostModal({ t, onClose, onDone, repost }: { t: Txn; onClose: () => void
   const directors = useQuery({ queryKey: ['directors'], queryFn: () => api.get<{ id: number; name: string; active: number }[]>('/api/directors') });
   const directorOptions = useMemo(() => (directors.data ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name })), [directors.data]);
   const capital = tagId('CAPITAL');
-  const initialAction = s && s.action !== 'IGNORE' ? (s.account_id && s.account_id === directorLoan ? (inflow ? 'DIRECTOR_IN' : 'DIRECTOR_OUT') : s.action) : inflow ? 'RECEIPT' : 'PAYMENT';
+  const initialAction = s && s.action !== 'IGNORE' ? (s.account_id && s.account_id === employeesAcc ? (inflow ? 'EMPLOYEE_IN' : 'EMPLOYEE_OUT') : s.account_id && s.account_id === directorLoan ? (inflow ? 'DIRECTOR_IN' : 'DIRECTOR_OUT') : s.action) : inflow ? 'RECEIPT' : 'PAYMENT';
   const [action, setAction] = useState<string>(initialAction);
   const [treat, setTreat] = useState<'loan' | 'capital'>(s?.account_id && s.account_id === capital ? 'capital' : 'loan');
   const [partyId, setPartyId] = useState<number | null>(s?.party_id ?? null);
