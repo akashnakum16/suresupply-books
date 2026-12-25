@@ -16,6 +16,7 @@ import type { DB } from '../db/index.js';
 import { audit, systemAccount } from '../db/index.js';
 import { UserError, saveDocument, postDocument, type DocIn } from './documents.js';
 import { openBills } from './allocations.js';
+import { autoLinkEmployees, employeeMatcher } from './employeematch.js';
 
 export type EmployeeEntryKind = 'advance' | 'reimburse' | 'return' | 'claim' | 'bill_paid' | 'loan_in' | 'loan_repay';
 
@@ -44,20 +45,22 @@ export function listEmployees(db: DB) {
   const loans = systemAccount(db, 'EMP_LOANS');
   return db
     .prepare(
-      `SELECT p.id, p.code, p.name, p.mobile, p.email, p.bank_details, p.active,
+      `SELECT p.id, p.code, p.name, p.mobile, p.email, p.bank_details, p.bank_match, p.active,
               COALESCE((SELECT SUM(g.debit - g.credit) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id),0) AS balance,
               (SELECT MAX(g.entry_date) FROM gl_entries g WHERE g.account_id IN (?, ?) AND g.party_id = p.id) AS last_entry,
               COALESCE((SELECT SUM(g.credit - g.debit) FROM gl_entries g WHERE g.account_id = ? AND g.party_id = p.id),0) AS loan
          FROM parties p WHERE p.is_employee = 1 ORDER BY p.active DESC, p.name`,
     )
-    .all(emp, emp, loans, loans) as { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; active: number; balance: number; last_entry: string | null; loan: number }[];
+    .all(emp, emp, loans, loans) as { id: number; code: string; name: string; mobile: string | null; email: string | null; bank_details: string | null; bank_match: string | null; active: number; balance: number; last_entry: string | null; loan: number }[];
 }
 
-export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: string | null; email?: string | null; bank_details?: string | null; active?: number }) {
+export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: string | null; email?: string | null; bank_details?: string | null; bank_match?: string | null; active?: number }) {
   const name = String(e.name ?? '').trim();
   if (!name) throw new UserError('Enter the employee name');
   if (e.id) {
     db.prepare('UPDATE parties SET name = ?, mobile = ?, email = ?, bank_details = ?, active = ?, is_employee = 1 WHERE id = ?').run(name, e.mobile || null, e.email || null, e.bank_details || null, e.active ?? 1, e.id);
+    if (e.bank_match !== undefined) db.prepare('UPDATE parties SET bank_match = ? WHERE id = ?').run(e.bank_match?.trim() || null, e.id);
+    autoLinkEmployees(db);
     return e.id;
   }
   const n = (db.prepare("SELECT COUNT(*) AS n FROM parties WHERE code LIKE 'EMP-%'").get() as { n: number }).n;
@@ -65,10 +68,11 @@ export function saveEmployee(db: DB, e: { id?: number; name: string; mobile?: st
   while (db.prepare('SELECT 1 FROM parties WHERE code = ?').get(`EMP-${String(i).padStart(3, '0')}`)) i++;
   const id = Number(
     db
-      .prepare('INSERT INTO parties(code,name,is_customer,is_vendor,is_employee,mobile,email,bank_details) VALUES (?,?,0,0,1,?,?,?)')
-      .run(`EMP-${String(i).padStart(3, '0')}`, name, e.mobile || null, e.email || null, e.bank_details || null).lastInsertRowid,
+      .prepare('INSERT INTO parties(code,name,is_customer,is_vendor,is_employee,mobile,email,bank_details,bank_match) VALUES (?,?,0,0,1,?,?,?,?)')
+      .run(`EMP-${String(i).padStart(3, '0')}`, name, e.mobile || null, e.email || null, e.bank_details || null, e.bank_match?.trim() || null).lastInsertRowid,
   );
   audit(db, 'create', 'party', id, { employee: name });
+  autoLinkEmployees(db);
   return id;
 }
 
@@ -275,7 +279,7 @@ export function linkEmployeeExpenses(db: DB, employeeId: number, match: string, 
   if (!who) throw new UserError('Pick the employee');
   const m = String(match ?? '').trim();
   if (m.length < 3) throw new UserError('Type at least 3 letters of how the bank writes the name, e.g. SENT TO AKASH');
-  const rows = db
+  const found = db
     .prepare(
       `SELECT d.id, d.doc_no, d.doc_date, d.total, COALESCE(t.narration, d.notes) AS narration
          FROM documents d LEFT JOIN bank_txns t ON t.document_id = d.id
@@ -284,12 +288,23 @@ export function linkEmployeeExpenses(db: DB, employeeId: number, match: string, 
         ORDER BY d.doc_date`,
     )
     .all(m) as { id: number; doc_no: string; doc_date: string; total: number; narration: string }[];
+  // Lines that name another employee are never linked here, whatever text was searched.
+  const named = employeeMatcher(db);
+  const others: { name: string; count: number }[] = [];
+  const rows = found.filter((r) => {
+    const n = named(r.narration);
+    if (!n?.sure || n.id === who.id) return true;
+    const o = others.find((x) => x.name === n.name);
+    if (o) o.count++;
+    else others.push({ name: n.name, count: 1 });
+    return false;
+  });
   if (apply && rows.length) {
     const up = db.prepare('UPDATE documents SET party_id = ?, payee = NULL WHERE id = ?');
     db.transaction(() => rows.forEach((r) => up.run(who.id, r.id)))();
     audit(db, 'update', 'documents', null, { linked_to_employee: who.name, match: m, vouchers: rows.map((r) => r.doc_no) });
   }
-  return { employee: who.name, count: rows.length, total: rows.reduce((a, r) => a + r.total, 0), rows };
+  return { employee: who.name, count: rows.length, total: rows.reduce((a, r) => a + r.total, 0), rows, others };
 }
 
 /**
@@ -298,10 +313,12 @@ export function linkEmployeeExpenses(db: DB, employeeId: number, match: string, 
  * from this employee. The old voucher is cancelled and a new one posted from the same bank line.
  */
 export function employeeReceipts(db: DB, employeeId: number, match: string) {
+  // Nothing typed: the lines whose payer name fits this employee.
   const m = String(match ?? '').trim();
-  if (m.length < 3) throw new UserError('Type at least 3 letters of how the bank writes the name, e.g. AKASH');
+  if (m && m.length < 3) throw new UserError('Type at least 3 letters of how the bank writes the name, e.g. AKASH');
+  const named = m ? null : employeeMatcher(db);
   const loans = systemAccount(db, 'EMP_LOANS');
-  return db
+  const rows = db
     .prepare(
       `SELECT t.id AS txn_id, t.txn_date, t.narration, t.deposit AS amount, d.doc_no,
               (SELECT group_concat(a.name, ', ') FROM gl_entries g JOIN accounts a ON a.id = g.account_id
@@ -312,6 +329,7 @@ export function employeeReceipts(db: DB, employeeId: number, match: string) {
         ORDER BY t.txn_date`,
     )
     .all(loans, employeeId, m) as { txn_id: number; txn_date: string; narration: string; amount: number; doc_no: string; booked_to: string | null; is_loan: number }[];
+  return named ? rows.filter((r) => named(r.narration)?.id === employeeId) : rows;
 }
 
 export function bookAsEmployeeLoan(db: DB, employeeId: number, txnIds: number[], repost: (txnId: number, input: { action: 'RECEIPT'; account_id: number; party_id: number; description: string }) => unknown) {
