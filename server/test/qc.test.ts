@@ -40,6 +40,10 @@ describe('inward quality check', () => {
     expect(row()).toMatchObject({ in_hand: 86, rejected: 0 });
     expect(qcBoard(db).history.map((h) => (h as { action: string }).action).sort()).toEqual(['accept', 'reject', 'return', 'rework', 'scrap']);
     // Amending would drop the QC moves, so it is refused; cancel still works.
+    // The return went out on its own challan, which has to be cancelled first.
+    expect(() => amendDocument(db, grn)).toThrow(/Linked documents exist/);
+    cancelDocument(db, (db.prepare("SELECT id FROM documents WHERE doc_type = 'MATERIAL_OUT'").get() as { id: number }).id);
+    expect(row()).toMatchObject({ in_hand: 86, rejected: 3 });
     expect(() => amendDocument(db, grn)).toThrow(/quality-check results/);
     // The scrapped piece is a stock adjustment booked as a loss at cost (₹50).
     const adj = db.prepare("SELECT id FROM documents WHERE doc_type = 'STOCK_ADJUSTMENT'").get() as { id: number };
