@@ -228,7 +228,10 @@ export function pendingCoverage(db: DB, moveType: 'DELIVERY_CHALLAN' | 'GRN', bi
          -- Less what went back before billing: rejected goods returned from QC, goods the customer returned on the challan.
          -- Raw material used up on a job-work GRN is ours, so the vendor never bills it.
          SELECT d.party_id, l.item_id,
-                SUM(l.qty - COALESCE((SELECT SUM(q.qty) FROM qc_checks q WHERE q.line_id = l.id AND q.action = 'return'), 0)
+                SUM(l.qty - MAX(0, MIN(COALESCE((SELECT SUM(q.qty) FROM qc_checks q WHERE q.line_id = l.id AND q.action = 'return'), 0),
+                                       -- unless the vendor billed the returned goods too
+                                       l.qty - COALESCE((SELECT SUM(b.qty) FROM document_lines b JOIN documents bd ON bd.id = b.document_id
+                                                          WHERE b.against_line_id = l.id AND bd.status = 'posted' AND bd.doc_type = 'PURCHASE_BILL'), 0)))
                           - COALESCE((SELECT SUM(c.qty) FROM document_lines c JOIN documents cd ON cd.id = c.document_id
                                        WHERE c.against_line_id = l.id AND cd.status = 'posted' AND cd.doc_type = 'CUSTOMER_RETURN'), 0)) AS q,
                 MAX(d.doc_date) AS last_date FROM documents d JOIN document_lines l ON l.document_id = d.id

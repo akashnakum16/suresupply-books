@@ -803,7 +803,7 @@ function rejectedQty(db: DB, itemId: number, lot: string | null): number {
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-export function convertDocument(db: DB, sourceId: number | number[], target: DocType, date?: string): number {
+export function convertDocument(db: DB, sourceId: number | number[], target: DocType, date?: string, opts: ConvertOpts = {}): number {
   const ids = [...new Set((Array.isArray(sourceId) ? sourceId : [sourceId]).map(Number))];
   if (!ids.length) throw new UserError('Pick the document to create this from');
   const srcs = ids.map((i) => {
@@ -832,9 +832,11 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
 
   let affectsStock: number | null | undefined;
   let reason: string | null | undefined;
+  let replacement = false;
   const lines: LineIn[] = [];
   for (const s of srcs) {
-    const r = pendingLines(db, s, target);
+    const r = pendingLines(db, s, target, opts);
+    if (r.replacement) replacement = true;
     lines.push(...r.lines);
     if (r.affects_stock !== undefined) affectsStock = r.affects_stock;
     if (r.reason !== undefined) reason = r.reason;
@@ -847,8 +849,8 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
       ? src.party_ref
       : src.doc_type === 'OUTWARD_CHALLAN'
         ? null
-        : src.doc_type === 'VENDOR_QUOTATION'
-          ? src.party_ref || src.doc_no
+        : src.doc_type === 'VENDOR_QUOTATION' || (src.doc_type === 'PURCHASE_BILL' && target === 'VENDOR_DEBIT_NOTE')
+          ? src.party_ref || src.doc_no // the vendor knows their own number, not ours
           : src.doc_no;
   // A challan is often made without GST; the invoice for approved goods must carry GST.
   let gstMode: GstMode =
@@ -868,7 +870,9 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
       ? `Goods sent on challan ${nos}${srcs.length === 1 ? ` dated ${src.doc_date}` : ''}`
       : srcs.length > 1
         ? `Against ${srcs.map((s) => `${s.doc_no} (${s.doc_date})`).join(', ')}`
-        : undefined;
+        : replacement
+          ? `Replacement for goods returned on ${src.doc_no}`
+          : undefined;
   return saveDocument(db, {
     doc_type: target,
     doc_date: date ?? new Date().toISOString().slice(0, 10),
@@ -914,6 +918,13 @@ export function convertDocument(db: DB, sourceId: number | number[], target: Doc
   });
 }
 
+/** Qty of a GRN still to be billed, with or without the goods already sent back. */
+export function pendingToBill(db: DB, grnId: number, includeReturned: boolean): number {
+  const g = getDocument(db, grnId);
+  if (!g || g.doc_type !== 'GRN') throw new UserError('Pick the Material Inward (GRN) these goods came on');
+  return pendingLines(db, g, 'PURCHASE_BILL', { includeReturned }).lines.reduce((a, l) => a + Number(l.qty), 0);
+}
+
 /** Other posted documents of the same kind and party with something still open, to put on the same bill or invoice. */
 export function mergeCandidates(db: DB, id: number, target: DocType) {
   const d = db.prepare('SELECT id, doc_type, party_id FROM documents WHERE id = ?').get(id) as { id: number; doc_type: DocType; party_id: number | null } | undefined;
@@ -935,8 +946,38 @@ export function mergeCandidates(db: DB, id: number, target: DocType) {
 type SrcDoc = NonNullable<ReturnType<typeof getDocument>>;
 type SrcLine = SrcDoc['lines'][number];
 
+export interface ConvertOpts {
+  /** GRN -> bill: the vendor billed everything received, so goods QC already sent back are on the bill too. */
+  includeReturned?: boolean;
+}
+
+/**
+ * Goods of a purchase order line that went back to the vendor: returned from Quality Check, or taken out of
+ * stock on a debit note. The vendor may send replacements for these against the same order.
+ */
+export function returnedOnOrder(db: DB, poLineId: number): number {
+  return (
+    db
+      .prepare(
+        `WITH inward AS (
+           SELECT l.id FROM document_lines l JOIN documents d ON d.id = l.document_id
+            WHERE l.against_line_id = @po AND d.status = 'posted' AND l.component_of IS NULL
+              AND (d.doc_type = 'GRN' OR (d.doc_type = 'PURCHASE_BILL' AND COALESCE(l.skip_stock,0) = 0))),
+         billed AS (
+           SELECT id FROM inward UNION
+           SELECT l.id FROM document_lines l JOIN documents d ON d.id = l.document_id
+            WHERE l.against_line_id IN (SELECT id FROM inward) AND d.status = 'posted' AND d.doc_type = 'PURCHASE_BILL')
+         SELECT COALESCE((SELECT SUM(q.qty) FROM qc_checks q WHERE q.action = 'return' AND q.line_id IN (SELECT id FROM inward)), 0)
+              + COALESCE((SELECT SUM(l.qty) FROM document_lines l JOIN documents d ON d.id = l.document_id
+                           WHERE l.against_line_id IN (SELECT id FROM billed) AND d.status = 'posted' AND d.doc_type = 'VENDOR_DEBIT_NOTE'
+                             AND d.affects_stock = 1 AND COALESCE(l.skip_stock,0) = 0), 0) AS q`,
+      )
+      .get({ po: poLineId }) as { q: number }
+  ).q;
+}
+
 /** The lines still open on one source document for a new document of type `target`. */
-function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; affects_stock?: number | null; reason?: string | null } {
+function pendingLines(db: DB, src: SrcDoc, target: DocType, opts: ConvertOpts = {}): { lines: LineIn[]; affects_stock?: number | null; reason?: string | null; replacement?: boolean } {
   const T = src.doc_type;
   // Non-stock inward -> bill: each line goes to its own ledger head, else the category's default
   // (fixed asset or indirect expense), never Purchases - Goods.
@@ -1031,7 +1072,7 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
     if (T === 'OUTWARD_CHALLAN') return childQty(db, l.id, ['SALES_INVOICE', 'MATERIAL_IN']);
     // Job work: material comes back as it is, or is used up making the finished goods received on a GRN.
     if (T === 'MATERIAL_OUT') return childQty(db, l.id, ['MATERIAL_IN', 'STOCK_ADJUSTMENT']) + consumedQty(db, l.id);
-    if (T === 'GRN' && target === 'PURCHASE_BILL') return childQty(db, l.id, ['PURCHASE_BILL']) + qcReturnedQty(db, l.id);
+    if (T === 'GRN' && target === 'PURCHASE_BILL') return childQty(db, l.id, ['PURCHASE_BILL']) + (opts.includeReturned ? 0 : qcReturnedQty(db, l.id));
     return childQty(db, l.id, [target]);
   };
   const out: LineIn[] = [];
@@ -1058,6 +1099,15 @@ function pendingLines(db: DB, src: SrcDoc, target: DocType): { lines: LineIn[]; 
       continue;
     }
     out.push(mk(l, pending));
+  }
+  // Everything ordered has come in, but some went back: the next GRN is for the replacements.
+  if (!out.length && T === 'PURCHASE_ORDER' && target === 'GRN') {
+    for (const l of src.lines) {
+      const back = returnedOnOrder(db, l.id);
+      const due = Math.min(back, l.qty - used(l) + back);
+      if (due > 0.0005) out.push(mk(l, due));
+    }
+    if (out.length) return { lines: out, replacement: true };
   }
   return { lines: out };
 }
@@ -1109,6 +1159,8 @@ interface OpenOnSource {
   extraMoves: boolean;
   extraHow: string;
   never: string;
+  /** Part of `open` that was sent back to the vendor: may be billed (a debit note follows), never moves stock. */
+  returned?: number;
 }
 
 /**
@@ -1129,11 +1181,12 @@ export function openOnSource(db: DB, childType: string, srcLineId: number, exclu
     return { ...base, open: src.qty - used, extraOk: true, extraMoves: true, extraHow: 'sent more than the challan (the extra will be taken out of stock on this invoice)' };
   }
   if (childType === 'PURCHASE_BILL' && S === 'GRN') {
-    return { ...base, open: src.qty - q(['PURCHASE_BILL']) - qcReturnedQty(db, srcLineId), extraOk: true, extraMoves: true, extraHow: 'received more than the GRN (the extra will be added to stock on this bill)' };
+    return { ...base, open: src.qty - q(['PURCHASE_BILL']), returned: qcReturnedQty(db, srcLineId), extraOk: true, extraMoves: true, extraHow: 'received more than the GRN (the extra will be added to stock on this bill)' };
   }
   if ((childType === 'GRN' || childType === 'PURCHASE_BILL') && S === 'PURCHASE_ORDER') {
     const used = q(['GRN']) + q(['PURCHASE_BILL'], { stockOnly: true });
-    return { ...base, open: src.qty - used, extraOk: true, extraMoves: false, extraHow: 'received more than you ordered' };
+    // Goods that went back can be received again as replacements.
+    return { ...base, open: src.qty - used + returnedOnOrder(db, srcLineId), extraOk: true, extraMoves: false, extraHow: 'received more than you ordered' };
   }
   if ((childType === 'DELIVERY_CHALLAN' || childType === 'SALES_INVOICE') && S === 'SALES_ORDER') {
     const used = q(['DELIVERY_CHALLAN']) + q(['SALES_INVOICE'], { stockOnly: true });
@@ -1278,6 +1331,10 @@ export function postDocument(db: DB, id: number, opts: { allowNegative?: boolean
       if (!l.against_line_id || l.component_of) continue;
       const o = openOnSource(db, doc.doc_type, l.against_line_id, id);
       if (!o) continue;
+      const sentBack = Math.min(r3(l.qty - (o.open - (o.returned ?? 0))), o.returned ?? 0);
+      if (sentBack > 0.0005) {
+        warnings.push(`Line ${l.line_no} (${l.description}): this bill includes ${sentBack} ${l.uom ?? ''} already sent back to the vendor. Now click Debit Note to Vendor so you don't pay for them or claim their GST.`.replace(/ {2,}/g, ' '));
+      }
       if (l.qty <= o.open + 0.0005) continue;
       const msg = `Line ${l.line_no} (${l.description}): ${o.label} ${l.against_doc_no ?? ''} has only ${r3(Math.max(o.open, 0))} ${l.uom ?? ''} still open, but this line is for ${r3(l.qty)}.`.replace(/ {2,}/g, ' ');
       if (opts.allowNegative) {
@@ -2081,6 +2138,8 @@ export function cancelDocument(db: DB, id: number, reason?: string) {
       const rev = db.prepare('SELECT item_id, location_id, qty FROM stock_entries WHERE document_id = ? AND is_reversal = 1').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
       checkStock(db, rev, doc.doc_date, settings.allow_negative_stock === 'Y', `These goods have already been used, so ${doc.doc_no} can't be cancelled. Cancel the later documents first, or correct it with a stock adjustment.`);
     }
+    // A cancelled return challan: the goods are in rejected stock again, so they no longer count as returned.
+    db.prepare('DELETE FROM qc_checks WHERE out_doc_id = ?').run(id);
     // An amended document that is cancelled instead of re-posted: its stock goes too.
     if (doc.status === 'draft' && db.prepare('SELECT 1 FROM stock_entries WHERE document_id = ? LIMIT 1').get(id)) {
       const held = db.prepare('SELECT item_id, location_id, -qty AS qty FROM stock_entries WHERE document_id = ?').all(id) as Pick<StockLine, 'item_id' | 'location_id' | 'qty'>[];
@@ -2107,6 +2166,9 @@ export function amendDocument(db: DB, id: number) {
     }
     assertGstOpen(db, doc);
     assertNoActiveChildren(db, id, true);
+    if (db.prepare('SELECT 1 FROM qc_checks WHERE out_doc_id = ? LIMIT 1').get(id)) {
+      throw new UserError('This challan was made by Quality Check for returned goods, so it can\'t be amended. Cancel it: the goods go back to Rejected stock, and you can return them again.');
+    }
     // Quality-check results move stock on this document's lines; amending would drop those moves.
     if (db.prepare('SELECT 1 FROM qc_checks WHERE document_id = ? LIMIT 1').get(id)) {
       throw new UserError('This inward already has quality-check results, so it can\'t be amended. Cancel it and enter it again, or correct the quantities with a stock adjustment.');

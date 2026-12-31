@@ -6,9 +6,9 @@ import { UserError } from '../engine/documents.js';
 import { LIST_INFO, LIST_KEYS, addListValue, deleteListValue, getList, updateListValue, type ListKey } from '../engine/lists.js';
 import { allAddresses, listAddresses, listContacts, mergeParties } from '../engine/addresses.js';
 import { listCompanyAddresses, listCompanyBanks, saveCompanyAddresses, saveCompanyBanks } from '../engine/printinfo.js';
-import { quickBillFromInward, type QuickBillIn } from '../engine/quickbill.js';
+import { quickBillFromInward, quickBillInfo, type QuickBillIn } from '../engine/quickbill.js';
 import { decodeGstin, fromTaxpayer, lookupGstin } from '../engine/gstin.js';
-import { qcAcceptAll, qcBoard, qcDecide, rejectedAction } from '../engine/qc.js';
+import { qcAcceptAll, qcBoard, qcDecide, rejectedAction, returnRejected } from '../engine/qc.js';
 import { refreshMasters } from '../importer/v16masters.js';
 import { hsnFromOwnItems, searchHsn } from '../engine/hsn.js';
 import { applyItemImport, buildItemTemplate, previewItemImport, readItemSheet, type ItemRow } from '../engine/itemimport.js';
@@ -74,9 +74,12 @@ export function registerMasterRoutes(app: FastifyInstance, db: DB) {
   // Bill against goods already received: bill no and amounts only.
   app.post('/api/purchases/quick-bill', async (req) => quickBillFromInward(db, req.body as QuickBillIn));
   // Inward quality check.
+  app.get('/api/purchases/quick-bill/info', async (req) =>
+    quickBillInfo(db, String((req.query as { ids?: string }).ids ?? '').split(',').map(Number).filter(Boolean)));
   app.get('/api/qc', async () => qcBoard(db));
   app.post('/api/qc/decide', async (req) => qcDecide(db, req.body as Parameters<typeof qcDecide>[1]));
   app.post('/api/qc/accept-all', async () => qcAcceptAll(db));
+  app.post('/api/qc/return', async (req) => returnRejected(db, req.body as Parameters<typeof returnRejected>[1]));
   app.post('/api/qc/rejected', async (req) => rejectedAction(db, req.body as Parameters<typeof rejectedAction>[1]));
   // Bill / voucher scans attached to a document.
   app.get('/api/documents/:id/files', async (req) =>

@@ -158,7 +158,9 @@ export function costSources(db: DB, f: { from?: string; to?: string; q?: string;
     .prepare(
       `SELECT d.id AS doc_id, d.doc_date, l.line_no, l.item_id, l.qty FROM documents d JOIN document_lines l ON l.document_id = d.id
         JOIN items i ON i.id = l.item_id AND i.type = 'stock'
-        WHERE ${w} AND d.doc_type = 'MATERIAL_OUT' AND d.return_expected = 0`,
+        WHERE ${w} AND d.doc_type = 'MATERIAL_OUT' AND d.return_expected = 0
+          -- rejected goods sent back to the vendor are not a cost of any sale
+          AND d.id NOT IN (SELECT out_doc_id FROM qc_checks WHERE out_doc_id IS NOT NULL)`,
     )
     .all(args) as { doc_id: number; doc_date: string; line_no: number; item_id: number; qty: number }[];
   const issuedValue = new Map(issued.map((r) => [`${r.doc_id}:${r.line_no}`, Math.round((avgOn(r.doc_date).get(r.item_id) ?? 0) * r.qty)]));

@@ -13,8 +13,9 @@ interface Board {
   stages: { code: string; name: string; qty: number; value: number }[];
   pending: Held[];
   rejected: Held[];
-  history: { id: number; check_date: string; action: string; qty: number; reason: string | null; note: string | null; doc_no: string; item_code: string; item_name: string; lot_no: string | null }[];
+  history: { id: number; check_date: string; action: string; qty: number; reason: string | null; note: string | null; doc_no: string; item_code: string; item_name: string; lot_no: string | null; out_doc_id: number | null; out_doc_no: string | null }[];
 }
+interface Challan { id: number; doc_no: string }
 const STAGE_HINT: Record<string, string> = {
   QC: 'Inwarded, not yet accepted',
   MAIN: 'Accepted: raw material and finished goods',
@@ -35,6 +36,22 @@ export default function QualityCheckPage() {
     await api.put('/api/settings', { qc_on_inward: data?.enabled ? 'N' : 'Y' });
     await qc.invalidateQueries({ queryKey: ['settings'] });
     await refresh();
+  };
+  const [challan, setChallan] = useState<Challan | null>(null);
+  // Inwards with more than one rejected line: they can all go back on one challan.
+  const together = [...new Map((data?.rejected ?? []).map((h) => [h.document_id, h])).values()]
+    .map((h) => ({ h, rows: data!.rejected.filter((r) => r.document_id === h.document_id) }))
+    .filter((g) => g.rows.length > 1);
+  const [returnDate, setReturnDate] = useState(today());
+  const returnAll = async (rows: Held[]) => {
+    try {
+      const r = await api.post<{ next: string; challan: Challan }>('/api/qc/return', { date: returnDate, lines: rows.map((h) => ({ line_id: h.line_id, lot_no: h.lot_no, qty: h.qty })) });
+      toast(r.next);
+      setChallan(r.challan);
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
   };
   const [busyAll, setBusyAll] = useState(false);
   const acceptAll = async () => {
@@ -82,11 +99,27 @@ export default function QualityCheckPage() {
           </Table>
         )}
       </Card>
+      {challan && (
+        <Alert tone="info">
+          <span className="flex flex-wrap items-center gap-2">
+            Return challan <Link className="font-medium text-brand-700 hover:underline" to={`/docs/MATERIAL_OUT/${challan.id}`}>{challan.doc_no}</Link> is made. Send a printed copy with the goods.
+            <Button size="sm" variant="primary" onClick={() => window.open(`/api/documents/${challan.id}/print`, '_blank')}>Print return challan</Button>
+          </span>
+        </Alert>
+      )}
       <Card title={`Rejected stock (${data?.rejected.length ?? 0})`}>
+        <p className="mb-3 text-[13px] text-slate-600">If the vendor's bill is already entered, open the bill and click <b>Debit Note to Vendor</b>: it sends these goods back and reduces what you owe and the GST. If the bill has not come yet, click <b>Returned to vendor</b>: it makes a return challan to print.</p>
+        {together.map((g) => (
+          <div key={g.h.document_id} className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <span>{g.rows.length} rejected lines from {g.h.doc_no}:</span>
+            <Input type="date" className="!w-36" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
+            <Button size="sm" onClick={() => void returnAll(g.rows)}>Return all on one challan</Button>
+          </div>
+        ))}
         {!data?.rejected.length ? <Empty>No rejected goods.</Empty> : (
           <Table>
             <thead><tr><th>Inward</th><th>Vendor</th><th>Item</th><th>Lot</th><th className="!text-right">Qty</th><th>Date</th><th className="!text-right">Qty</th><th>What next</th></tr></thead>
-            <tbody>{data.rejected.map((h) => <RejectedRow key={`${h.line_id}:${h.lot_no}`} h={h} onDone={refresh} />)}</tbody>
+            <tbody>{data.rejected.map((h) => <RejectedRow key={`${h.line_id}:${h.lot_no}`} h={h} onDone={refresh} onChallan={setChallan} />)}</tbody>
           </Table>
         )}
       </Card>
@@ -99,7 +132,7 @@ export default function QualityCheckPage() {
                 <tr key={r.id}>
                   <td>{fmtDate(r.check_date)}</td><td>{r.doc_no}</td><td>{r.item_code} {r.item_name}</td><td className="font-mono text-xs">{r.lot_no}</td>
                   <td className={cx(r.action === 'reject' || r.action === 'scrap' ? 'text-red-600' : r.action === 'return' ? 'text-amber-700' : 'text-emerald-700')}>{ACTION[r.action] ?? r.action}</td>
-                  <td className="num">{fmtQty(r.qty)}</td><td>{[r.reason, r.note].filter(Boolean).join(' · ')}</td>
+                  <td className="num">{fmtQty(r.qty)}</td><td>{r.out_doc_id && <Link className="mr-1 text-brand-700 hover:underline" to={`/docs/MATERIAL_OUT/${r.out_doc_id}`}>{r.out_doc_no}</Link>}{[r.reason, r.note].filter(Boolean).join(' · ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -150,15 +183,16 @@ function PendingRow({ h, onDone }: { h: Held; onDone: () => Promise<void> }) {
   );
 }
 
-function RejectedRow({ h, onDone }: { h: Held; onDone: () => Promise<void> }) {
+function RejectedRow({ h, onDone, onChallan }: { h: Held; onDone: () => Promise<void>; onChallan: (c: Challan) => void }) {
   const [date, setDate] = useState(today());
   const [q, setQ] = useState(String(h.qty));
   const [err, setErr] = useState('');
   const act = async (action: 'return' | 'scrap' | 'rework') => {
     setErr('');
     try {
-      const r = await api.post<{ next: string }>('/api/qc/rejected', { line_id: h.line_id, lot_no: h.lot_no, date, action, qty: Number(q) || 0 });
+      const r = await api.post<{ next: string; challan?: Challan }>('/api/qc/rejected', { line_id: h.line_id, lot_no: h.lot_no, date, action, qty: Number(q) || 0 });
       toast(r.next);
+      if (r.challan) onChallan(r.challan);
       await onDone();
     } catch (e) {
       setErr((e as Error).message);

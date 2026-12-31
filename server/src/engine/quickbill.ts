@@ -4,7 +4,7 @@
 // spread over the GRN lines (by PO/GRN rate where there is one, else by quantity) and the vendor's
 // round-off absorbs paisa differences.
 import type { DB } from '../db/index.js';
-import { UserError, convertDocument, getDocument, postDocument, saveDocument, type LineIn } from './documents.js';
+import { UserError, convertDocument, getDocument, pendingToBill, postDocument, saveDocument, type LineIn } from './documents.js';
 
 export interface QuickBillIn {
   /** One GRN, or several (part deliveries billed on one vendor bill) in grn_ids. */
@@ -19,6 +19,15 @@ export interface QuickBillIn {
   gst_mode?: 'gst' | 'non_gst' | 'rcm' | 'exempt';
   itc?: boolean;
   post?: boolean;
+  /** Goods QC already sent back: true when the vendor billed them too (a debit note follows). */
+  include_returned?: boolean;
+}
+
+/** What a bill for these GRNs would cover: qty kept and not billed yet, and qty already sent back. */
+export function quickBillInfo(db: DB, ids: number[]) {
+  const sum = (includeReturned: boolean) => ids.reduce((a, i) => a + pendingToBill(db, i, includeReturned), 0);
+  const kept = sum(false);
+  return { kept: Math.round(kept * 1000) / 1000, returned: Math.round((sum(true) - kept) * 1000) / 1000 };
 }
 
 export function quickBillFromInward(db: DB, q: QuickBillIn) {
@@ -40,7 +49,7 @@ export function quickBillFromInward(db: DB, q: QuickBillIn) {
   const mode = q.gst_mode ?? (total === taxable ? 'non_gst' : 'gst');
 
   return db.transaction(() => {
-    const id = convertDocument(db, ids, 'PURCHASE_BILL', q.bill_date);
+    const id = convertDocument(db, ids, 'PURCHASE_BILL', q.bill_date, { includeReturned: !!q.include_returned });
     const d = getDocument(db, id)!;
     const anyRate = d.lines.some((l) => l.rate > 0);
     const weights = d.lines.map((l) => l.qty * (anyRate ? Math.max(l.rate, 0) : 1));

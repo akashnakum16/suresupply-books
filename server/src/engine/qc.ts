@@ -36,6 +36,10 @@ export function ensureQc(db: DB) {
     );
     CREATE INDEX IF NOT EXISTS ix_qc_line ON qc_checks(line_id);
   `);
+  // The return challan (Material Out) that took returned goods out; cancelling it undoes the return.
+  if (!(db.pragma('table_info(qc_checks)') as { name: string }[]).some((c) => c.name === 'out_doc_id')) {
+    db.exec('ALTER TABLE qc_checks ADD COLUMN out_doc_id INTEGER REFERENCES documents(id)');
+  }
   db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('qc_on_inward','N')").run();
 }
 
@@ -99,7 +103,8 @@ export function qcBoard(db: DB) {
   const order = ['QC', 'MAIN', 'REJ', 'VENDOR', 'OUT'];
   const history = db
     .prepare(
-      `SELECT q.*, d.doc_no, i.code AS item_code, i.name AS item_name FROM qc_checks q
+      `SELECT q.*, d.doc_no, i.code AS item_code, i.name AS item_name, o.doc_no AS out_doc_no FROM qc_checks q
+         LEFT JOIN documents o ON o.id = q.out_doc_id
          JOIN documents d ON d.id = q.document_id JOIN items i ON i.id = q.item_id
         WHERE d.status = 'posted' ORDER BY q.check_date DESC, q.id DESC LIMIT 200`,
     )
@@ -113,10 +118,10 @@ export function qcBoard(db: DB) {
   };
 }
 
-function move(db: DB, h: Held, date: string, from: string, to: string | null, qty: number) {
+function move(db: DB, h: Held, date: string, from: string, to: string, qty: number) {
   const ins = db.prepare('INSERT INTO stock_entries(document_id,line_id,entry_date,item_id,location_id,lot_no,qty,rate,party_id) VALUES (?,?,?,?,?,?,?,0,(SELECT party_id FROM documents WHERE id = ?))');
   ins.run(h.document_id, h.line_id, date, h.item_id, locationId(db, from), h.lot_no, -qty, h.document_id);
-  if (to) ins.run(h.document_id, h.line_id, date, h.item_id, locationId(db, to), h.lot_no, qty, h.document_id);
+  ins.run(h.document_id, h.line_id, date, h.item_id, locationId(db, to), h.lot_no, qty, h.document_id);
 }
 
 function find(list: Held[], lineId: number, lot: string | null) {
@@ -160,6 +165,61 @@ export function qcDecide(db: DB, x: { line_id: number; lot_no?: string | null; d
   return { accepted: acc, rejected: rej };
 }
 
+/**
+ * Rejected goods sent back to the vendor on one printed return challan (Material Out, movement type
+ * Rejection). Several lines can go together when they are the same vendor's.
+ */
+export function returnRejected(db: DB, x: { date: string; note?: string | null; lines: { line_id: number; lot_no?: string | null; qty: number }[] }) {
+  if (!x.lines?.length) throw new UserError('Pick the goods to return');
+  const list = heldAt(db, 'REJ');
+  const picks = x.lines.map((l) => {
+    const h = find(list, Number(l.line_id), l.lot_no ?? null);
+    if (!h) throw new UserError('No rejected stock of this lot');
+    const q = Number(l.qty) || 0;
+    if (q <= 0 || q > h.qty + 0.0005) throw new UserError(`Enter a quantity up to ${h.qty} for ${h.item_name}`);
+    if (x.date < h.doc_date) throw new UserError('Return date is before the inward date');
+    h.qty -= q; // the same lot can't be returned twice on one challan
+    return { h, q };
+  });
+  const src = db.prepare(
+    `SELECT d.party_id, l.rate, l.hsn, l.uom, l.description, po.doc_no AS po_no,
+            (SELECT q.reason FROM qc_checks q WHERE q.line_id = l.id AND q.action = 'reject' AND q.lot_no IS ? ORDER BY q.id DESC LIMIT 1) AS why
+       FROM document_lines l JOIN documents d ON d.id = l.document_id
+       LEFT JOIN document_lines pl ON pl.id = l.against_line_id LEFT JOIN documents po ON po.id = pl.document_id AND po.doc_type = 'PURCHASE_ORDER'
+      WHERE l.id = ?`,
+  );
+  const rows = picks.map((p) => ({ ...p, s: src.get(p.h.lot_no, p.h.line_id) as { party_id: number; rate: number; hsn: string | null; uom: string | null; description: string | null; po_no: string | null; why: string | null } }));
+  if (new Set(rows.map((r) => r.s.party_id)).size > 1) throw new UserError('One return challan is for one vendor');
+  const uniq = (a: (string | null)[]) => [...new Set(a.filter(Boolean))].join(', ');
+  const dmy = (d: string) => d.split('-').reverse().join('-');
+  return db.transaction(() => {
+    const id = saveDocument(db, {
+      doc_type: 'MATERIAL_OUT', doc_date: x.date, party_id: rows[0].s.party_id, reason: 'Rejection', return_expected: 0,
+      party_ref: uniq(rows.map((r) => r.s.po_no)) || null,
+      notes: [
+        `Rejected goods returned. Received on ${uniq(rows.map(({ h }) => `${h.doc_no} dated ${dmy(h.doc_date)}${h.party_ref ? ` (your ref ${h.party_ref})` : ''}`))}.`,
+        uniq(rows.map((r) => r.s.why)) && `Reason: ${uniq(rows.map((r) => r.s.why))}.`,
+        x.note,
+      ].filter(Boolean).join(' '),
+      lines: rows.map(({ h, q, s }) => ({
+        item_id: h.item_id, description: s.description, hsn: s.hsn, uom: s.uom, qty: q, rate: s.rate, against_line_id: h.line_id,
+        lots: [{ lot_no: h.lot_no, qty: q, location: 'REJ' as const }],
+      })),
+    });
+    postDocument(db, id, { silent: true });
+    const ins = db.prepare('INSERT INTO qc_checks(document_id,line_id,item_id,lot_no,check_date,action,qty,reason,note,out_doc_id) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    for (const { h, q } of rows) {
+      ins.run(h.document_id, h.line_id, h.item_id, h.lot_no, x.date, 'return', q, null, x.note ?? null, id);
+      audit(db, 'qc_return', 'document', h.document_id, { line: h.line_id, qty: q });
+    }
+    const doc_no = (db.prepare('SELECT doc_no FROM documents WHERE id = ?').get(id) as { doc_no: string }).doc_no;
+    return {
+      ok: true, challan: { id, doc_no },
+      next: `Return challan ${doc_no} is ready to print. If the vendor's bill for these goods is already entered, open it and click Debit Note to Vendor. If not, enter it when it comes, for the accepted quantity or the full quantity.`,
+    };
+  })();
+}
+
 /** What happens to rejected goods: sent back to the vendor, scrapped, or accepted after rework. */
 export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | null; date: string; action: 'return' | 'scrap' | 'rework'; qty: number; note?: string | null }) {
   const h = find(heldAt(db, 'REJ'), Number(x.line_id), x.lot_no ?? null);
@@ -167,6 +227,7 @@ export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | n
   const q = Number(x.qty) || 0;
   if (q <= 0 || q > h.qty + 0.0005) throw new UserError(`Enter a quantity up to ${h.qty}`);
   if (!['return', 'scrap', 'rework'].includes(x.action)) throw new UserError('Pick return, scrap or rework');
+  if (x.action === 'return') return returnRejected(db, { date: x.date, note: x.note, lines: [{ line_id: x.line_id, lot_no: x.lot_no, qty: q }] });
   let adjNo: string | null = null;
   db.transaction(() => {
     if (x.action === 'scrap') {
@@ -178,16 +239,14 @@ export function rejectedAction(db: DB, x: { line_id: number; lot_no?: string | n
       });
       postDocument(db, adj, { silent: true });
       adjNo = (db.prepare('SELECT doc_no FROM documents WHERE id = ?').get(adj) as { doc_no: string }).doc_no;
-    } else move(db, h, x.date, 'REJ', x.action === 'rework' ? 'MAIN' : null, q);
+    } else move(db, h, x.date, 'REJ', 'MAIN', q);
     db.prepare('INSERT INTO qc_checks(document_id,line_id,item_id,lot_no,check_date,action,qty,reason,note) VALUES (?,?,?,?,?,?,?,?,?)').run(
       h.document_id, h.line_id, h.item_id, h.lot_no, x.date, x.action, q, null, x.note ?? null,
     );
     audit(db, 'qc_' + x.action, 'document', h.document_id, { line: h.line_id, qty: q });
   })();
   const next =
-    x.action === 'return'
-      ? 'If the bill for these goods is already entered, raise a Debit Note to the vendor for the returned quantity. If not, enter the bill for the accepted quantity only.'
-      : x.action === 'scrap'
+    x.action === 'scrap'
         ? `Scrapped on stock adjustment ${adjNo}: the cost is booked as Stock Written Off. If the vendor bears the loss, raise a Debit Note.`
         : 'Accepted into the main store after rework.';
   return { ok: true, next };
